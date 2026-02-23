@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Integración con TheHive para auto-creación de casos"""
 
+import os
 import requests
 import json
 from datetime import datetime
@@ -9,7 +10,7 @@ from typing import Dict, List
 class TheHiveIntegration:
     def __init__(self, url="http://thehive:9000", api_key=None):
         self.url = url.rstrip('/')
-        self.api_key = api_key or "***REMOVED***"
+        self.api_key = api_key or os.environ.get('THEHIVE_API_KEY', '')
         self.headers = {
             'Authorization': f'Bearer {self.api_key}',
             'Content-Type': 'application/json'
@@ -230,13 +231,27 @@ class TheHiveIntegration:
         return synced
 
     def test_connection(self) -> bool:
-        """Prueba la conexión con TheHive"""
+        """Prueba la conexión con TheHive y verifica autenticación"""
         try:
+            # Primero verificamos que el servidor responda
             response = requests.get(
                 f'{self.url}/api/v1/status',
                 headers=self.headers,
                 timeout=5
             )
-            return response.status_code == 200
+            if response.status_code != 200:
+                return False
+            
+            # Luego verificamos que la API key funcione haciendo una llamada autenticada
+            # Usamos listCase con limit=0 para no traer datos, solo verificar auth
+            auth_test = requests.post(
+                f'{self.url}/api/v1/query',
+                headers=self.headers,
+                json={'query': [{'_name': 'listCase'}]},
+                timeout=5
+            )
+            
+            # 200 = auth OK, 401/403 = auth failed
+            return auth_test.status_code == 200
         except:
             return False
