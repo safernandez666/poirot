@@ -175,6 +175,42 @@ def get_stats():
         ''')
         thehive_stats = {row['thehive_status'] or 'Unknown': row['count'] for row in cursor.fetchall()}
         
+        # Calcular Data Risk Score
+        risk_score = (
+            by_severity.get('CRITICAL', 0) * 10 +
+            by_severity.get('HIGH', 0) * 5 +
+            by_severity.get('MEDIUM', 0) * 2 +
+            by_severity.get('LOW', 0) * 1
+        )
+        
+        # Calcular Remediation Rate (cerrados / total)
+        closed_count = by_status.get('CLOSED', 0)
+        remediation_rate = (closed_count / total * 100) if total > 0 else 0
+        
+        # Calcular MTTR (tiempo promedio de resolución)
+        cursor.execute('''
+            SELECT AVG(
+                CASE 
+                    WHEN first_seen != last_seen 
+                    THEN (julianday(last_seen) - julianday(first_seen)) * 24 * 60
+                    ELSE NULL 
+                END
+            ) as avg_resolution_minutes
+            FROM alerts 
+            WHERE status = 'CLOSED'
+        ''')
+        mttr_result = cursor.fetchone()
+        mttr_hours = (mttr_result[0] or 0) / 60 if mttr_result[0] else 0
+        
+        # Top patterns (tipos de datos sensibles) - TODOS los patrones
+        cursor.execute('''
+            SELECT pattern_name, COUNT(*) as count 
+            FROM alerts 
+            GROUP BY pattern_name 
+            ORDER BY count DESC 
+        ''')
+        top_patterns = [{'name': row['pattern_name'], 'count': row['count']} for row in cursor.fetchall()]
+        
         conn.close()
         
         return jsonify({
@@ -186,6 +222,10 @@ def get_stats():
             'reopened_alerts': reopen_data[0] or 0,
             'total_reopens': reopen_data[1] or 0,
             'thehive_stats': thehive_stats,
+            'risk_score': risk_score,
+            'remediation_rate': round(remediation_rate, 1),
+            'mttr_hours': round(mttr_hours, 1),
+            'top_patterns': top_patterns,
             'timestamp': datetime.now().isoformat()
         })
         
@@ -640,10 +680,23 @@ def thehive_status():
     """Verifica conectividad con TheHive"""
     if not _is_thehive_enabled():
         return jsonify({'status': 'disabled'})
+    
+    url, api_key = _get_thehive_config()
+    
+    # Validar que la API key esté configurada
+    if not api_key or api_key.strip() == '' or api_key == 'YOUR_THEHIVE_API_KEY':
+        return jsonify({'status': 'missing_credentials', 'message': 'API key no configurada'})
+    
     try:
-        url, _ = _get_thehive_config()
         r = requests.get(f'{url}/api/v1/status', headers=thehive_headers(), timeout=5)
-        return jsonify({'status': 'connected', 'code': r.status_code})
+        if r.status_code == 200:
+            return jsonify({'status': 'connected', 'code': r.status_code})
+        elif r.status_code == 401:
+            return jsonify({'status': 'unauthorized', 'message': 'API key invalida'})
+        else:
+            return jsonify({'status': 'error', 'code': r.status_code, 'message': 'Error de conexion'})
+    except requests.exceptions.ConnectionError:
+        return jsonify({'status': 'unreachable', 'message': 'No se puede conectar a TheHive'})
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)})
 
@@ -820,14 +873,27 @@ def _scheduled_scan():
     if not docker_path:
         print("[scheduler] Docker not found")
         return
+    
+    # Leer fuentes configuradas del scheduler
+    sources = None
+    try:
+        config = read_yaml(CONNECTION_PATH)
+        sched = config.get('scheduler', {})
+        sources = sched.get('sources', [])
+        if not sources:
+            sources = None  # Escanea todas si no hay fuentes configuradas
+    except Exception:
+        sources = None
+    
     with _scan_lock:
         _scan_state['running'] = True
         _scan_state['started_at'] = datetime.now().isoformat()
         _scan_state['result'] = None
         _scan_state['logs'] = []
-    thread = threading.Thread(target=_run_scan_background, args=(docker_path, None), daemon=True)
+    thread = threading.Thread(target=_run_scan_background, args=(docker_path, sources), daemon=True)
     thread.start()
-    print(f"[scheduler] Scan triggered at {datetime.now().isoformat()}")
+    source_msg = f"fuentes: {sources}" if sources else "todas las fuentes"
+    print(f"[scheduler] Scan triggered at {datetime.now().isoformat()} ({source_msg})")
 
 
 def _init_scheduler():
@@ -1167,72 +1233,157 @@ def update_ollama_config():
 
 
 # ==========================================
-# SCHEDULER CONFIG ENDPOINTS
+# SCHEDULER JOBS ENDPOINTS (Multi-job support)
 # ==========================================
 
-@app.route('/api/config/scheduler', methods=['GET'])
-def get_scheduler_config():
-    """Read scheduler config from connection.yml"""
+import uuid
+
+def _run_scheduled_scan_with_sources(sources=None):
+    """Wrapper para ejecutar scan con fuentes específicas"""
+    docker_path = shutil.which('docker')
+    if not docker_path:
+        print("[scheduler] Docker not found")
+        return
+    with _scan_lock:
+        _scan_state['running'] = True
+        _scan_state['started_at'] = datetime.now().isoformat()
+        _scan_state['result'] = None
+        _scan_state['logs'] = []
+    thread = threading.Thread(target=_run_scan_background, args=(docker_path, sources), daemon=True)
+    thread.start()
+    source_msg = f"fuentes: {sources}" if sources else "todas las fuentes"
+    print(f"[scheduler] Scan triggered ({source_msg})")
+
+
+@app.route('/api/scheduler/jobs', methods=['GET'])
+def get_scheduler_jobs():
+    """Get all scheduled jobs"""
     try:
         config = read_yaml(CONNECTION_PATH)
-        sched = config.get('scheduler', {'enabled': False, 'interval_hours': 24})
-        # Include next run time if job exists
-        job = scheduler.get_job('scan_job')
-        next_run = None
-        if job and job.next_run_time:
-            next_run = job.next_run_time.isoformat()
-        return jsonify({
-            'enabled': sched.get('enabled', False),
-            'interval_hours': sched.get('interval_hours', 24),
-            'next_run': next_run,
-        })
-    except FileNotFoundError:
-        return jsonify({'enabled': False, 'interval_hours': 24, 'next_run': None})
+        jobs = config.get('scheduler_jobs', [])
+        
+        # Enrich with next run time from APScheduler
+        enriched_jobs = []
+        for job in jobs:
+            job_id = job.get('id')
+            sched_job = scheduler.get_job(job_id)
+            enriched_job = job.copy()
+            if sched_job and sched_job.next_run_time:
+                enriched_job['next_run'] = sched_job.next_run_time.isoformat()
+            else:
+                enriched_job['next_run'] = None
+            enriched_jobs.append(enriched_job)
+        
+        return jsonify({'jobs': enriched_jobs})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
 
-@app.route('/api/config/scheduler', methods=['PUT'])
-def update_scheduler_config():
-    """Update scheduler config in connection.yml and reconfigure APScheduler job"""
+@app.route('/api/scheduler/jobs', methods=['POST'])
+def create_scheduler_job():
+    """Create a new scheduled job"""
     try:
         data = request.get_json()
         if not data:
             return jsonify({'error': 'Body JSON requerido'}), 400
 
-        enabled = bool(data.get('enabled', False))
-        interval_hours = data.get('interval_hours', 24)
+        job_id = f"job_{uuid.uuid4().hex[:8]}"
+        name = data.get('name', 'Tarea programada')
+        schedule_type = data.get('schedule_type', 'interval')
+        sources = data.get('sources', [])
 
-        # Validate interval
-        try:
-            interval_hours = float(interval_hours)
-            if interval_hours < 0.5:
-                interval_hours = 0.5
-        except (TypeError, ValueError):
-            interval_hours = 24
-
-        config = read_yaml(CONNECTION_PATH)
-        config['scheduler'] = {
-            'enabled': enabled,
-            'interval_hours': interval_hours,
+        job_config = {
+            'id': job_id,
+            'name': name,
+            'schedule_type': schedule_type,
+            'sources': sources,
+            'enabled': True,
         }
+
+        # Configure APScheduler job
+        if schedule_type == 'cron':
+            cron_expression = data.get('cron_expression', '0 9 * * 1')
+            parts = cron_expression.split()
+            if len(parts) != 5:
+                return jsonify({'error': 'Formato cron invalido. Usa: min hora dia mes dia_semana'}), 400
+            
+            job_config['cron_expression'] = cron_expression
+            scheduler.add_job(
+                _run_scheduled_scan_with_sources, 'cron',
+                minute=parts[0], hour=parts[1], day=parts[2], month=parts[3], day_of_week=parts[4],
+                id=job_id, replace_existing=True, args=[sources]
+            )
+        else:
+            interval_hours = data.get('interval_hours', 24)
+            try:
+                interval_hours = float(interval_hours)
+                if interval_hours < 0.5:
+                    interval_hours = 0.5
+            except (TypeError, ValueError):
+                interval_hours = 24
+            
+            job_config['interval_hours'] = interval_hours
+            scheduler.add_job(
+                _run_scheduled_scan_with_sources, 'interval',
+                hours=interval_hours, id=job_id, replace_existing=True, args=[sources]
+            )
+
+        # Save to config
+        config = read_yaml(CONNECTION_PATH)
+        if 'scheduler_jobs' not in config:
+            config['scheduler_jobs'] = []
+        config['scheduler_jobs'].append(job_config)
         write_yaml(CONNECTION_PATH, config)
 
-        # Reconfigure APScheduler
-        if enabled:
-            scheduler.add_job(
-                _scheduled_scan, 'interval',
-                hours=interval_hours, id='scan_job', replace_existing=True
-            )
-            print(f"[scheduler] Scan scheduled every {interval_hours}h")
-        else:
-            try:
-                scheduler.remove_job('scan_job')
-                print("[scheduler] Scan job removed")
-            except Exception:
-                pass
+        return jsonify({'message': 'Tarea creada', 'job': job_config})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
-        return jsonify({'message': 'Scheduler actualizado'})
+
+@app.route('/api/scheduler/jobs/<job_id>', methods=['DELETE'])
+def delete_scheduler_job(job_id):
+    """Delete a specific scheduled job"""
+    try:
+        # Remove from APScheduler
+        try:
+            scheduler.remove_job(job_id)
+        except Exception:
+            pass
+        
+        # Remove from config
+        config = read_yaml(CONNECTION_PATH)
+        if 'scheduler_jobs' in config:
+            config['scheduler_jobs'] = [j for j in config['scheduler_jobs'] if j.get('id') != job_id]
+            write_yaml(CONNECTION_PATH, config)
+        
+        return jsonify({'message': 'Tarea eliminada'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/scheduler/jobs/<job_id>', methods=['PUT'])
+def update_scheduler_job(job_id):
+    """Update a scheduled job"""
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': 'Body JSON requerido'}), 400
+
+        config = read_yaml(CONNECTION_PATH)
+        jobs = config.get('scheduler_jobs', [])
+        job = next((j for j in jobs if j.get('id') == job_id), None)
+        
+        if not job:
+            return jsonify({'error': 'Tarea no encontrada'}), 404
+
+        # Update fields
+        if 'name' in data:
+            job['name'] = data['name']
+        if 'enabled' in data:
+            job['enabled'] = data['enabled']
+
+        write_yaml(CONNECTION_PATH, config)
+        return jsonify({'message': 'Tarea actualizada', 'job': job})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
