@@ -116,3 +116,20 @@ export interface NotificationChannel {
   method?: string;
   headers?: Record<string, string>;
 }
+
+export interface ScanHistoryEntry {
+  id: number;
+  status: 'running' | 'completed' | 'failed' | 'stopped' | 'timeout' | 'error';
+  sources: string[];
+  started_at: string;
+  completed_at?: string;
+  alerts_found: number;
+  alerts_by_severity?: {
+    CRITICAL?: number;
+    HIGH?: number;
+    MEDIUM?: number;
+    LOW?: number;
+  };
+  logs?: string;
+  warnings?: { message: string; details?: string[] }[];
+}
