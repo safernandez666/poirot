@@ -1,0 +1,10 @@
+.git
+.DS_Store
+*.log
+
+# Node / Next
+node_modules
+.next
+out
+dist
+.cache

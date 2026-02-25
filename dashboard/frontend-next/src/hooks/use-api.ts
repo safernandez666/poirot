@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import type { Alert, Stats, Pattern, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob } from "@/types";
+import type { Alert, Stats, Pattern, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry } from "@/types";
 
 const API_BASE = "/api";
 
@@ -90,6 +90,14 @@ export function useScannerStatus() {
   return useApi<ScannerStatus>(`${API_BASE}/scanner/status`);
 }
 
+export function useScanStatus() {
+  return useApi<{ running: boolean; logs: string[]; result?: any }>(`${API_BASE}/scanner/status`);
+}
+
+export function useScanHistory() {
+  return useApi<{ scans: ScanHistoryEntry[] }>(`${API_BASE}/scanner/history`);
+}
+
 // Mutations
 export async function runScanner() {
   return fetcher<{ 
@@ -99,6 +107,20 @@ export async function runScanner() {
     stderr?: string;
     message?: string;
   }>(`${API_BASE}/scanner/run`, {
+    method: "POST",
+  });
+}
+
+export async function runScan(sources: string[] = []) {
+  return fetcher<{ message: string; scan_id?: number }>(`${API_BASE}/scanner/run`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sources }),
+  });
+}
+
+export async function validateNotifications() {
+  return fetcher<{ valid: boolean; issues: { channel: string; issue: string; action: string }[] }>(`${API_BASE}/scanner/validate-notifications`, {
     method: "POST",
   });
 }
