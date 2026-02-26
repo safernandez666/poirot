@@ -4,7 +4,7 @@ import { useStats } from "@/hooks/use-api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SeverityDonut } from "@/components/severity-donut-improved";
-import { SourcesBarChart } from "@/components/sources-bar-chart";
+import { SourcesByAlertCard } from "@/components/sources-chart";
 import { StatCard } from "@/components/stat-card";
 import { RiskGauge } from "@/components/risk-gauge";
 import {
@@ -12,7 +12,6 @@ import {
   Zap,
   Database,
   Clock,
-  TrendingUp,
   ShieldCheck,
   RotateCcw,
 } from "lucide-react";
@@ -183,25 +182,9 @@ export default function DashboardPage() {
           </Card>
         </div>
 
-        {/* Sources bar chart */}
+        {/* Sources by alert card */}
         <div className="lg:col-span-4">
-          <Card className="h-full border-cyber-border">
-            <CardHeader className="p-4 pb-2">
-              <h3 className="font-semibold text-sm flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-cyber-cyan" />
-                Alerts by Source
-              </h3>
-            </CardHeader>
-            <CardContent className="px-4 pb-4 pt-0">
-              {loading ? (
-                <Skeleton className="h-48 w-full" />
-              ) : (
-                <SourcesBarChart
-                  data={Object.entries(data?.by_source ?? {}).map(([name, value]) => ({ name, value }))}
-                />
-              )}
-            </CardContent>
-          </Card>
+          <SourcesByAlertCard bySource={data?.by_source} loading={loading} />
         </div>
       </div>
 

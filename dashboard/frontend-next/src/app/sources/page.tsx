@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useSources, useSourcesHealth } from "@/hooks/use-api";
+import { useSources, useSourcesHealth, useStats } from "@/hooks/use-api";
+import { SourcesChart } from "@/components/sources-chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -81,6 +82,7 @@ const SOURCE_TYPES = [
 export default function SourcesPage() {
   const { data: sourcesData, loading: sourcesLoading, refetch } = useSources();
   const { data: healthData, loading: healthLoading } = useSourcesHealth();
+  const { data: statsData, loading: statsLoading } = useStats();
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -196,8 +198,17 @@ export default function SourcesPage() {
 
   const currentType = SOURCE_TYPES.find(t => t.value === sourceType);
 
+  const sourceAlertData = statsData?.by_source
+    ? Object.entries(statsData.by_source).map(([name, count]) => ({ name, count }))
+    : [];
+
   return (
     <div className="space-y-6">
+      {/* Alerts by Source - Card grid */}
+      {(statsLoading || sourceAlertData.length > 0) && (
+        <SourcesChart data={sourceAlertData} loading={statsLoading} />
+      )}
+
       <div className="flex items-center justify-between">
         <Button onClick={() => { resetForm(); setIsAddOpen(true); }}>
           <Plus className="mr-2 h-4 w-4" />
