@@ -1,394 +1,599 @@
 "use client";
 
-import { useState } from "react";
-import { useSources, useSourcesHealth, useStats } from "@/hooks/use-api";
-import { SourcesChart } from "@/components/sources-chart";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
+import { useState, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  Database, Cloud, HardDrive, Server, Plus, Trash2,
+  CheckCircle, XCircle, RefreshCw, ChevronRight, Activity,
+  Shield, AlertTriangle, Settings, Terminal, Wifi, WifiOff,
+  TestTube, Loader2,
+} from "lucide-react";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-// Tabs removed - using Select dropdown for source type selection
-import { Database, CheckCircle, XCircle, Plus, Trash2, Cloud, HardDrive, Info } from "lucide-react";
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+} from "@/components/ui/dialog";
+import { useSources, useSourcesHealth, useStats, runScan } from "@/hooks/use-api";
 import { toast } from "sonner";
 
-interface Source {
-  type: string;
-  name: string;
-  config: Record<string, unknown>;
-  status?: string;
-  message?: string;
+// ============================================================================
+// SOURCE TYPE & STATUS CONFIGS
+// ============================================================================
+
+const SOURCE_TYPES: Record<string, { icon: React.ElementType; color: string; label: string; description: string }> = {
+  mysql:   { icon: Server,    color: "#3b82f6", label: "MySQL",        description: "Relational database" },
+  s3:      { icon: Cloud,     color: "#f97316", label: "Amazon S3",    description: "Object storage" },
+  gdrive:  { icon: HardDrive, color: "#22c55e", label: "Google Drive", description: "Cloud storage" },
+  onedrive:{ icon: Cloud,     color: "#0ea5e9", label: "OneDrive",     description: "Microsoft storage" },
+};
+
+const STATUS_CONFIG = {
+  connected:  { icon: CheckCircle, color: "#22c55e", label: "Connected" },
+  error:      { icon: XCircle,     color: "#ef4444", label: "Error" },
+  configured: { icon: Shield,      color: "#eab308", label: "Configured" },
+  testing:    { icon: Activity,    color: "#00f0ff", label: "Testing" },
+};
+
+// Fields per source type (matching API expectations)
+const SOURCE_FIELDS: Record<string, { name: string; label: string; type: string; placeholder: string; required?: boolean }[]> = {
+  mysql: [
+    { name: "host",        label: "Host",       type: "text",     placeholder: "localhost",   required: true },
+    { name: "port",        label: "Port",       type: "number",   placeholder: "3306" },
+    { name: "database",    label: "Database",   type: "text",     placeholder: "mydb",        required: true },
+    { name: "user",        label: "Username",   type: "text",     placeholder: "root",        required: true },
+    { name: "password",    label: "Password",   type: "password", placeholder: "••••••••",   required: true },
+    { name: "limit_start", label: "Limit Start",type: "number",   placeholder: "0" },
+    { name: "limit_end",   label: "Limit End",  type: "number",   placeholder: "10000" },
+  ],
+  s3: [
+    { name: "access_key",   label: "Access Key",    type: "text",     placeholder: "AKIA...",        required: true },
+    { name: "secret_key",   label: "Secret Key",    type: "password", placeholder: "••••••••",       required: true },
+    { name: "bucket_name",  label: "Bucket Name",   type: "text",     placeholder: "my-bucket",      required: true },
+    { name: "endpoint_url", label: "Endpoint URL",  type: "text",     placeholder: "https://s3.amazonaws.com" },
+  ],
+  gdrive: [
+    { name: "credentials_file", label: "Credentials File", type: "text", placeholder: "/app/credentials/gdrive.json", required: true },
+    { name: "folder_name",      label: "Folder Name",      type: "text", placeholder: "(empty = all)" },
+  ],
+  onedrive: [
+    { name: "client_id",     label: "Client ID",     type: "text",     placeholder: "azure-app-client-id", required: true },
+    { name: "client_secret", label: "Client Secret", type: "password", placeholder: "••••••••",            required: true },
+    { name: "tenant_id",     label: "Tenant ID",     type: "text",     placeholder: "common",              required: true },
+    { name: "refresh_token", label: "Refresh Token", type: "password", placeholder: "your-refresh-token" },
+    { name: "folder_path",   label: "Folder Path",   type: "text",     placeholder: "Documents/sensitive" },
+  ],
+};
+
+function maskValue(key: string, value: string): string {
+  if (!value) return "—";
+  const lower = key.toLowerCase();
+  if (lower.includes("password") || lower.includes("secret") || lower.includes("key") || lower.includes("token")) {
+    return "••••••••";
+  }
+  return value;
 }
 
-const SOURCE_TYPES = [
-  { value: "mysql", label: "MySQL", icon: Database, fields: [
-    { name: "host", label: "Host", type: "text", placeholder: "localhost" },
-    { name: "port", label: "Port", type: "number", placeholder: "3306" },
-    { name: "database", label: "Database", type: "text", placeholder: "mydb" },
-    { name: "user", label: "User", type: "text", placeholder: "root" },
-    { name: "password", label: "Password", type: "password", placeholder: "********" },
-    { name: "limit_start", label: "Limit Start", type: "number", placeholder: "0" },
-    { name: "limit_end", label: "Limit End", type: "number", placeholder: "10000" },
-  ]},
-  { value: "s3", label: "Amazon S3", icon: Cloud, fields: [
-    { name: "access_key", label: "Access Key", type: "text", placeholder: "AKIA..." },
-    { name: "secret_key", label: "Secret Key", type: "password", placeholder: "********" },
-    { name: "bucket_name", label: "Bucket Name", type: "text", placeholder: "my-bucket" },
-    { name: "endpoint_url", label: "Endpoint URL", type: "text", placeholder: "https://s3.amazonaws.com" },
-  ]},
-  { value: "gdrive", label: "Google Drive", icon: HardDrive, fields: [
-    { name: "credentials_file", label: "Credentials File Path", type: "text", placeholder: "/app/credentials/gdrive_credentials.json" },
-    { name: "folder_name", label: "Folder Name (empty = all)", type: "text", placeholder: "" },
-  ]},
-  { value: "onedrive", label: "OneDrive", icon: Cloud, fields: [
-    { name: "client_id", label: "Client ID (Azure)", type: "text", placeholder: "your-azure-app-client-id" },
-    { name: "client_secret", label: "Client Secret", type: "password", placeholder: "********" },
-    { name: "tenant_id", label: "Tenant ID", type: "text", placeholder: "common" },
-    { name: "refresh_token", label: "Refresh Token", type: "password", placeholder: "your-refresh-token" },
-    { name: "folder_path", label: "Folder Path (empty = root)", type: "text", placeholder: "Documents/sensitive" },
-  ]},
-];
+// ============================================================================
+// SOURCE CARD
+// ============================================================================
+
+function SourceCard({
+  source,
+  index,
+  testing,
+  onTest,
+  onDelete,
+  onScan,
+}: {
+  source: {
+    id: string; type: string; name: string;
+    config: Record<string, unknown>;
+    status: string; message?: string; alertCount: number;
+  };
+  index: number;
+  testing: boolean;
+  onTest: () => void;
+  onDelete: () => void;
+  onScan: () => void;
+}) {
+  const typeConfig = SOURCE_TYPES[source.type] ?? SOURCE_TYPES.mysql;
+  const Icon = typeConfig.icon;
+  const statusCfg = STATUS_CONFIG[source.status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.configured;
+  const StatusIcon = testing ? Activity : statusCfg.icon;
+  const statusColor = testing ? "#00f0ff" : statusCfg.color;
+  const statusLabel = testing ? "Testing..." : statusCfg.label;
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: index * 0.08 }}
+      className="group relative rounded-xl border border-cyber-border bg-cyber-dark hover:border-cyber-cyan/40 transition-all duration-300 overflow-hidden"
+    >
+      {/* Status bar */}
+      <div className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: statusColor }} />
+
+      {/* Hover glow */}
+      <div
+        className="absolute -right-10 -top-10 w-32 h-32 rounded-full blur-3xl opacity-0 group-hover:opacity-20 transition-opacity duration-500"
+        style={{ backgroundColor: typeConfig.color }}
+      />
+
+      <div className="p-5 pl-6">
+        {/* Header */}
+        <div className="flex items-start justify-between mb-4">
+          <div className="flex items-center gap-4">
+            <motion.div
+              whileHover={{ scale: 1.1, rotate: 5 }}
+              className="p-3 rounded-xl bg-cyber-panel border"
+              style={{ borderColor: `${typeConfig.color}40` }}
+            >
+              <Icon className="h-6 w-6" style={{ color: typeConfig.color }} />
+            </motion.div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="font-semibold text-lg group-hover:text-cyber-cyan transition-colors">
+                  {source.name}
+                </h3>
+                <Badge variant="ghost" className="text-[10px] uppercase" style={{ color: typeConfig.color }}>
+                  {typeConfig.label}
+                </Badge>
+              </div>
+              <p className="text-sm text-muted-foreground">{typeConfig.description}</p>
+            </div>
+          </div>
+
+          <Badge
+            className="flex items-center gap-1.5 px-2.5 py-1 shrink-0"
+            style={{ backgroundColor: `${statusColor}20`, color: statusColor, borderColor: `${statusColor}40` }}
+          >
+            <StatusIcon className={`h-3.5 w-3.5 ${testing ? "animate-spin" : ""}`} />
+            <span className="text-xs font-medium">{statusLabel}</span>
+          </Badge>
+        </div>
+
+        {/* Stats grid */}
+        <div className="grid grid-cols-2 gap-3 mb-4">
+          <div className="p-3 rounded-lg bg-cyber-panel/50 border border-cyber-border">
+            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
+              <Activity className="h-3.5 w-3.5" />
+              Status
+            </div>
+            <div className="text-sm font-medium" style={{ color: statusColor }}>{statusLabel}</div>
+            {source.message && (
+              <div className="text-xs text-muted-foreground mt-0.5 truncate">{source.message}</div>
+            )}
+          </div>
+          <div className="p-3 rounded-lg bg-cyber-panel/50 border border-cyber-border">
+            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Alerts Found
+            </div>
+            <div className="text-sm font-medium">
+              <span className={source.alertCount > 0 ? "text-amber-400" : "text-green-400"}>
+                {source.alertCount} finding{source.alertCount !== 1 ? "s" : ""}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Config preview */}
+        <AnimatePresence>
+          {expanded && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="mb-4 p-3 rounded-lg bg-cyber-black border border-cyber-border font-mono text-xs">
+                <div className="flex items-center gap-2 mb-2 text-[10px] uppercase tracking-wider text-cyber-cyan">
+                  <Settings className="h-3 w-3" />
+                  Configuration
+                </div>
+                {Object.entries(source.config).map(([key, value]) => (
+                  <div key={key} className="flex justify-between py-0.5">
+                    <span className="text-muted-foreground">{key}:</span>
+                    <span className="text-cyber-cyan ml-4">{maskValue(key, String(value ?? ""))}</span>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Actions */}
+        <div className="flex items-center justify-between pt-4 border-t border-cyber-border">
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setExpanded(!expanded)}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs text-muted-foreground hover:text-cyber-cyan hover:bg-cyber-cyan/10 transition-colors"
+            >
+              {expanded ? "Hide config" : "Show config"}
+              <ChevronRight className={`h-3 w-3 transition-transform ${expanded ? "rotate-90" : ""}`} />
+            </button>
+            <button
+              onClick={onTest}
+              disabled={testing}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs text-muted-foreground hover:text-cyber-cyan hover:bg-cyber-cyan/10 transition-colors disabled:opacity-50"
+            >
+              {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <TestTube className="h-3.5 w-3.5" />}
+              Test
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" leftIcon={<Terminal className="h-3.5 w-3.5" />} onClick={onScan}>
+              Scan
+            </Button>
+            <button
+              onClick={onDelete}
+              className="p-2 rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400 transition-colors"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+// ============================================================================
+// SOURCE STATS
+// ============================================================================
+
+function SourceStats({
+  sources,
+  loading,
+}: {
+  sources: { status: string; alertCount: number }[];
+  loading: boolean;
+}) {
+  if (loading) {
+    return (
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-24" />)}
+      </div>
+    );
+  }
+  const items = [
+    { label: "Total Sources", value: sources.length,                                           color: "#00f0ff", icon: Database },
+    { label: "Connected",     value: sources.filter((s) => s.status === "connected").length,   color: "#22c55e", icon: Wifi },
+    { label: "Errors",        value: sources.filter((s) => s.status === "error").length,       color: "#ef4444", icon: WifiOff },
+    { label: "Total Alerts",  value: sources.reduce((n, s) => n + s.alertCount, 0),            color: "#f97316", icon: AlertTriangle },
+  ];
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {items.map((item, i) => (
+        <motion.div
+          key={item.label}
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: i * 0.1 }}
+          className="p-4 rounded-xl bg-cyber-dark border border-cyber-border relative overflow-hidden group hover:border-cyber-cyan/30 transition-colors"
+        >
+          <div className="absolute -right-6 -top-6 w-20 h-20 rounded-full blur-2xl opacity-20 group-hover:opacity-30 transition-opacity" style={{ backgroundColor: item.color }} />
+          <div className="relative">
+            <div className="flex items-center gap-2 mb-2">
+              <item.icon className="h-4 w-4" style={{ color: item.color }} />
+              <span className="text-xs text-muted-foreground uppercase">{item.label}</span>
+            </div>
+            <p className="text-3xl font-bold" style={{ color: item.color }}>{item.value}</p>
+          </div>
+        </motion.div>
+      ))}
+    </div>
+  );
+}
+
+// ============================================================================
+// ADD SOURCE MODAL (2-step)
+// ============================================================================
+
+function AddSourceModal({
+  isOpen,
+  onClose,
+  onAdd,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onAdd: (type: string, name: string, config: Record<string, string>) => Promise<void>;
+}) {
+  const [step, setStep] = useState<1 | 2>(1);
+  const [selectedType, setSelectedType] = useState<string | null>(null);
+  const [sourceName, setSourceName] = useState("");
+  const [formData, setFormData] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  function reset() {
+    setStep(1); setSelectedType(null); setSourceName(""); setFormData({});
+  }
+
+  async function handleAdd() {
+    if (!selectedType || !sourceName.trim()) return;
+    setSaving(true);
+    try {
+      await onAdd(selectedType, sourceName.trim(), formData);
+      reset();
+      onClose();
+    } catch {
+      // error already toasted in parent
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 20 }}
+        className="w-full max-w-2xl bg-cyber-panel border border-cyber-border rounded-xl overflow-hidden shadow-2xl"
+      >
+        {/* Header */}
+        <div className="p-6 border-b border-cyber-border">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-cyber-cyan/10">
+              <Plus className="h-5 w-5 text-cyber-cyan" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold">Add Data Source</h2>
+              <p className="text-sm text-muted-foreground">Step {step} of 2 — {step === 1 ? "Select type" : "Configure"}</p>
+            </div>
+          </div>
+          {/* Step indicator */}
+          <div className="flex gap-2 mt-4">
+            {[1, 2].map((s) => (
+              <div key={s} className={`h-1 flex-1 rounded-full transition-colors ${step >= s ? "bg-cyber-cyan" : "bg-cyber-border"}`} />
+            ))}
+          </div>
+        </div>
+
+        {/* Content */}
+        <div className="p-6 max-h-[60vh] overflow-y-auto">
+          <AnimatePresence mode="wait">
+            {step === 1 ? (
+              <motion.div key="step1" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+                <div className="grid grid-cols-2 gap-4">
+                  {Object.entries(SOURCE_TYPES).map(([type, config]) => (
+                    <button
+                      key={type}
+                      onClick={() => setSelectedType(type)}
+                      className={`p-5 rounded-xl border-2 text-left transition-all ${
+                        selectedType === type ? "border-cyber-cyan bg-cyber-cyan/5" : "border-cyber-border hover:border-cyber-cyan/30"
+                      }`}
+                    >
+                      <config.icon className="h-8 w-8 mb-3" style={{ color: config.color }} />
+                      <h3 className="font-semibold">{config.label}</h3>
+                      <p className="text-sm text-muted-foreground">{config.description}</p>
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-muted-foreground mb-1.5">Source Name</label>
+                  <Input
+                    value={sourceName}
+                    onChange={(e) => setSourceName(e.target.value)}
+                    placeholder={`e.g. ${selectedType}_production`}
+                    className="bg-cyber-dark border-cyber-border"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">Unique identifier for this source</p>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  {(SOURCE_FIELDS[selectedType!] ?? []).map((field) => (
+                    <div key={field.name} className={field.type === "text" && field.label.toLowerCase().includes("url") ? "col-span-2" : ""}>
+                      <label className="block text-sm font-medium text-muted-foreground mb-1.5">
+                        {field.label}{field.required && <span className="text-red-400 ml-0.5">*</span>}
+                      </label>
+                      <Input
+                        type={field.type}
+                        placeholder={field.placeholder}
+                        value={formData[field.name] ?? ""}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, [field.name]: e.target.value }))}
+                        className="bg-cyber-dark border-cyber-border"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Footer */}
+        <div className="p-6 border-t border-cyber-border flex justify-between">
+          <Button variant="secondary" onClick={() => { reset(); onClose(); }}>Cancel</Button>
+          <div className="flex gap-2">
+            {step === 2 && <Button variant="secondary" onClick={() => setStep(1)}>Back</Button>}
+            {step === 1 ? (
+              <Button onClick={() => setStep(2)} disabled={!selectedType}>Next</Button>
+            ) : (
+              <Button onClick={handleAdd} disabled={saving || !sourceName.trim()} leftIcon={saving ? <Loader2 className="h-4 w-4 animate-spin" /> : undefined}>
+                Add Source
+              </Button>
+            )}
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+// ============================================================================
+// MAIN PAGE
+// ============================================================================
 
 export default function SourcesPage() {
   const { data: sourcesData, loading: sourcesLoading, refetch } = useSources();
-  const { data: healthData, loading: healthLoading } = useSourcesHealth();
-  const { data: statsData, loading: statsLoading } = useStats();
+  const { data: healthData, loading: healthLoading, refetch: refetchHealth } = useSourcesHealth();
+  const { data: statsData } = useStats();
 
-  const [isAddOpen, setIsAddOpen] = useState(false);
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [selectedSource, setSelectedSource] = useState<Source | null>(null);
-  
-  // Form state
-  const [sourceType, setSourceType] = useState("mysql");
-  const [sourceName, setSourceName] = useState("");
-  const [formConfig, setFormConfig] = useState<Record<string, string>>({});
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [testingId, setTestingId]   = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ type: string; name: string } | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
-  // Combine sources with health status
-  const sourcesWithHealth = sourcesData?.sources.map((source) => {
-    const health = healthData?.sources.find(
-      (h) => h.type === source.type && h.name === source.name
-    );
-    return { ...source, ...health };
+  const alertsBySource: Record<string, number> = statsData?.by_source ?? {};
+
+  const sources = (sourcesData?.sources ?? []).map((s) => {
+    const health = healthData?.sources.find((h) => h.type === s.type && h.name === s.name);
+    return {
+      id: `${s.type}_${s.name}`,
+      type: s.type,
+      name: s.name,
+      config: s.config as Record<string, unknown>,
+      status: health?.status ?? s.status ?? "configured",
+      message: health?.message ?? s.message,
+      alertCount: alertsBySource[s.name] ?? 0,
+    };
   });
 
-  const resetForm = () => {
-    setSourceType("mysql");
-    setSourceName("");
-    setFormConfig({});
-    setSelectedSource(null);
-  };
+  const loading = sourcesLoading;
 
-  const handleAdd = async () => {
-    if (!sourceName.trim()) {
-      toast.error("Source name is required");
-      return;
-    }
-
-    // Validate required fields
-    const currentType = SOURCE_TYPES.find(t => t.value === sourceType);
-    const requiredFields = currentType?.fields.filter(f => f.type !== "number") || [];
-    for (const field of requiredFields) {
-      if (!formConfig[field.name]) {
-        toast.error(`Field "${field.label}" is required`);
-        return;
-      }
-    }
-    
-    setIsSubmitting(true);
+  const handleTest = async (type: string, name: string) => {
+    const id = `${type}_${name}`;
+    setTestingId(id);
     try {
-      // Convertir números
-      const config = { ...formConfig };
-      if (sourceType === "mysql") {
-        config.port = formConfig.port || "3306";
-        config.limit_start = formConfig.limit_start || "0";
-        config.limit_end = formConfig.limit_end || "10000";
-      }
-
-      const res = await fetch("/api/config/sources", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: sourceType,
-          name: sourceName,
-          config,
-        }),
-      });
-      
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Error adding source");
-      }
-
-      toast.success("Source added successfully");
-      setIsAddOpen(false);
-      resetForm();
-      refetch();
-    } catch (error: any) {
-      toast.error(error.message);
+      await fetch("/api/config/sources/health");
+      refetchHealth();
+      toast.success(`Connection test complete for ${name}`);
+    } catch {
+      toast.error("Test failed");
     } finally {
-      setIsSubmitting(false);
+      setTestingId(null);
     }
   };
 
   const handleDelete = async () => {
-    if (!selectedSource) return;
-    
-    setIsSubmitting(true);
+    if (!deleteTarget) return;
     try {
-      const res = await fetch(
-        `/api/config/sources/${selectedSource.type}/${selectedSource.name}`,
-        { method: "DELETE" }
-      );
-      
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Error deleting source");
-      }
-
-      toast.success("Source deleted successfully");
-      setIsDeleteOpen(false);
-      resetForm();
-      refetch();
-    } catch (error: any) {
-      toast.error(error.message);
+      const res = await fetch(`/api/config/sources/${deleteTarget.type}/${deleteTarget.name}`, { method: "DELETE" });
+      if (!res.ok) throw new Error((await res.json()).error);
+      refetch(); refetchHealth();
+      toast.success("Source deleted");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Failed to delete source");
     } finally {
-      setIsSubmitting(false);
+      setDeleteTarget(null);
     }
   };
 
-  const openDelete = (source: Source) => {
-    setSelectedSource(source);
-    setIsDeleteOpen(true);
+  const handleScan = async (type: string) => {
+    try {
+      await runScan([type]);
+      toast.success(`Scan started for ${type}`);
+    } catch {
+      toast.error("Failed to start scan");
+    }
   };
 
-  const updateFormConfig = (field: string, value: string) => {
-    setFormConfig(prev => ({ ...prev, [field]: value }));
-  };
-
-  const currentType = SOURCE_TYPES.find(t => t.value === sourceType);
-
-  const sourceAlertData = statsData?.by_source
-    ? Object.entries(statsData.by_source).map(([name, count]) => ({ name, count }))
-    : [];
+  const handleAdd = useCallback(async (type: string, name: string, config: Record<string, string>) => {
+    const res = await fetch("/api/config/sources", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type, name, config }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed to add source");
+    refetch(); refetchHealth();
+    toast.success(`Source "${name}" added`);
+  }, [refetch, refetchHealth]);
 
   return (
-    <div className="space-y-6">
-      {/* Alerts by Source - Card grid */}
-      {(statsLoading || sourceAlertData.length > 0) && (
-        <SourcesChart data={sourceAlertData} loading={statsLoading} />
-      )}
+    <>
+      <div className="space-y-6 max-w-[1600px] mx-auto">
+        {/* Header */}
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+        >
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Data Sources</h1>
+            <p className="text-muted-foreground text-sm mt-1">Manage and monitor your data connections</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <Button
+              variant="secondary"
+              leftIcon={<RefreshCw className="h-4 w-4" />}
+              onClick={() => { refetch(); refetchHealth(); }}
+            >
+              Refresh
+            </Button>
+            <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsModalOpen(true)}>
+              Add Source
+            </Button>
+          </div>
+        </motion.div>
 
-      <div className="flex items-center justify-between">
-        <Button onClick={() => { resetForm(); setIsAddOpen(true); }}>
-          <Plus className="mr-2 h-4 w-4" />
-          New Source
-        </Button>
+        {/* Stats */}
+        <SourceStats sources={sources} loading={loading || healthLoading} />
+
+        {/* Grid */}
+        {loading ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-64" />)}
+          </div>
+        ) : sources.length === 0 ? (
+          <div className="text-center py-16">
+            <Database className="h-16 w-16 mx-auto mb-4 text-muted-foreground opacity-30" />
+            <p className="text-muted-foreground">No sources configured</p>
+            <Button className="mt-4" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsModalOpen(true)}>
+              Add your first source
+            </Button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {sources.map((source, index) => (
+              <SourceCard
+                key={source.id}
+                source={source}
+                index={index}
+                testing={testingId === source.id}
+                onTest={() => handleTest(source.type, source.name)}
+                onDelete={() => setDeleteTarget({ type: source.type, name: source.name })}
+                onScan={() => handleScan(source.type)}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <Database className="h-5 w-5" />
-            <CardTitle>Configured Sources</CardTitle>
-          </div>
-          <CardDescription>
-            {sourcesLoading ? "Loading..." : `${sourcesData?.total || 0} sources monitored`}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {sourcesLoading || healthLoading ? (
-            <Skeleton className="h-64" />
-          ) : sourcesWithHealth && sourcesWithHealth.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Host/Endpoint</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {sourcesWithHealth.map((source) => (
-                  <TableRow key={`${source.type}-${source.name}`}>
-                    <TableCell className="font-medium uppercase">
-                      {source.type}
-                    </TableCell>
-                    <TableCell>{source.name}</TableCell>
-                    <TableCell>
-                      {(source.config.host as string) ||
-                        (source.config.endpoint_url as string) ||
-                        (source.config.credentials_file as string) ||
-                        (source.config.folder_path as string) ||
-                        "N/A"}
-                    </TableCell>
-                    <TableCell>
-                      {source.status === "connected" ? (
-                        <Badge
-                          variant="outline"
-                          className="text-green-600 border-green-600"
-                        >
-                          <CheckCircle className="mr-1 h-3 w-3" />
-                          Connected
-                        </Badge>
-                      ) : source.status === "configured" ? (
-                        <Badge
-                          variant="outline"
-                          className="text-blue-600 border-blue-600"
-                        >
-                          <Info className="mr-1 h-3 w-3" />
-                          Configured
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="outline"
-                          className="text-red-600 border-red-600"
-                        >
-                          <XCircle className="mr-1 h-3 w-3" />
-                          Error
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-red-600 hover:text-red-700"
-                        onClick={() => openDelete(source)}
-                        title="Delete"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <div className="flex h-32 items-center justify-center text-muted-foreground">
-              No sources configured
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {/* Add Modal */}
+      <AnimatePresence>
+        {isModalOpen && (
+          <AddSourceModal
+            isOpen={isModalOpen}
+            onClose={() => setIsModalOpen(false)}
+            onAdd={handleAdd}
+          />
+        )}
+      </AnimatePresence>
 
-      {/* Dialog: Add Source */}
-      <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-        <DialogContent className="sm:max-w-[550px] max-h-[85vh] flex flex-col">
+      {/* Delete Confirm */}
+      <Dialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
+        <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Add New Source</DialogTitle>
-            <DialogDescription>
-              Configure a new data source
-            </DialogDescription>
+            <DialogTitle>Delete source?</DialogTitle>
           </DialogHeader>
-
-          <div className="flex-1 overflow-y-auto space-y-4 pr-1">
-            <div className="space-y-2">
-              <Label>Source Type</Label>
-              <Select value={sourceType} onValueChange={(v) => { setSourceType(v); setFormConfig({}); }}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {SOURCE_TYPES.map((type) => (
-                    <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="source-name">Source Name</Label>
-              <Input
-                id="source-name"
-                placeholder={`e.g. ${sourceType}_production`}
-                value={sourceName}
-                onChange={(e) => setSourceName(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">
-                Unique identifier for this source
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              {currentType?.fields.map((field) => (
-                <div key={field.name} className="space-y-2">
-                  <Label htmlFor={field.name}>{field.label}</Label>
-                  <Input
-                    id={field.name}
-                    type={field.type}
-                    placeholder={field.placeholder}
-                    value={formConfig[field.name] || ""}
-                    onChange={(e) => updateFormConfig(field.name, e.target.value)}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-
+          <p className="text-sm text-muted-foreground">
+            <span className="font-medium text-foreground">&ldquo;{deleteTarget?.name}&rdquo;</span> ({deleteTarget?.type}) will be permanently removed. Existing alerts will not be affected.
+          </p>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsAddOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleAdd} disabled={isSubmitting}>
-              {isSubmitting ? "Adding..." : "Add Source"}
-            </Button>
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>Cancel</Button>
+            <Button variant="destructive" onClick={handleDelete}>Delete</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Dialog: Delete Source */}
-      <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
-        <DialogContent className="sm:max-w-[400px]">
-          <DialogHeader>
-            <DialogTitle>Delete Source</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete source &quot;{selectedSource?.name}&quot; ({selectedSource?.type})?
-              This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDeleteOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={handleDelete} disabled={isSubmitting}>
-              {isSubmitting ? "Deleting..." : "Delete"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+    </>
   );
 }
