@@ -75,7 +75,33 @@ export interface TheHiveCase {
 
 export interface ScannerStatus {
   running: boolean;
+  scan_id?: string;
   error?: string;
+}
+
+export interface ScanEvent {
+  type: 'start' | 'scan_source' | 'finding' | 'notify' | 'summary' | 'done' | 'error';
+  timestamp?: string;
+  // start
+  scan_id?: string;
+  sources?: string[];
+  // scan_source / finding
+  source?: string;
+  // finding
+  pattern?: string;
+  severity?: string;
+  location?: string;
+  is_new?: boolean;
+  is_reopen?: boolean;
+  // notify
+  channel?: string;
+  status?: string;
+  // summary
+  total?: number;
+  new?: number;
+  duration?: number;
+  // error
+  message?: string;
 }
 
 export interface OllamaConfig {

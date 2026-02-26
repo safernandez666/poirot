@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import type { Alert, Stats, Pattern, PatternConfig, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry } from "@/types";
+import type { Alert, Stats, Pattern, PatternConfig, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry, ScanEvent } from "@/types";
 
 const API_BASE = "/api";
 
@@ -94,8 +94,62 @@ export function useScannerStatus() {
   return useApi<ScannerStatus>(`${API_BASE}/scanner/status`);
 }
 
-export function useScanStatus() {
-  return useApi<{ running: boolean; logs: string[]; result?: any }>(`${API_BASE}/scanner/status`);
+export function useScanStatus(interval?: number) {
+  const [data, setData] = useState<ScannerStatus | null>(null);
+
+  const fetchData = useCallback(async () => {
+    try {
+      const result = await fetcher<ScannerStatus>(`${API_BASE}/scanner/status`);
+      setData(result);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+    if (interval) {
+      const id = setInterval(fetchData, interval);
+      return () => clearInterval(id);
+    }
+  }, [fetchData, interval]);
+
+  return { data, refetch: fetchData };
+}
+
+export function useScanStream(scanId: string | null) {
+  const [events, setEvents] = useState<ScanEvent[]>([]);
+  const [connected, setConnected] = useState(false);
+
+  useEffect(() => {
+    if (!scanId) {
+      setEvents([]);
+      setConnected(false);
+      return;
+    }
+
+    setEvents([]);
+    const es = new EventSource(`${API_BASE}/scanner/stream?scan_id=${scanId}`);
+
+    es.onopen = () => setConnected(true);
+
+    es.onmessage = (e) => {
+      try {
+        const event = JSON.parse(e.data) as ScanEvent;
+        setEvents((prev) => [...prev, event]);
+      } catch {}
+    };
+
+    es.onerror = () => {
+      setConnected(false);
+      es.close();
+    };
+
+    return () => {
+      es.close();
+      setConnected(false);
+    };
+  }, [scanId]);
+
+  return { events, connected };
 }
 
 export function useScanHistory() {
@@ -116,7 +170,7 @@ export async function runScanner() {
 }
 
 export async function runScan(sources: string[] = []) {
-  return fetcher<{ message: string; scan_id?: number }>(`${API_BASE}/scanner/run`, {
+  return fetcher<{ message: string; scan_id: string }>(`${API_BASE}/scanner/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ sources }),

@@ -33,17 +33,25 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  leftIcon?: React.ReactNode;
+  glow?: boolean;
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, leftIcon, glow, children, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
     return (
       <Comp
-        className={cn(buttonVariants({ variant, size, className }))}
+        className={cn(
+          buttonVariants({ variant, size, className }),
+          glow && "shadow-[0_0_15px_rgba(0,240,255,0.4)]"
+        )}
         ref={ref}
         {...props}
-      />
+      >
+        {leftIcon}
+        {children}
+      </Comp>
     );
   }
 );
