@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import type { Alert, Stats, Pattern, PatternConfig, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry, ScanEvent } from "@/types";
+import type { Alert, Stats, Pattern, PatternConfig, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry, ScanEvent, Report } from "@/types";
 
 const API_BASE = "/api";
 
@@ -246,6 +246,47 @@ export async function createSchedulerJob(job: Omit<SchedulerJob, 'id' | 'next_ru
 
 export async function deleteSchedulerJob(jobId: string) {
   return fetcher<{ message: string }>(`${API_BASE}/scheduler/jobs/${jobId}`, {
+    method: "DELETE",
+  });
+}
+
+// Reports
+export function useReportsHistory() {
+  return useApi<{ reports: Report[] }>(`${API_BASE}/reports`);
+}
+
+export async function generateReport(params: {
+  type: string;
+  format: "pdf" | "excel" | "json";
+  dateRange: string;
+  filters: { severities?: string[]; statuses?: string[] };
+}) {
+  return fetcher<{ message: string; report_id: string; download_url?: string }>(
+    `${API_BASE}/reports/generate`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    }
+  );
+}
+
+export async function downloadReport(reportId: string, format: string, filename: string) {
+  const response = await fetch(`${API_BASE}/reports/${reportId}/download?format=${format}`);
+  if (!response.ok) throw new Error("Failed to download report");
+  const blob = await response.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  window.URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+}
+
+export async function deleteReport(reportId: string) {
+  return fetcher<{ message: string }>(`${API_BASE}/reports/${reportId}`, {
     method: "DELETE",
   });
 }
