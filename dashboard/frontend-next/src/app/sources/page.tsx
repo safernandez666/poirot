@@ -117,9 +117,9 @@ function SourceCard({
       {/* Status bar */}
       <div className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: statusColor }} />
 
-      {/* Hover glow */}
+      {/* Background glow - always visible */}
       <div
-        className="absolute -right-10 -top-10 w-32 h-32 rounded-full blur-3xl opacity-0 group-hover:opacity-20 transition-opacity duration-500"
+        className="absolute -right-10 -top-10 w-32 h-32 rounded-full blur-3xl opacity-15 group-hover:opacity-25 transition-opacity duration-500"
         style={{ backgroundColor: typeConfig.color }}
       />
 
@@ -276,7 +276,7 @@ function SourceStats({
           transition={{ delay: i * 0.1 }}
           className="p-4 rounded-xl bg-cyber-dark border border-cyber-border relative overflow-hidden group hover:border-cyber-cyan/30 transition-colors"
         >
-          <div className="absolute -right-6 -top-6 w-20 h-20 rounded-full blur-2xl opacity-20 group-hover:opacity-30 transition-opacity" style={{ backgroundColor: item.color }} />
+          <div className="absolute -right-6 -top-6 w-20 h-20 rounded-full blur-2xl opacity-15 group-hover:opacity-25 transition-opacity" style={{ backgroundColor: item.color }} />
           <div className="relative">
             <div className="flex items-center gap-2 mb-2">
               <item.icon className="h-4 w-4" style={{ color: item.color }} />
