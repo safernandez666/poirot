@@ -383,7 +383,8 @@ export default function CasesPage() {
                 {filteredCases.map((caseItem) => {
                   const { source, name } = parseTitle(caseItem.title);
                   const currentStatus = localStatuses[caseItem._id] ?? caseItem.status;
-                  const isResolved = currentStatus === "Resolved" || currentStatus === "Closed";
+                  const isResolved = currentStatus === "Resolved" || currentStatus === "Closed"
+                    || currentStatus === "FalsePositive" || currentStatus === "TruePositive";
                   return (
                     <TableRow key={caseItem._id} className={isResolved ? "opacity-60" : ""}>
                       <TableCell>
@@ -415,7 +416,8 @@ export default function CasesPage() {
                         <Badge
                           variant={
                             currentStatus === "InProgress" ? "status_inprogress"
-                            : currentStatus === "Resolved" || currentStatus === "Closed" ? "status_resolved"
+                            : currentStatus === "FalsePositive" ? "status_false_positive"
+                            : currentStatus === "TruePositive" || currentStatus === "Resolved" || currentStatus === "Closed" ? "status_resolved"
                             : "status_open"
                           }
                         >

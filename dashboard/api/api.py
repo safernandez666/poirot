@@ -596,18 +596,18 @@ def update_alert_status(alert_hash):
         thehive_updated = False
         case_id = row['thehive_case_id']
         if case_id and _is_thehive_enabled():
+            # TheHive 5.x terminal statuses: FalsePositive, TruePositive, Indeterminate
+            # (there is no 'Resolved' status in TheHive 5)
             th_map = {
-                'ACKNOWLEDGED': ('InProgress', None),
-                'FALSE_POSITIVE': ('Resolved', 'FalsePositive'),
-                'CLOSED': ('Resolved', 'TruePositive'),
+                'ACKNOWLEDGED':   'InProgress',
+                'FALSE_POSITIVE': 'FalsePositive',
+                'CLOSED':         'TruePositive',
             }
             if new_status in th_map:
-                th_status, th_resolution = th_map[new_status]
+                th_status = th_map[new_status]
                 try:
                     url, _ = _get_thehive_config()
                     payload = {'status': th_status}
-                    if th_resolution:
-                        payload['resolutionStatus'] = th_resolution
                     if new_status == 'FALSE_POSITIVE':
                         payload['addTags'] = ['false_positive']
                     r = requests.patch(
@@ -616,7 +616,7 @@ def update_alert_status(alert_hash):
                         json=payload,
                         timeout=5
                     )
-                    if r.status_code in (200, 201):
+                    if r.status_code in (200, 201, 204):
                         cursor.execute(
                             'UPDATE alerts SET thehive_status = ? WHERE alert_hash = ?',
                             (th_status, alert_hash)
@@ -647,10 +647,15 @@ def update_thehive_case_status(case_id):
             return jsonify({'error': 'status is required'}), 400
 
         url, _ = _get_thehive_config()
-        payload = {'status': th_status}
-        if resolution:
-            payload['resolutionStatus'] = resolution
-        if resolution == 'FalsePositive':
+        # TheHive 5.x: terminal statuses are FalsePositive, TruePositive, Indeterminate
+        # Map frontend resolution to actual TheHive 5 status value
+        th5_map = {
+            'FalsePositive': 'FalsePositive',
+            'TruePositive':  'TruePositive',
+        }
+        actual_th_status = th5_map.get(resolution, th_status)
+        payload = {'status': actual_th_status}
+        if actual_th_status == 'FalsePositive':
             payload['addTags'] = ['false_positive']
 
         r = requests.patch(
@@ -659,13 +664,13 @@ def update_thehive_case_status(case_id):
             json=payload,
             timeout=5
         )
-        if r.status_code not in (200, 201):
+        if r.status_code not in (200, 201, 204):
             return jsonify({'error': f'TheHive error {r.status_code}: {r.text}'}), r.status_code
 
-        # Map TheHive status back to local status
-        if resolution == 'FalsePositive':
+        # Map TheHive status back to local alert status
+        if actual_th_status == 'FalsePositive':
             local_status = 'FALSE_POSITIVE'
-        elif th_status == 'Resolved':
+        elif actual_th_status == 'TruePositive':
             local_status = 'CLOSED'
         else:
             local_status = 'ACKNOWLEDGED'
