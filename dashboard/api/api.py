@@ -1386,7 +1386,7 @@ def scanner_stream():
 
     def generate():
         last_idx = 0
-        # Emit any already-buffered events
+        idle_ticks = 0
         while True:
             with _scan_lock:
                 events = _scan_events.get(scan_id, [])
@@ -1394,8 +1394,15 @@ def scanner_stream():
                 last_idx = len(events)
                 still_running = _scan_state['running'] and _scan_state.get('current_scan_id') == scan_id
 
-            for event in new_events:
-                yield f"data: {json.dumps(event)}\n\n"
+            if new_events:
+                idle_ticks = 0
+                for event in new_events:
+                    yield f"data: {json.dumps(event)}\n\n"
+            else:
+                idle_ticks += 1
+                # Send SSE comment as keepalive every ~5s (every 12 ticks × 0.4s)
+                if idle_ticks % 12 == 0:
+                    yield ": keepalive\n\n"
 
             # Check if scan is done
             if not still_running:

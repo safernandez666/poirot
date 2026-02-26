@@ -329,7 +329,11 @@ function LiveProgressPanel({ scanId, isRunning, expanded, onDone }: LiveProgress
       }
     };
 
-    es.onerror = () => es.close();
+    es.onerror = () => {
+      es.close();
+      // If stream closes without a 'done' event, still reset running state
+      onDone();
+    };
     return () => es.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scanId]);
