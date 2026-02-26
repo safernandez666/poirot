@@ -10,7 +10,7 @@ export function getSeverityBgColor(severity: string): string {
     case "CRITICAL": return "bg-gradient-to-br from-red-500/15 to-red-900/5 border-red-500/25";
     case "HIGH":     return "bg-gradient-to-br from-orange-500/15 to-orange-900/5 border-orange-500/25";
     case "MEDIUM":   return "bg-gradient-to-br from-yellow-500/15 to-yellow-900/5 border-yellow-500/25";
-    default:         return "bg-gradient-to-br from-green-500/10 to-green-900/5 border-green-500/20";
+    default:         return "bg-gradient-to-br from-green-500/15 to-green-900/5 border-green-500/25";
   }
 }
 
@@ -19,7 +19,7 @@ export function getSeverityNumBgColor(severity: number): string {
     case 4: return "bg-gradient-to-br from-red-500/15 to-red-900/5 border-red-500/25";
     case 3: return "bg-gradient-to-br from-orange-500/15 to-orange-900/5 border-orange-500/25";
     case 2: return "bg-gradient-to-br from-yellow-500/15 to-yellow-900/5 border-yellow-500/25";
-    default: return "bg-gradient-to-br from-green-500/10 to-green-900/5 border-green-500/20";
+    default: return "bg-gradient-to-br from-green-500/15 to-green-900/5 border-green-500/25";
   }
 }
 
