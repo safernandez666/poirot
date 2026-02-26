@@ -161,26 +161,44 @@ def _get_sources_from_env():
 
 def _build_connection_yml():
     """
-    Rebuild the sources section of connection.yml from SOURCE_* env vars.
-    Preserves all other sections (notify, scheduler, scheduler_jobs).
+    Rebuild ONLY the sources: section of connection.yml using text substitution.
+    Never parses + re-dumps the whole file, so ${VAR:-default} placeholders
+    in notify/scheduler sections are preserved intact.
     """
     try:
         with open(CONNECTION_PATH, 'r') as f:
             content = f.read()
-        config = yaml.safe_load(content) or {}
-    except Exception:
-        config = {}
 
-    # Build sources dict from env vars
-    sources = {}
-    for s in _get_sources_from_env():
-        t, n, c = s['type'], s['name'], s['config']
-        if t not in sources:
-            sources[t] = {}
-        sources[t][n] = c
+        # Build sources dict from env vars
+        sources = {}
+        for s in _get_sources_from_env():
+            t, n, c = s['type'], s['name'], s['config']
+            if t not in sources:
+                sources[t] = {}
+            sources[t][n] = c
 
-    config['sources'] = sources
-    write_yaml(CONNECTION_PATH, config)
+        # Render sources block as YAML (only this section)
+        sources_yaml = yaml.dump(
+            {'sources': sources},
+            default_flow_style=False, allow_unicode=True, sort_keys=False
+        ).strip()  # e.g. "sources:\n  mysql:\n    poc_mysql:\n      ..."
+
+        # Replace 'sources:' block (up to next top-level key or EOF)
+        import re as _re
+        new_content = _re.sub(
+            r'^sources:.*?(?=^\S|\Z)',
+            sources_yaml + '\n',
+            content,
+            flags=_re.MULTILINE | _re.DOTALL
+        )
+
+        # Write in-place (same inode) so Docker bind-mount picks up change
+        with open(CONNECTION_PATH, 'r+') as f:
+            f.seek(0)
+            f.write(new_content)
+            f.truncate()
+    except Exception as e:
+        print(f'[config] _build_connection_yml error: {e}')
 
 
 def _is_thehive_enabled():
@@ -754,9 +772,16 @@ def read_yaml(path):
 
 
 def write_yaml(path, data):
-    """Escribe datos a un archivo YAML"""
-    with open(path, 'w') as f:
-        yaml.dump(data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+    """Escribe datos a un archivo YAML, preservando el inode (r+ + truncate)."""
+    content = yaml.dump(data, default_flow_style=False, allow_unicode=True, sort_keys=False)
+    try:
+        with open(path, 'r+') as f:
+            f.seek(0)
+            f.write(content)
+            f.truncate()
+    except FileNotFoundError:
+        with open(path, 'w') as f:
+            f.write(content)
 
 
 @app.route('/api/config/patterns', methods=['GET'])
