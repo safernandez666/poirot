@@ -87,10 +87,9 @@ export function Sidebar({ open = true, className }: SidebarProps) {
   return (
     <aside
       className={cn(
-        "fixed inset-y-0 left-0 z-40 flex h-screen flex-col border-r transition-all duration-300 ease-in-out",
+        "relative flex h-screen flex-col border-r shrink-0 transition-all duration-300 ease-in-out",
         "bg-[hsl(var(--sidebar-background))] border-cyber-border",
         collapsed ? "w-[68px]" : "w-60",
-        open ? "translate-x-0" : "-translate-x-full",
         className
       )}
     >
