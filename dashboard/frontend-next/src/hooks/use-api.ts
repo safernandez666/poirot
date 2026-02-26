@@ -260,6 +260,7 @@ export async function generateReport(params: {
   format: "pdf" | "excel" | "json";
   dateRange: string;
   filters: { severities?: string[]; statuses?: string[] };
+  aiAnalysis?: string;
 }) {
   return fetcher<{ message: string; report_id: string; download_url?: string }>(
     `${API_BASE}/reports/generate`,
