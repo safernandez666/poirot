@@ -22,6 +22,26 @@ const badgeVariants = cva(
           "border-transparent bg-yellow-500 text-white hover:bg-yellow-600",
         low:
           "border-transparent bg-green-500 text-white hover:bg-green-600",
+        // Alert status variants
+        status_new:
+          "border-transparent bg-blue-500 text-white hover:bg-blue-600",
+        status_sent:
+          "border-transparent bg-indigo-500 text-white hover:bg-indigo-600",
+        status_acknowledged:
+          "border-transparent bg-green-600 text-white hover:bg-green-700",
+        status_reopened:
+          "border-transparent bg-orange-500 text-white hover:bg-orange-600",
+        status_closed:
+          "border-transparent bg-gray-500 text-white hover:bg-gray-600",
+        status_false_positive:
+          "border-transparent bg-purple-500 text-white hover:bg-purple-600",
+        // TheHive case status variants
+        status_open:
+          "border-transparent bg-blue-500 text-white hover:bg-blue-600",
+        status_inprogress:
+          "border-transparent bg-green-600 text-white hover:bg-green-700",
+        status_resolved:
+          "border-transparent bg-gray-500 text-white hover:bg-gray-600",
       },
     },
     defaultVariants: {

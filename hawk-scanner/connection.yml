@@ -52,6 +52,8 @@ notify:
       severity_filter:
       - CRITICAL
       - HIGH
+      - MEDIUM
+      - LOW
       url: ${THEHIVE_URL:-http://thehive:9000}
       api_key: ${THEHIVE_API_KEY:-}
       create_cases: ${THEHIVE_CREATE_CASES:-true}
