@@ -193,7 +193,6 @@ export default function SettingsPage() {
           description: "Restart containers to apply changes (dashboard and hawk-scanner).",
         });
       }
-      refetch();
     } catch (err: any) {
       toast.error(err.message || "Error saving");
     } finally {
@@ -249,7 +248,6 @@ export default function SettingsPage() {
           description: "Restart containers to apply changes (dashboard and hawk-scanner).",
         });
       }
-      refetchOllama();
     } catch (err: any) {
       toast.error(err.message || "Error saving");
     } finally {
