@@ -103,7 +103,7 @@ function StatusBadge({ status }: { status: string }) {
       );
     case "running":
       return (
-        <Badge variant="outline" className="text-blue-600 border-blue-600 gap-1">
+        <Badge variant="outline" className="text-green-600 border-green-600 gap-1">
           <Loader2 className="h-3 w-3 animate-spin" />
           Running
         </Badge>
@@ -152,10 +152,7 @@ function EventLine({ event }: { event: ScanEvent }) {
       return (
         <div className="flex items-start gap-2 text-sm">
           <Play className="h-4 w-4 mt-0.5 text-blue-500 shrink-0" />
-          <span>
-            Scan started — sources:{" "}
-            <span className="font-mono">{event.sources?.join(", ") || "all"}</span>
-          </span>
+          <span>Scan started</span>
         </div>
       );
     case "scan_source":
@@ -697,7 +694,7 @@ export default function ScansPage() {
               <Activity className="h-5 w-5" />
               Live Progress
               {isRunning && (
-                <Badge variant="outline" className="text-blue-600 border-blue-600 gap-1 ml-1">
+                <Badge variant="outline" className="text-green-600 border-green-600 gap-1 ml-1">
                   <Loader2 className="h-3 w-3 animate-spin" />
                   Running
                 </Badge>

@@ -602,6 +602,8 @@ def update_alert_status(alert_hash):
                 'ACKNOWLEDGED':   'InProgress',
                 'FALSE_POSITIVE': 'FalsePositive',
                 'CLOSED':         'TruePositive',
+                'NEW':            'New',
+                'REOPENED':       'New',
             }
             if new_status in th_map:
                 th_status = th_map[new_status]
