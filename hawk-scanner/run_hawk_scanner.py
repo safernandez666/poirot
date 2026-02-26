@@ -487,7 +487,25 @@ if __name__ == "__main__":
             "by_source": dict(Counter([r.get('data_source', 'unknown') for r in unique_findings])),
         }
 
-        # 4. NOTIFICATIONS — fast channels first (SMTP, Slack, Teams, Webhook)
+        # 4. EMIT SUMMARY/DONE immediately — UI can show completion right away
+        duration = (datetime.now() - _scan_start_time).total_seconds()
+        emit_event({
+            "type": "summary",
+            "total": len(unique_findings),
+            "new": len(new_alerts),
+            "duration": round(duration, 1)
+        })
+        emit_event({"type": "done", "status": "completed"})
+
+        with open(latest_output, 'w') as f:
+            json.dump(results, f, indent=2)
+
+        # 5. FINAL SUMMARY (written to file)
+        stats_final = alert_mgr.get_stats()
+        generate_final_summary(results, summary_output, stats_final, 0, False)
+
+        # 6. NOTIFICATIONS — fast channels (SMTP, Slack, Teams, Webhook) + TheHive
+        #    Runs AFTER done is emitted so the UI shows completion without waiting
         print(f"\n{'='*70}")
         print("📨 Sending notifications...")
         print(f"{'='*70}")
@@ -507,25 +525,7 @@ if __name__ == "__main__":
                 "timestamp": datetime.now().isoformat()
             })
 
-        with open(latest_output, 'w') as f:
-            json.dump(results, f, indent=2)
-
-        duration = (datetime.now() - _scan_start_time).total_seconds()
-
-        # 5. EMIT DONE — scan is complete; TheHive runs in background
-        emit_event({
-            "type": "summary",
-            "total": len(unique_findings),
-            "new": len(new_alerts),
-            "duration": round(duration, 1)
-        })
-        emit_event({"type": "done", "status": "completed"})
-
-        # 6. FINAL SUMMARY (written to file)
-        stats_final = alert_mgr.get_stats()
-        generate_final_summary(results, summary_output, stats_final, 0, False)
-
-        # 7. THEHIVE — runs in background thread after 'done' is emitted
+        # 7. THEHIVE — runs in background thread
         def _run_thehive_background():
             try:
                 cases = notifier.send_thehive_channel(summary_data, stats, new_alerts, alert_mgr=alert_mgr)
