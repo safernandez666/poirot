@@ -41,21 +41,9 @@ function SourcesRadialBars({
   const total     = data.reduce((sum, d) => sum + d.count, 0);
 
   return (
-    <div className="relative w-full" style={{ height: "300px" }}>
+    <div className="relative w-full" style={{ height: "280px" }}>
       {/* Chart area — fills all space above the legend */}
-      <div className="absolute inset-x-0 top-0 flex items-center justify-center" style={{ bottom: "48px" }}>
-        {/* Concentric guide circles */}
-        {[25, 45, 65, 85].map((r, i) => (
-          <div
-            key={i}
-            className="absolute rounded-full border border-cyber-border/30"
-            style={{
-              width:  `${r}%`,
-              height: `${r}%`,
-            }}
-          />
-        ))}
-
+      <div className="absolute inset-x-0 top-0 bottom-12 flex items-center justify-center">
         {/* Center total */}
         <div className="absolute z-10 text-center pointer-events-none">
           <motion.div
@@ -71,21 +59,21 @@ function SourcesRadialBars({
           </div>
         </div>
 
-        {/* Radial bars SVG */}
+        {/* Radial bars SVG - centered */}
         <svg
           viewBox="0 0 200 200"
-          className="w-full h-full"
-          style={{ maxWidth: "240px", maxHeight: "240px" }}
+          className="w-full h-full max-w-[220px] max-h-[220px]"
+          style={{ margin: "auto" }}
         >
           {sorted.map((source, index) => {
             const angle  = (index / sorted.length) * 360;
-            const length = (source.count / maxCount) * 75;
+            const length = (source.count / maxCount) * 65;
             const color  = COLORS[index % COLORS.length];
             const radian = ((angle - 90) * Math.PI) / 180;
-            const x1 = 100 + Math.cos(radian) * 28;
-            const y1 = 100 + Math.sin(radian) * 28;
-            const x2 = 100 + Math.cos(radian) * (28 + length * 0.7);
-            const y2 = 100 + Math.sin(radian) * (28 + length * 0.7);
+            const x1 = 100 + Math.cos(radian) * 25;
+            const y1 = 100 + Math.sin(radian) * 25;
+            const x2 = 100 + Math.cos(radian) * (25 + length * 0.6);
+            const y2 = 100 + Math.sin(radian) * (25 + length * 0.6);
 
             return (
               <g key={source.name}>
@@ -100,10 +88,10 @@ function SourcesRadialBars({
                   style={{ filter: `drop-shadow(0 0 6px ${color})` }}
                 />
                 <motion.text
-                  x={x2 + Math.cos(radian) * 14}
-                  y={y2 + Math.sin(radian) * 14}
+                  x={x2 + Math.cos(radian) * 12}
+                  y={y2 + Math.sin(radian) * 12}
                   fill={color}
-                  fontSize="8"
+                  fontSize="9"
                   fontWeight="bold"
                   textAnchor="middle"
                   dominantBaseline="middle"
@@ -114,10 +102,10 @@ function SourcesRadialBars({
                   {source.count}
                 </motion.text>
                 <motion.text
-                  x={x2 + Math.cos(radian) * 14}
-                  y={y2 + Math.sin(radian) * 23}
+                  x={x2 + Math.cos(radian) * 12}
+                  y={y2 + Math.sin(radian) * 20}
                   fill="#6b7280"
-                  fontSize="6"
+                  fontSize="7"
                   textAnchor="middle"
                   dominantBaseline="middle"
                   initial={{ opacity: 0 }}
