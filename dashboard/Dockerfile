@@ -5,11 +5,11 @@ FROM node:20-alpine AS frontend-builder
 
 WORKDIR /app
 
-# Copiar package files e instalar dependencias
+# Install dependencies
 COPY frontend-next/package*.json ./
 RUN npm install
 
-# Copiar source y buildear como export estatico
+# Build static export
 COPY frontend-next/ ./
 ENV NEXT_OUTPUT=export
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -21,26 +21,26 @@ RUN npm run build
 # ============================================
 FROM nginx:alpine
 
-# Instalar Python, dependencias y docker-cli para scan trigger
+# Install Python and docker-cli
 RUN apk add --no-cache python3 py3-pip docker-cli
 
-# Crear entorno virtual
+# Create virtualenv
 RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Copiar frontend buildeado desde Stage 1
+# Copy frontend build from Stage 1
 COPY --from=frontend-builder /app/out/ /usr/share/nginx/html/
 
-# Configurar nginx
+# Configure nginx
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# Configurar la API
+# Setup Flask API
 WORKDIR /app
 COPY api/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY api/ .
 
-# Script de inicio
+# Start script
 COPY start.sh /start.sh
 RUN chmod +x /start.sh
 
