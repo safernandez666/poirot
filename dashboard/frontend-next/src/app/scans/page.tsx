@@ -20,6 +20,10 @@ import {
   Shield,
   Radio,
   Scan,
+  ScanLine,
+  X,
+  ChevronRight,
+  Layers,
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -87,9 +91,9 @@ function EventLine({ event, index }: { event: ScanEvent; index: number }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: -20 }}
+      initial={{ opacity: 0, x: -10 }}
       animate={{ opacity: 1, x: 0 }}
-      transition={{ delay: index * 0.03 }}
+      transition={{ delay: Math.min(index * 0.02, 0.5) }}
       className="flex items-start gap-3 py-2 px-3 rounded-lg hover:bg-cyber-dark/50 transition-colors group"
     >
       <div className="shrink-0 mt-0.5 opacity-60 group-hover:opacity-100 transition-opacity">
@@ -177,7 +181,7 @@ function EventLine({ event, index }: { event: ScanEvent; index: number }) {
 }
 
 // ============================================================================
-// LIVE SCAN PANEL
+// LIVE SCAN PANEL - FIXED: No more shaking on complete
 // ============================================================================
 
 function LiveScanPanel({
@@ -192,24 +196,38 @@ function LiveScanPanel({
   const { events, connected } = useScanStream(scanId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(true);
+  const [completed, setCompleted] = useState(false);
 
+  // Auto-scroll to bottom
   useEffect(() => {
     if (expanded && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [events, expanded]);
 
+  // Detect completion - trigger as soon as "done" event arrives (don't wait for isRunning)
   useEffect(() => {
     const lastEvent = events[events.length - 1];
-    if (lastEvent?.type === "done" && !isRunning) {
-      onComplete();
+    if (lastEvent?.type === "done" && !completed) {
+      setCompleted(true);
+      // Delay the callback to prevent UI jitter
+      const timer = setTimeout(() => {
+        onComplete();
+      }, 1000);
+      return () => clearTimeout(timer);
     }
-  }, [events, isRunning, onComplete]);
+    if (isRunning && events.length === 0) {
+      setCompleted(false);
+    }
+  }, [events, isRunning, completed, onComplete]);
 
   const findingsCount = events.filter((e) => e.type === "finding").length;
   const progress = Math.min(100, events.filter((e) => e.type === "scan_source").length * 20);
 
-  if (!scanId && !isRunning) {
+  // Keep showing the completed scan for a bit before showing empty state
+  const showEmptyState = !scanId && !isRunning && events.length === 0;
+
+  if (showEmptyState) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
         <Scan className="h-16 w-16 mb-4 opacity-30" />
@@ -228,13 +246,19 @@ function LiveScanPanel({
             status={isRunning ? "scanning" : "online"}
             label={isRunning ? "Scanning" : connected ? "Live" : "Disconnected"}
           />
-          {isRunning && (
+          {isRunning && !completed && (
             <div className="flex items-center gap-3">
               <ProgressBar value={progress} size="sm" className="w-32" />
               <span className="text-xs text-muted-foreground font-mono">
                 {findingsCount} findings
               </span>
             </div>
+          )}
+          {completed && events.length > 0 && (
+            <Badge variant="outline" className="text-green-400 border-green-500/30">
+              <CheckCircle className="h-3 w-3 mr-1" />
+              Completed
+            </Badge>
           )}
         </div>
         <Button
@@ -247,59 +271,54 @@ function LiveScanPanel({
         </Button>
       </div>
 
-      {/* Terminal View */}
-      <AnimatePresence>
-        {expanded && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="relative rounded-lg border border-cyber-border bg-cyber-black overflow-hidden">
-              {/* Terminal Header */}
-              <div className="flex items-center gap-2 px-4 py-2 border-b border-cyber-border bg-cyber-panel">
-                <Terminal className="h-4 w-4 text-cyber-cyan" />
-                <span className="text-xs font-mono text-muted-foreground">scan_output.log</span>
-                <div className="flex-1" />
-                {scanId && (
-                  <span className="text-[10px] font-mono text-muted-foreground">
-                    ID: {scanId.slice(0, 8)}...
-                  </span>
-                )}
+      {/* Terminal View - Fixed: No AnimatePresence on height */}
+      <div 
+        className={`overflow-hidden transition-all duration-300 ease-out ${
+          expanded ? "max-h-[500px] opacity-100" : "max-h-0 opacity-0"
+        }`}
+      >
+        <div className="relative rounded-lg border border-cyber-border bg-cyber-black overflow-hidden">
+          {/* Terminal Header */}
+          <div className="flex items-center gap-2 px-4 py-2 border-b border-cyber-border bg-cyber-panel">
+            <Terminal className="h-4 w-4 text-cyber-cyan" />
+            <span className="text-xs font-mono text-muted-foreground">scan_output.log</span>
+            <div className="flex-1" />
+            {scanId && (
+              <span className="text-[10px] font-mono text-muted-foreground">
+                ID: {scanId.slice(0, 8)}...
+              </span>
+            )}
+          </div>
+
+          {/* Terminal Content */}
+          <div ref={scrollRef} className="h-80 overflow-y-auto p-2 font-mono text-sm scrollbar-thin">
+            {events.length === 0 ? (
+              <div className="flex items-center justify-center h-full text-muted-foreground">
+                <Loader2 className="h-5 w-5 animate-spin mr-2" />
+                Waiting for events...
               </div>
+            ) : (
+              events.map((event, i) => <EventLine key={i} event={event} index={i} />)
+            )}
 
-              {/* Terminal Content */}
-              <div ref={scrollRef} className="h-80 overflow-y-auto p-2 font-mono text-sm scrollbar-thin">
-                {events.length === 0 ? (
-                  <div className="flex items-center justify-center h-full text-muted-foreground">
-                    <Loader2 className="h-5 w-5 animate-spin mr-2" />
-                    Waiting for events...
-                  </div>
-                ) : (
-                  events.map((event, i) => <EventLine key={i} event={event} index={i} />)
-                )}
+            {isRunning && !completed && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="flex items-center gap-2 py-2 px-3 text-muted-foreground"
+              >
+                <span className="w-2 h-2 bg-cyber-cyan rounded-full animate-pulse" />
+                <span className="text-xs">Listening for events...</span>
+              </motion.div>
+            )}
+          </div>
 
-                {isRunning && (
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className="flex items-center gap-2 py-2 px-3 text-muted-foreground"
-                  >
-                    <span className="w-2 h-2 bg-cyber-cyan rounded-full animate-pulse" />
-                    <span className="text-xs">Listening for events...</span>
-                  </motion.div>
-                )}
-              </div>
-
-              {/* Scan Line Effect */}
-              {isRunning && (
-                <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyber-cyan to-transparent animate-scan opacity-50" />
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          {/* Scan Line Effect */}
+          {isRunning && !completed && (
+            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyber-cyan to-transparent animate-scan opacity-50" />
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -460,7 +479,7 @@ function ScanHistoryTable({
 }
 
 // ============================================================================
-// SOURCE SELECTOR MODAL
+// NEW SOURCE SELECTOR MODAL - Cyber Style
 // ============================================================================
 
 function SourceSelectorModal({
@@ -476,7 +495,8 @@ function SourceSelectorModal({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectAll, setSelectAll] = useState(true);
 
-  const sourceTypes = Array.from(new Set((sourcesData?.sources || []).map((s) => s.type)));
+  const sources = sourcesData?.sources || [];
+  const sourceTypes = Array.from(new Set(sources.map((s) => s.type)));
 
   const toggleSource = (type: string) => {
     setSelectAll(false);
@@ -495,96 +515,180 @@ function SourceSelectorModal({
     setSelectAll(true);
   };
 
-  if (!open) return null;
+  const handleClose = () => {
+    onClose();
+    setSelected(new Set());
+    setSelectAll(true);
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="w-full max-w-md bg-cyber-panel border border-cyber-border rounded-xl overflow-hidden shadow-2xl"
-      >
-        {/* Header */}
-        <div className="p-6 border-b border-cyber-border">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-cyber-cyan/10">
-              <Zap className="h-5 w-5 text-cyber-cyan" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold">New Scan</h2>
-              <p className="text-sm text-muted-foreground">Select data sources to scan</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Content */}
-        <div className="p-6 space-y-3">
-          {/* Select All */}
-          <button
-            onClick={() => { setSelectAll(true); setSelected(new Set()); }}
-            className={`
-              w-full flex items-center gap-4 p-4 rounded-xl border-2 transition-all
-              ${selectAll ? "border-cyber-cyan bg-cyber-cyan/5" : "border-cyber-border hover:border-cyber-cyan/30"}
-            `}
+    <AnimatePresence>
+      {open && (
+        <>
+          {/* Backdrop */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm"
+            onClick={handleClose}
+          />
+          
+          {/* Modal */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 20 }}
+            transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
           >
-            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${selectAll ? "border-cyber-cyan bg-cyber-cyan" : "border-cyber-border"}`}>
-              {selectAll && <CheckCircle className="h-3 w-3 text-black" />}
-            </div>
-            <div className="flex-1 text-left">
-              <div className="font-medium">All Sources</div>
-              <div className="text-sm text-muted-foreground">Scan every configured source</div>
-            </div>
-          </button>
+            <div className="w-full max-w-lg bg-cyber-panel border border-cyber-border rounded-2xl overflow-hidden shadow-2xl shadow-cyber-cyan/10 pointer-events-auto">
+              {/* Animated border gradient */}
+              <div className="absolute inset-0 rounded-2xl p-[1px] pointer-events-none">
+                <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-cyber-cyan/20 via-purple-500/20 to-cyber-cyan/20 animate-pulse" />
+              </div>
 
-          {/* Source List */}
-          {loading ? (
-            <div className="space-y-2">
-              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
-            </div>
-          ) : sourceTypes.length === 0 ? (
-            <div className="text-center py-6 text-muted-foreground">
-              <Database className="h-12 w-12 mx-auto mb-2 opacity-30" />
-              <p>No sources configured</p>
-            </div>
-          ) : (
-            sourceTypes.map((type) => (
-              <button
-                key={type}
-                onClick={() => toggleSource(type)}
-                className={`
-                  w-full flex items-center gap-4 p-4 rounded-xl border-2 transition-all
-                  ${!selectAll && selected.has(type) ? "border-cyber-cyan bg-cyber-cyan/5" : "border-cyber-border hover:border-cyber-cyan/30"}
-                `}
-              >
-                <div className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${!selectAll && selected.has(type) ? "border-cyber-cyan bg-cyber-cyan" : "border-cyber-border"}`}>
-                  {!selectAll && selected.has(type) && <CheckCircle className="h-3 w-3 text-black" />}
+              {/* Header */}
+              <div className="relative p-6 border-b border-cyber-border bg-gradient-to-r from-cyber-dark via-cyber-panel to-cyber-dark">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className="relative">
+                      <div className="absolute inset-0 bg-cyber-cyan/30 blur-xl rounded-full" />
+                      <div className="relative p-3 rounded-xl bg-cyber-cyan/10 border border-cyber-cyan/30">
+                        <ScanLine className="h-6 w-6 text-cyber-cyan" />
+                      </div>
+                    </div>
+                    <div>
+                      <h2 className="text-xl font-bold">New Scan</h2>
+                      <p className="text-sm text-muted-foreground">Select data sources to scan</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={handleClose}
+                    className="p-2 rounded-lg hover:bg-cyber-dark text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
                 </div>
-                <Database className="h-5 w-5 text-muted-foreground" />
-                <div className="flex-1 text-left">
-                  <div className="font-mono uppercase">{type}</div>
-                </div>
-              </button>
-            ))
-          )}
-        </div>
+              </div>
 
-        {/* Footer */}
-        <div className="p-6 border-t border-cyber-border flex gap-3">
-          <Button variant="secondary" className="flex-1" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            className="flex-1"
-            onClick={handleStart}
-            disabled={!selectAll && selected.size === 0}
-            leftIcon={<Play className="h-4 w-4" />}
-          >
-            Start Scan
-          </Button>
-        </div>
-      </motion.div>
-    </div>
+              {/* Content */}
+              <div className="p-6 space-y-3 max-h-[60vh] overflow-y-auto">
+                {/* Select All */}
+                <motion.button
+                  whileHover={{ scale: 1.01 }}
+                  whileTap={{ scale: 0.99 }}
+                  onClick={() => { setSelectAll(true); setSelected(new Set()); }}
+                  className={`
+                    w-full flex items-center gap-4 p-4 rounded-xl border-2 transition-all relative overflow-hidden
+                    ${selectAll 
+                      ? "border-cyber-cyan bg-cyber-cyan/5" 
+                      : "border-cyber-border hover:border-cyber-cyan/30 bg-cyber-dark/30"
+                    }
+                  `}
+                >
+                  <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${
+                    selectAll 
+                      ? "border-cyber-cyan bg-cyber-cyan" 
+                      : "border-cyber-border"
+                  }`}>
+                    {selectAll && <CheckCircle className="h-4 w-4 text-black" />}
+                  </div>
+                  <div className="flex items-center gap-3 flex-1 text-left">
+                    <Layers className="h-5 w-5 text-muted-foreground" />
+                    <div>
+                      <div className="font-semibold">All Sources</div>
+                      <div className="text-sm text-muted-foreground">Scan every configured source</div>
+                    </div>
+                  </div>
+                  <ChevronRight className={`h-5 w-5 transition-all ${selectAll ? "text-cyber-cyan translate-x-1" : "text-muted-foreground"}`} />
+                </motion.button>
+
+                {/* Divider */}
+                <div className="flex items-center gap-3 py-2">
+                  <div className="h-px flex-1 bg-cyber-border" />
+                  <span className="text-xs text-muted-foreground uppercase tracking-wider">Or select specific</span>
+                  <div className="h-px flex-1 bg-cyber-border" />
+                </div>
+
+                {/* Source List */}
+                {loading ? (
+                  <div className="space-y-2">
+                    {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
+                  </div>
+                ) : sourceTypes.length === 0 ? (
+                  <div className="text-center py-6 text-muted-foreground">
+                    <Database className="h-12 w-12 mx-auto mb-2 opacity-30" />
+                    <p>No sources configured</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {sourceTypes.map((type, index) => (
+                      <motion.button
+                        key={type}
+                        initial={{ opacity: 0, x: -20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: index * 0.05 }}
+                        whileHover={{ scale: 1.01 }}
+                        whileTap={{ scale: 0.99 }}
+                        onClick={() => toggleSource(type)}
+                        className={`
+                          w-full flex items-center gap-4 p-4 rounded-xl border-2 transition-all
+                          ${!selectAll && selected.has(type) 
+                            ? "border-cyber-cyan bg-cyber-cyan/5" 
+                            : "border-cyber-border/50 hover:border-cyber-cyan/30 bg-cyber-dark/30"
+                          }
+                        `}
+                      >
+                        <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${
+                          !selectAll && selected.has(type) 
+                            ? "border-cyber-cyan bg-cyber-cyan" 
+                            : "border-cyber-border"
+                        }`}>
+                          {!selectAll && selected.has(type) && <CheckCircle className="h-4 w-4 text-black" />}
+                        </div>
+                        <div className="p-2 rounded-lg bg-cyber-dark border border-cyber-border">
+                          <Database className="h-4 w-4 text-muted-foreground" />
+                        </div>
+                        <div className="flex-1 text-left">
+                          <div className="font-mono uppercase font-semibold">{type}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {sources.filter((s) => s.type === type).length} source(s)
+                          </div>
+                        </div>
+                        {!selectAll && selected.has(type) && (
+                          <motion.div
+                            initial={{ scale: 0 }}
+                            animate={{ scale: 1 }}
+                            className="w-2 h-2 rounded-full bg-cyber-cyan shadow-[0_0_8px_rgba(0,240,255,0.8)]"
+                          />
+                        )}
+                      </motion.button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="p-6 border-t border-cyber-border bg-cyber-dark/50 flex gap-3">
+                <Button variant="secondary" className="flex-1" onClick={handleClose}>
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1"
+                  onClick={handleStart}
+                  disabled={!selectAll && selected.size === 0}
+                  leftIcon={<Zap className="h-4 w-4" />}
+                >
+                  Start Scan
+                </Button>
+              </div>
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -665,7 +769,7 @@ export default function ScansPage() {
               leftIcon={running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
               onClick={() => setShowSourceSelector(true)}
               disabled={running}
-              glow={running}
+              glow={!running}
             >
               {running ? "Scanning..." : "New Scan"}
             </Button>
@@ -720,15 +824,11 @@ export default function ScansPage() {
       </div>
 
       {/* Source Selector Modal */}
-      <AnimatePresence>
-        {showSourceSelector && (
-          <SourceSelectorModal
-            open={showSourceSelector}
-            onClose={() => setShowSourceSelector(false)}
-            onStart={handleStartScan}
-          />
-        )}
-      </AnimatePresence>
+      <SourceSelectorModal
+        open={showSourceSelector}
+        onClose={() => setShowSourceSelector(false)}
+        onStart={handleStartScan}
+      />
     </>
   );
 }
