@@ -25,6 +25,7 @@ import {
   ChevronRight,
   Layers,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -196,6 +197,24 @@ function LiveScanPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(true);
   const [completed, setCompleted] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const startTimeRef = useRef<number | null>(null);
+
+  // Elapsed timer — starts when scan starts, stops when completed
+  useEffect(() => {
+    if (isRunning && !completed) {
+      if (startTimeRef.current === null) {
+        startTimeRef.current = Date.now();
+      }
+      const interval = setInterval(() => {
+        setElapsedSeconds(Math.floor((Date.now() - startTimeRef.current!) / 1000));
+      }, 1000);
+      return () => clearInterval(interval);
+    }
+    if (!isRunning) {
+      startTimeRef.current = null;
+    }
+  }, [isRunning, completed]);
 
   // Auto-scroll to bottom
   useEffect(() => {
@@ -217,6 +236,7 @@ function LiveScanPanel({
     }
     if (isRunning && events.length === 0) {
       setCompleted(false);
+      setElapsedSeconds(0);
     }
   }, [events, isRunning, completed, onComplete]);
 
@@ -250,7 +270,7 @@ function LiveScanPanel({
               <div className="flex items-center gap-3">
                 <ProgressBar value={progress} size="sm" className="w-32" />
                 <span className="text-xs text-muted-foreground font-mono">
-                  {findingsCount} findings
+                  {findingsCount} findings · {formatDuration(elapsedSeconds)}
                 </span>
               </div>
             </>
@@ -333,16 +353,18 @@ function LiveScanPanel({
 // ============================================================================
 
 function StatusBadge({ status }: { status: string }) {
-  const configs: Record<string, { icon: React.ReactNode; className: string; label: string }> = {
+  const configs: Record<string, { icon: React.ReactNode; className: string; label: string; glow?: boolean }> = {
     completed: {
       icon: <CheckCircle className="h-3.5 w-3.5" />,
       className: "text-green-400 border-green-500/30 bg-green-500/10",
       label: "Completed",
+      glow: true,
     },
     running: {
       icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />,
       className: "text-cyber-cyan border-cyber-cyan/30 bg-cyber-cyan/10",
       label: "Running",
+      glow: true,
     },
     failed: {
       icon: <XCircle className="h-3.5 w-3.5" />,
@@ -368,7 +390,15 @@ function StatusBadge({ status }: { status: string }) {
   };
 
   return (
-    <Badge variant="outline" className={`gap-1.5 text-xs ${config.className}`}>
+    <Badge 
+      variant="outline" 
+      className={cn(
+        "gap-1.5 text-xs transition-all",
+        config.className,
+        config.glow && status === "running" && "shadow-[0_0_8px_rgba(0,240,255,0.3)]",
+        config.glow && status === "completed" && "shadow-[0_0_8px_rgba(34,197,94,0.2)]"
+      )}
+    >
       {config.icon}
       {config.label}
     </Badge>

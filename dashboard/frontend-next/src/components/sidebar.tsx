@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
@@ -12,19 +11,23 @@ import {
   Database,
   Briefcase,
   Settings,
-  Play,
   Activity,
   ChevronLeft,
   ChevronRight,
   Shield,
+  Scan,
+  Radio,
+  Timer,
 } from "lucide-react";
-import { useFeatures, useNotifications } from "@/hooks/use-api";
+import { useFeatures, useNotifications, useScanStatus } from "@/hooks/use-api";
+import { motion, AnimatePresence } from "framer-motion";
 
 interface NavItem {
   title: string;
   href: string;
   icon: React.ElementType;
   requiresTheHive?: boolean;
+  badge?: React.ReactNode;
 }
 
 interface NavSection {
@@ -34,14 +37,14 @@ interface NavSection {
 
 const navSections: NavSection[] = [
   {
-    label: "Main",
+    label: "Operations",
     items: [
       { title: "Dashboard", href: "/", icon: LayoutDashboard },
-      { title: "Scans", href: "/scans", icon: Play },
+      { title: "Scans", href: "/scans", icon: Scan },
     ],
   },
   {
-    label: "Monitoring",
+    label: "Intelligence",
     items: [
       { title: "Alerts", href: "/alerts", icon: AlertTriangle },
       { title: "Patterns", href: "/patterns", icon: Fingerprint },
@@ -73,6 +76,9 @@ export function Sidebar({ open = true, className }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const { data: features, refetch: refetchFeatures } = useFeatures();
   const { refetch: refetchNotifications } = useNotifications();
+  const { data: scanStatus } = useScanStatus(5000);
+
+  const isScanning = scanStatus?.running ?? false;
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -87,31 +93,67 @@ export function Sidebar({ open = true, className }: SidebarProps) {
   return (
     <aside
       className={cn(
-        "relative flex h-screen flex-col border-r shrink-0 transition-all duration-300 ease-in-out",
-        "bg-[hsl(var(--sidebar-background))] border-cyber-border",
-        collapsed ? "w-[68px]" : "w-60",
+        "relative flex h-screen flex-col border-r shrink-0 transition-all duration-300 ease-out",
+        "bg-cyber-black border-cyber-border",
+        collapsed ? "w-[72px]" : "w-64",
         className
       )}
     >
       {/* Logo */}
-      <div className="flex h-14 items-center border-b border-cyber-border px-4 gap-3">
-        <Link href="/" className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-blue-600 shrink-0">
-            <Shield className="h-4 w-4 text-white" />
+      <div className="flex h-16 items-center border-b border-cyber-border px-4 gap-3">
+        <Link href="/" className="flex items-center gap-3 min-w-0 group">
+          <div className="relative flex items-center justify-center w-10 h-10 rounded-xl shrink-0">
+            {/* Glow effect */}
+            <div className="absolute inset-0 rounded-xl bg-cyber-cyan/20 blur-lg opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+            {/* Icon container */}
+            <div className="relative flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-cyber-cyan/20 to-cyan-600/10 border border-cyber-cyan/30">
+              <Shield className="h-5 w-5 text-cyber-cyan" />
+            </div>
           </div>
           {!collapsed && (
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-bold text-sm tracking-tight whitespace-nowrap">Poirot</span>
-              <span className="text-[10px] font-semibold text-cyber-cyan bg-cyber-cyan/10 border border-cyber-cyan/30 px-1.5 py-0.5 rounded">
-                DSPM
-              </span>
+            <div className="flex flex-col min-w-0">
+              <span className="font-bold text-base tracking-tight whitespace-nowrap text-foreground">Poirot</span>
+              <span className="text-[10px] font-semibold text-cyber-cyan uppercase tracking-wider">DSPM</span>
             </div>
           )}
         </Link>
       </div>
 
+      {/* Scan Status Banner */}
+      <AnimatePresence>
+        {isScanning && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="overflow-hidden border-b border-cyber-cyan/20 bg-cyber-cyan/5"
+          >
+            <Link href="/scans" className={cn(
+              "flex items-center gap-2 px-4 py-2 hover:bg-cyber-cyan/10 transition-colors",
+              collapsed && "justify-center px-2"
+            )}>
+              <div className="relative">
+                <Scan className="h-4 w-4 text-cyber-cyan" />
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-cyber-cyan rounded-full animate-ping" />
+              </div>
+              {!collapsed && (
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-cyber-cyan">Scan Running</span>
+                    <Timer className="h-3 w-3 text-cyber-cyan/70" />
+                  </div>
+                  <div className="text-[10px] text-muted-foreground truncate">
+                    ID: {scanStatus?.scan_id?.slice(0, 8)}...
+                  </div>
+                </div>
+              )}
+            </Link>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-4">
+      <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-5">
         {navSections.map((section) => {
           const visibleItems = section.items.filter(
             (item) => !item.requiresTheHive || thehiveEnabled
@@ -120,39 +162,76 @@ export function Sidebar({ open = true, className }: SidebarProps) {
 
           return (
             <div key={section.label}>
+              {/* Section Label */}
               {!collapsed && (
-                <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
-                  {section.label}
-                </p>
+                <div className="flex items-center gap-2 px-3 mb-2">
+                  <div className="h-px flex-1 bg-gradient-to-r from-cyber-border to-transparent" />
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50">
+                    {section.label}
+                  </p>
+                </div>
               )}
-              <ul className="space-y-0.5 mt-1">
+
+              <ul className="space-y-1">
                 {visibleItems.map((item) => {
                   const isActive = pathname === item.href;
                   const Icon = item.icon;
+                  const isScanPage = item.href === "/scans";
+
                   return (
                     <li key={item.href}>
                       <Link
                         href={item.href}
                         title={collapsed ? item.title : undefined}
                         className={cn(
-                          "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
+                          "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200 overflow-hidden",
                           isActive
-                            ? "bg-cyber-panel text-cyber-cyan border border-cyber-cyan/25"
-                            : "text-muted-foreground hover:bg-cyber-panel/50 hover:text-foreground",
+                            ? "text-cyber-cyan"
+                            : "text-muted-foreground hover:text-foreground",
                           collapsed && "justify-center px-2"
                         )}
                       >
-                        <Icon
-                          className={cn(
-                            "h-4 w-4 shrink-0 transition-colors",
-                            isActive ? "text-cyber-cyan" : "text-muted-foreground group-hover:text-cyber-cyan"
-                          )}
-                        />
-                        {!collapsed && (
-                          <span className="flex-1">{item.title}</span>
+                        {/* Active background */}
+                        {isActive && (
+                          <motion.div
+                            layoutId="activeNav"
+                            className="absolute inset-0 bg-cyber-panel border border-cyber-cyan/20 rounded-xl"
+                            transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                          />
                         )}
+
+                        {/* Hover glow */}
+                        {!isActive && (
+                          <div className="absolute inset-0 bg-cyber-cyan/5 opacity-0 group-hover:opacity-100 rounded-xl transition-opacity" />
+                        )}
+
+                        {/* Icon container */}
+                        <div className={cn(
+                          "relative z-10 p-1.5 rounded-lg transition-all duration-200",
+                          isActive
+                            ? "bg-cyber-cyan/20 text-cyber-cyan"
+                            : "bg-cyber-dark text-muted-foreground group-hover:text-cyber-cyan group-hover:bg-cyber-cyan/10"
+                        )}>
+                          <Icon className="h-4 w-4 shrink-0" />
+                        </div>
+
+                        {/* Label */}
+                        {!collapsed && (
+                          <span className="relative z-10 flex-1">{item.title}</span>
+                        )}
+
+                        {/* Active indicator dot */}
                         {isActive && !collapsed && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-cyber-cyan animate-pulse-glow shrink-0" />
+                          <motion.div
+                            initial={{ scale: 0 }}
+                            animate={{ scale: 1 }}
+                            className="relative z-10 w-1.5 h-1.5 rounded-full bg-cyber-cyan shadow-[0_0_8px_rgba(0,240,255,0.8)]"
+                          />
+                        )}
+
+                        {/* Scan running dot (collapsed mode) */}
+                        {isScanPage && isScanning && collapsed && (
+                          <span className="absolute top-1 right-1 w-2 h-2 bg-cyber-cyan rounded-full animate-pulse" />
                         )}
                       </Link>
                     </li>
@@ -169,30 +248,42 @@ export function Sidebar({ open = true, className }: SidebarProps) {
         <button
           onClick={() => setCollapsed(!collapsed)}
           className={cn(
-            "flex items-center rounded-lg px-3 py-2 text-sm text-muted-foreground hover:text-cyber-cyan hover:bg-cyber-panel/50 transition-all duration-200",
+            "group flex items-center rounded-xl px-3 py-2.5 text-sm text-muted-foreground hover:text-cyber-cyan hover:bg-cyber-panel/50 transition-all duration-200",
             collapsed ? "justify-center w-full px-2" : "gap-2 w-full"
           )}
         >
-          {collapsed ? (
-            <ChevronRight className="h-4 w-4" />
-          ) : (
-            <>
+          <div className="p-1.5 rounded-lg bg-cyber-dark group-hover:bg-cyber-cyan/10 transition-colors">
+            {collapsed ? (
+              <ChevronRight className="h-4 w-4" />
+            ) : (
               <ChevronLeft className="h-4 w-4" />
-              <span className="text-xs">Collapse</span>
-            </>
-          )}
+            )}
+          </div>
+          {!collapsed && <span className="text-xs font-medium">Collapse</span>}
         </button>
       </div>
 
       {/* Status footer */}
       {!collapsed && (
         <div className="px-4 py-3 border-t border-cyber-border">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-mono">v1.0</span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyber-green animate-pulse" />
-              Online
-            </span>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+                <div className="absolute inset-0 w-2 h-2 rounded-full bg-green-500 animate-ping opacity-75" />
+              </div>
+              <span className="text-xs font-medium text-muted-foreground">System Online</span>
+            </div>
+            <span className="text-[10px] font-mono text-muted-foreground/60">v1.0.0</span>
+          </div>
+        </div>
+      )}
+
+      {collapsed && (
+        <div className="py-3 border-t border-cyber-border flex justify-center">
+          <div className="relative">
+            <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+            <div className="absolute inset-0 w-2 h-2 rounded-full bg-green-500 animate-ping opacity-75" />
           </div>
         </div>
       )}
