@@ -1,21 +1,18 @@
 "use client";
 
 import { useStats } from "@/hooks/use-api";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardFooter,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
 import { SeverityDonutChart } from "@/components/severity-donut-chart";
 import { SourcesBarChart } from "@/components/sources-bar-chart";
+import { StatCard } from "@/components/stat-card";
+import { RiskGauge } from "@/components/risk-gauge";
 import {
-  TrendingUp,
-  TrendingDown,
-  Clock,
   AlertTriangle,
+  Zap,
+  Database,
+  Clock,
+  TrendingUp,
   ShieldCheck,
   RotateCcw,
 } from "lucide-react";
@@ -25,7 +22,7 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
   SENT:           { label: "Sent",           color: "bg-indigo-400" },
   ACKNOWLEDGED:   { label: "Acknowledged",   color: "bg-green-500" },
   REOPENED:       { label: "Reopened",       color: "bg-orange-500" },
-  CLOSED:         { label: "Closed",         color: "bg-gray-400" },
+  CLOSED:         { label: "Closed",         color: "bg-gray-500" },
   FALSE_POSITIVE: { label: "False Positive", color: "bg-purple-400" },
 };
 
@@ -37,17 +34,22 @@ function AlertStatusBars({ byStatus, total }: { byStatus: Record<string, number>
     .map((s) => ({ key: s, count: byStatus[s], pct: Math.round((byStatus[s] / total) * 100) }));
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       {entries.map(({ key, count, pct }) => {
-        const meta = STATUS_META[key] ?? { label: key, color: "bg-gray-400" };
+        const meta = STATUS_META[key] ?? { label: key, color: "bg-gray-500" };
         return (
           <div key={key}>
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs text-muted-foreground">{meta.label}</span>
-              <span className="text-xs font-medium tabular-nums">{count} <span className="text-muted-foreground font-normal">({pct}%)</span></span>
+              <span className="text-xs font-medium tabular-nums font-mono">
+                {count} <span className="text-muted-foreground font-normal">({pct}%)</span>
+              </span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-              <div className={`h-full rounded-full ${meta.color}`} style={{ width: `${pct}%` }} />
+            <div className="h-1.5 w-full rounded-full bg-cyber-dark overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-700 ${meta.color}`}
+                style={{ width: `${pct}%` }}
+              />
             </div>
           </div>
         );
@@ -59,196 +61,144 @@ function AlertStatusBars({ byStatus, total }: { byStatus: Record<string, number>
 export default function DashboardPage() {
   const { data, loading } = useStats();
 
-  const riskScore = data?.risk_score ?? 0;
-  const remediationRate = data?.remediation_rate ?? 0;
-  const mttrHours = data?.mttr_hours ?? 0;
-  const totalAlerts = data?.total_alerts ?? 0;
-  const criticalPending = data?.critical_pending ?? 0;
-
-  const riskColor =
-    riskScore >= 75
-      ? "text-red-500"
-      : riskScore >= 50
-      ? "text-orange-500"
-      : "text-green-500";
-
-  const riskLevel =
-    riskScore >= 75
-      ? "CRITICAL"
-      : riskScore >= 50
-      ? "HIGH"
-      : riskScore >= 25
-      ? "MEDIUM"
-      : "LOW";
+  const riskScore        = data?.risk_score ?? 0;
+  const remediationRate  = data?.remediation_rate ?? 0;
+  const mttrHours        = data?.mttr_hours ?? 0;
+  const totalAlerts      = data?.total_alerts ?? 0;
+  const criticalPending  = data?.critical_pending ?? 0;
 
   return (
-    <div className="space-y-4">
-      {/* Metric Cards */}
+    <div className="space-y-6 max-w-[1600px] mx-auto">
+
+      {/* Top stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* Card 1 - Total Alerts */}
-        <Card className="bg-gradient-to-t from-primary/5 to-card rounded-xl shadow-sm">
-          <CardHeader className="pb-2 p-4">
-            <p className="text-sm text-muted-foreground">Total Alerts</p>
-          </CardHeader>
-          <CardContent className="px-4 pb-2 pt-0">
-            {loading ? (
-              <Skeleton className="h-9 w-24" />
-            ) : (
-              <div className="flex items-end gap-3">
-                <span className="text-3xl font-bold tabular-nums">{totalAlerts}</span>
-                <Badge variant="destructive" className="mb-1 flex items-center gap-1">
-                  <TrendingUp className="h-3 w-3" />
-                  {criticalPending} high risk
-                </Badge>
-              </div>
-            )}
-          </CardContent>
-          <CardFooter className="px-4 pb-4 pt-0">
-            <span className="text-xs text-muted-foreground">
-              active findings · <span className="text-red-500 font-medium">{criticalPending} critical+high pending</span>
-            </span>
-          </CardFooter>
-        </Card>
-
-        {/* Card 2 - Risk Score */}
-        <Card className="bg-gradient-to-t from-primary/5 to-card rounded-xl shadow-sm">
-          <CardHeader className="pb-2 p-4">
-            <p className="text-sm text-muted-foreground">Risk Score</p>
-          </CardHeader>
-          <CardContent className="px-4 pb-2 pt-0">
-            {loading ? (
-              <Skeleton className="h-9 w-24" />
-            ) : (
-              <div className="flex items-end gap-3">
-                <span className={`text-3xl font-bold tabular-nums ${riskColor}`}>
-                  {riskScore}
-                </span>
-                <Badge
-                  variant={riskScore >= 75 ? "destructive" : "secondary"}
-                  className="mb-1"
-                >
-                  {riskLevel}
-                </Badge>
-              </div>
-            )}
-          </CardContent>
-          <CardFooter className="px-4 pb-4 pt-0">
-            <span className="text-xs text-muted-foreground" title="critical×10 + high×5 + medium×2 + low×1, capped at 100">
-              critical×10 · high×5 · medium×2 · low×1
-            </span>
-          </CardFooter>
-        </Card>
-
-        {/* Card 3 - Remediation Rate */}
-        <Card className="bg-gradient-to-t from-primary/5 to-card rounded-xl shadow-sm">
-          <CardHeader className="pb-2 p-4">
-            <p className="text-sm text-muted-foreground">Remediation Rate</p>
-          </CardHeader>
-          <CardContent className="px-4 pb-2 pt-0">
-            {loading ? (
-              <Skeleton className="h-9 w-24" />
-            ) : (
-              <div className="flex items-end gap-3">
-                <span className="text-3xl font-bold tabular-nums">{remediationRate}%</span>
-                <Badge
-                  variant="secondary"
-                  className="mb-1 flex items-center gap-1"
-                >
-                  {remediationRate > 50 ? (
-                    <TrendingUp className="h-3 w-3 text-green-500" />
-                  ) : (
-                    <TrendingDown className="h-3 w-3 text-red-500" />
-                  )}
-                  {remediationRate > 50 ? "Good" : "Low"}
-                </Badge>
-              </div>
-            )}
-          </CardContent>
-          <CardFooter className="px-4 pb-4 pt-0">
-            <span className="text-xs text-muted-foreground">resolved / total alerts</span>
-          </CardFooter>
-        </Card>
-
-        {/* Card 4 - MTTR */}
-        <Card className="bg-gradient-to-t from-primary/5 to-card rounded-xl shadow-sm">
-          <CardHeader className="pb-2 p-4">
-            <p className="text-sm text-muted-foreground">MTTR</p>
-          </CardHeader>
-          <CardContent className="px-4 pb-2 pt-0">
-            {loading ? (
-              <Skeleton className="h-9 w-24" />
-            ) : (
-              <span className="text-3xl font-bold tabular-nums">{mttrHours}h</span>
-            )}
-          </CardContent>
-          <CardFooter className="px-4 pb-4 pt-0 flex items-center gap-1.5">
-            <Clock className="h-3 w-3 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground">mean time to remediate</span>
-          </CardFooter>
-        </Card>
+        {loading ? (
+          Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-[108px] rounded-xl" />
+          ))
+        ) : (
+          <>
+            <StatCard
+              title="Total Alerts"
+              value={totalAlerts}
+              subtitle="Active findings"
+              icon={AlertTriangle}
+              color="amber"
+            />
+            <StatCard
+              title="Critical"
+              value={data?.by_severity?.CRITICAL ?? 0}
+              subtitle="Require immediate action"
+              icon={Zap}
+              color="red"
+            />
+            <StatCard
+              title="Sources"
+              value={Object.keys(data?.by_source ?? {}).length}
+              subtitle="Data sources monitored"
+              icon={Database}
+              color="cyan"
+            />
+            <StatCard
+              title="Reopened"
+              value={data?.reopened_alerts ?? 0}
+              subtitle="Previously resolved"
+              icon={Clock}
+              color="purple"
+            />
+          </>
+        )}
       </div>
 
-      {/* Charts row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card className="rounded-xl shadow-sm">
-          <CardHeader className="p-4 pb-2">
-            <h3 className="font-semibold text-sm flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-muted-foreground" />
-              Alerts by Severity
-            </h3>
-          </CardHeader>
-          <CardContent className="px-4 pb-4 pt-0">
+      {/* Middle row: Risk Gauge + Severity Distribution + Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        {/* Risk gauge card */}
+        <div className="lg:col-span-3">
+          <Card className="flex flex-col items-center justify-center py-6 h-full border-cyber-border">
             {loading ? (
-              <Skeleton className="h-48 w-full" />
+              <Skeleton className="h-[220px] w-full rounded-xl" />
             ) : (
-              <SeverityDonutChart
-                data={Object.entries(data?.by_severity ?? {}).map(([name, value]) => ({
-                  name,
-                  value,
-                  color:
-                    name === "CRITICAL"
-                      ? "#ef4444"
-                      : name === "HIGH"
-                      ? "#f97316"
-                      : name === "MEDIUM"
-                      ? "#eab308"
+              <>
+                <RiskGauge score={riskScore} size="md" />
+                <div className="grid grid-cols-3 gap-2 mt-6 w-full px-4 text-center text-xs">
+                  <div className="p-2 rounded-lg bg-cyber-dark/50 border border-cyber-border">
+                    <p className="text-muted-foreground">Remediation</p>
+                    <p className="font-bold text-cyber-green mt-0.5">{remediationRate}%</p>
+                  </div>
+                  <div className="p-2 rounded-lg bg-cyber-dark/50 border border-cyber-border">
+                    <p className="text-muted-foreground">MTTR</p>
+                    <p className="font-bold text-cyber-cyan mt-0.5 font-mono">{mttrHours}h</p>
+                  </div>
+                  <div className="p-2 rounded-lg bg-cyber-dark/50 border border-cyber-border">
+                    <p className="text-muted-foreground">Pending</p>
+                    <p className="font-bold text-amber-400 mt-0.5">{criticalPending}</p>
+                  </div>
+                </div>
+              </>
+            )}
+          </Card>
+        </div>
+
+        {/* Severity distribution + donut */}
+        <div className="lg:col-span-5">
+          <Card className="h-full border-cyber-border">
+            <CardHeader className="p-4 pb-2">
+              <h3 className="font-semibold text-sm flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-cyber-cyan" />
+                Alerts by Severity
+              </h3>
+            </CardHeader>
+            <CardContent className="px-4 pb-4 pt-0">
+              {loading ? (
+                <Skeleton className="h-48 w-full" />
+              ) : (
+                <SeverityDonutChart
+                  data={Object.entries(data?.by_severity ?? {}).map(([name, value]) => ({
+                    name,
+                    value,
+                    color:
+                      name === "CRITICAL" ? "#ef4444"
+                      : name === "HIGH"   ? "#f97316"
+                      : name === "MEDIUM" ? "#eab308"
                       : "#22c55e",
-                }))}
-                total={totalAlerts}
-              />
-            )}
-          </CardContent>
-        </Card>
+                  }))}
+                  total={totalAlerts}
+                />
+              )}
+            </CardContent>
+          </Card>
+        </div>
 
-        <Card className="rounded-xl shadow-sm">
-          <CardHeader className="p-4 pb-2">
-            <h3 className="font-semibold text-sm flex items-center gap-2">
-              <TrendingUp className="h-4 w-4 text-muted-foreground" />
-              Alerts by Source
-            </h3>
-          </CardHeader>
-          <CardContent className="px-4 pb-4 pt-0">
-            {loading ? (
-              <Skeleton className="h-48 w-full" />
-            ) : (
-              <SourcesBarChart
-                data={Object.entries(data?.by_source ?? {}).map(([name, value]) => ({
-                  name,
-                  value,
-                }))}
-              />
-            )}
-          </CardContent>
-        </Card>
+        {/* Sources bar chart */}
+        <div className="lg:col-span-4">
+          <Card className="h-full border-cyber-border">
+            <CardHeader className="p-4 pb-2">
+              <h3 className="font-semibold text-sm flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-cyber-cyan" />
+                Alerts by Source
+              </h3>
+            </CardHeader>
+            <CardContent className="px-4 pb-4 pt-0">
+              {loading ? (
+                <Skeleton className="h-48 w-full" />
+              ) : (
+                <SourcesBarChart
+                  data={Object.entries(data?.by_source ?? {}).map(([name, value]) => ({ name, value }))}
+                />
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
-      {/* Bottom lists row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* Bottom row: Top Patterns + Alert Status */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Top Patterns */}
-        <Card className="rounded-xl shadow-sm">
+        <Card className="border-cyber-border">
           <CardHeader className="p-4 pb-2">
             <h3 className="font-semibold text-sm flex items-center gap-2">
-              <RotateCcw className="h-4 w-4 text-muted-foreground" />
+              <RotateCcw className="h-4 w-4 text-cyber-cyan" />
               Top Patterns
             </h3>
           </CardHeader>
@@ -256,17 +206,19 @@ export default function DashboardPage() {
             {loading ? (
               <Skeleton className="h-32 w-full" />
             ) : (data?.top_patterns?.length ?? 0) > 0 ? (
-              <ul className="space-y-2">
-                {data!.top_patterns.map((p) => (
-                  <li
+              <div className="flex flex-wrap gap-2">
+                {data!.top_patterns.slice(0, 8).map((p) => (
+                  <div
                     key={p.name}
-                    className="flex items-center justify-between text-sm"
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-cyber-dark border border-cyber-border text-sm"
                   >
-                    <span className="truncate max-w-[200px] text-muted-foreground">{p.name}</span>
-                    <Badge variant="secondary">{p.count}</Badge>
-                  </li>
+                    <span className="text-foreground">{p.name}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-cyber-panel text-xs font-mono text-cyber-cyan">
+                      {p.count}
+                    </span>
+                  </div>
                 ))}
-              </ul>
+              </div>
             ) : (
               <p className="text-sm text-muted-foreground">No patterns found</p>
             )}
@@ -274,10 +226,10 @@ export default function DashboardPage() {
         </Card>
 
         {/* Alert Status */}
-        <Card className="rounded-xl shadow-sm">
+        <Card className="border-cyber-border">
           <CardHeader className="p-4 pb-2">
             <h3 className="font-semibold text-sm flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+              <ShieldCheck className="h-4 w-4 text-cyber-cyan" />
               Alert Status
             </h3>
           </CardHeader>
