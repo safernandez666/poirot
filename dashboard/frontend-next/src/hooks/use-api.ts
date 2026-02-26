@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import type { Alert, Stats, Pattern, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry } from "@/types";
+import type { Alert, Stats, Pattern, PatternConfig, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry } from "@/types";
 
 const API_BASE = "/api";
 
@@ -62,6 +62,10 @@ export function useAlerts(severity?: string, status?: string, source?: string, l
 
 export function usePatterns() {
   return useApi<{ patterns: Pattern[]; total_patterns: number }>(`${API_BASE}/patterns`);
+}
+
+export function useConfigPatterns() {
+  return useApi<{ patterns: PatternConfig[]; total: number }>(`${API_BASE}/config/patterns`);
 }
 
 export function useTimeline(days = 30) {

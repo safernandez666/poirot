@@ -22,7 +22,96 @@ timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 # Parse arguments
 parser = argparse.ArgumentParser(description='Poirot DSPM Scanner')
 parser.add_argument('--sources', type=str, help='Comma-separated list of sources to scan (e.g., mysql,s3)')
+parser.add_argument('--events', action='store_true', help='Emit structured JSON events to stdout (prefixed with EVENT:)')
 args = parser.parse_args()
+
+# Emit mode
+EMIT_EVENTS = args.events
+_scan_start_time = datetime.now()
+
+
+def emit_event(event_dict):
+    """Emit a structured JSON event to stdout (prefixed with EVENT: for API detection)."""
+    if EMIT_EVENTS:
+        print(f"EVENT:{json.dumps(event_dict)}", flush=True)
+
+
+def expand_env_vars(text):
+    """
+    Expand ${VAR:-default} and ${VAR} patterns in text using os.environ.
+    Supports: ${VAR}, ${VAR:-default}, ${VAR-default}
+    """
+    def replacer(match):
+        var_name = match.group(1)
+        default = match.group(2)  # None if no :- present
+        value = os.environ.get(var_name)
+        if value is not None:
+            return value
+        if default is not None:
+            return default
+        return match.group(0)  # leave unchanged if not found and no default
+
+    pattern = regex_module.compile(r'\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-?([^}]*))?\}')
+    return pattern.sub(replacer, text)
+
+
+def load_sources_from_env():
+    """
+    Read all SOURCE_{TYPE}_{NAME} env vars and return as {type: {name: config}} dict.
+    Format: SOURCE_MYSQL_POC_MYSQL={"host":"...","port":3306,...}
+    """
+    sources = {}
+    prefix = 'SOURCE_'
+    known_types = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE']
+
+    for key, value in sorted(os.environ.items()):
+        if not key.startswith(prefix):
+            continue
+        remainder = key[len(prefix):]
+        source_type = None
+        source_name = None
+        for t in known_types:
+            if remainder.startswith(t + '_') or remainder == t:
+                source_type = t.lower()
+                source_name = remainder[len(t):].lstrip('_').lower()
+                if not source_name:
+                    source_name = t.lower()
+                break
+        if not source_type:
+            continue
+        try:
+            config = json.loads(value)
+        except (json.JSONDecodeError, ValueError):
+            print(f"[env] Warning: Could not parse {key} as JSON, skipping")
+            continue
+        if source_type not in sources:
+            sources[source_type] = {}
+        sources[source_type][source_name] = config
+
+    return sources
+
+
+def load_expanded_config(input_file="connection.yml"):
+    """
+    Load connection.yml, expand env vars, and inject sources from SOURCE_* env vars.
+    Returns the expanded config dict.
+    """
+    with open(input_file, 'r') as f:
+        raw_text = f.read()
+
+    # Expand ${VAR:-default} patterns
+    expanded_text = expand_env_vars(raw_text)
+    config = yaml.safe_load(expanded_text) or {}
+
+    # Override sources section from env vars
+    env_sources = load_sources_from_env()
+    if env_sources:
+        config['sources'] = env_sources
+    elif not config.get('sources'):
+        config['sources'] = {}
+
+    return config
+
 
 def prepare_fingerprint_for_scanner(input_file="fingerprint.yml", output_file="/tmp/fingerprint_compat.yml"):
     """Convierte el fingerprint con metadata a formato compatible con hawk_scanner"""
@@ -42,32 +131,46 @@ def prepare_fingerprint_for_scanner(input_file="fingerprint.yml", output_file="/
     return output_file
 
 
-def prepare_connection_for_scanner(input_file="connection.yml", output_file="/tmp/connection_compat.yml"):
-    """Extrae solo las fuentes de connection.yml en formato compatible con hawk_scanner"""
-    with open(input_file, 'r') as f:
-        data = yaml.safe_load(f)
+def prepare_connection_for_scanner(config=None, output_file="/tmp/connection_compat.yml"):
+    """
+    Extrae solo las fuentes del config expandido en formato compatible con hawk_scanner.
+    Si config es None, lo carga desde connection.yml.
+    """
+    if config is None:
+        config = load_expanded_config()
 
-    # hawk_scanner espera un dict con key 'sources' que contiene mysql:, s3:, etc.
-    sources = data.get('sources', {})
+    sources = config.get('sources', {})
     if not sources:
-        # Si no hay key 'sources', asumir que ya esta en formato plano
-        sources = {k: v for k, v in data.items() if k not in ('notify',)}
+        sources = {k: v for k, v in config.items() if k not in ('notify', 'scheduler', 'scheduler_jobs')}
 
-    # Guardar con wrapper 'sources' como espera hawk_scanner
     output_data = {'sources': sources}
-    
     with open(output_file, 'w') as f:
         yaml.dump(output_data, f, default_flow_style=False, allow_unicode=True)
 
     return output_file
 
 
-def run_scan(source_type, output_file):
-    print(f"🔍 Escaneando {source_type}...")
+def prepare_expanded_connection(config=None, output_file="/tmp/connection_expanded.yml"):
+    """
+    Write the fully expanded config (with env vars resolved) to a temp file.
+    Used by NotificationManager so it gets actual values, not ${VAR:-default} placeholders.
+    """
+    if config is None:
+        config = load_expanded_config()
 
-    # Preparar archivos compatibles con hawk_scanner
+    with open(output_file, 'w') as f:
+        yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
+
+    return output_file
+
+
+def run_scan(source_type, output_file, expanded_config=None):
+    print(f"🔍 Scanning {source_type}...")
+    emit_event({"type": "scan_source", "source": source_type, "timestamp": datetime.now().isoformat()})
+
+    # Prepare compatible files for hawk_scanner
     compat_fingerprint = prepare_fingerprint_for_scanner()
-    compat_connection = prepare_connection_for_scanner()
+    compat_connection = prepare_connection_for_scanner(config=expanded_config)
 
     cmd = [
         "hawk_scanner",
@@ -80,15 +183,16 @@ def run_scan(source_type, output_file):
     try:
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode == 0:
-            print(f"✅ {source_type} completado: {output_file}")
+            print(f"✅ {source_type} completed: {output_file}")
             return True
         else:
-            print(f"❌ Error en {source_type}:")
+            print(f"❌ Error in {source_type}:")
             print(result.stderr)
             return False
     except Exception as e:
-        print(f"❌ Excepción en {source_type}: {e}")
+        print(f"❌ Exception in {source_type}: {e}")
         return False
+
 
 def consolidate_results(source_files, output_file):
     """Consolidate results from all scanned sources into a single file."""
@@ -111,17 +215,18 @@ def consolidate_results(source_files, output_file):
     with open(output_file, 'w') as f:
         json.dump(all_results, f, indent=2)
 
-    print(f"📊 Resultados consolidados: {len(all_results)} hallazgos")
+    print(f"📊 Consolidated results: {len(all_results)} findings")
     return all_results
 
+
 def display_findings(results):
-    """Muestra hallazgos detectados"""
+    """Display detected findings"""
     if not results:
-        print("\n✅ No se detectaron hallazgos de seguridad")
+        print("\n✅ No security findings detected")
         return
 
     print(f"\n{'='*70}")
-    print(f"🔍 HALLAZGOS DETECTADOS")
+    print(f"🔍 FINDINGS DETECTED")
     print(f"{'='*70}")
 
     by_severity = {}
@@ -147,22 +252,22 @@ def display_findings(results):
         findings = by_severity[severity]
         icon = severity_icons.get(severity, '⚪')
 
-        print(f"\n{icon} {severity} - {len(findings)} hallazgos")
+        print(f"\n{icon} {severity} - {len(findings)} findings")
         print("-" * 70)
 
         max_display = len(findings) if severity == 'CRITICAL' else min(5, len(findings))
 
         for i, finding in enumerate(findings[:max_display], 1):
             print(f"\n  [{i}] {finding.get('pattern_name', 'Unknown Pattern')}")
-            print(f"      Fuente: {finding.get('data_source', 'unknown')}")
+            print(f"      Source: {finding.get('data_source', 'unknown')}")
 
             if finding.get('data_source') == 'mysql':
-                print(f"      Base de datos: {finding.get('database', 'N/A')}")
-                print(f"      Tabla: {finding.get('table', 'N/A')}")
-                print(f"      Columna: {finding.get('column', 'N/A')}")
+                print(f"      Database: {finding.get('database', 'N/A')}")
+                print(f"      Table: {finding.get('table', 'N/A')}")
+                print(f"      Column: {finding.get('column', 'N/A')}")
             elif finding.get('data_source') == 's3':
                 print(f"      Bucket: {finding.get('bucket', 'N/A')}")
-                print(f"      Archivo: {finding.get('file_path', 'N/A')}")
+                print(f"      File: {finding.get('file_path', 'N/A')}")
             elif finding.get('data_source') in ('gdrive', 'onedrive'):
                 print(f"      File: {finding.get('file_name', 'N/A')}")
                 print(f"      Path: {finding.get('file_path', 'N/A')}")
@@ -172,13 +277,14 @@ def display_findings(results):
                 match_preview = matches[:3]
                 print(f"      Matches: {', '.join(match_preview)}")
                 if len(matches) > 3:
-                    print(f"      ... y {len(matches) - 3} más")
+                    print(f"      ... and {len(matches) - 3} more")
 
         if len(findings) > max_display:
-            print(f"\n  ... y {len(findings) - max_display} hallazgos más de severidad {severity}")
+            print(f"\n  ... and {len(findings) - max_display} more {severity} findings")
+
 
 def generate_final_summary(results, output_file, tracking_stats, cases_created, thehive_available):
-    """Genera resumen final consolidado con TODA la información"""
+    """Generate consolidated final summary"""
     valid_results = [r for r in results if isinstance(r, dict) and 'pattern_name' in r]
 
     summary = {
@@ -194,65 +300,60 @@ def generate_final_summary(results, output_file, tracking_stats, cases_created, 
         json.dump(summary, f, indent=2, default=str)
 
     print(f"\n{'='*70}")
-    print(f"📈 RESUMEN FINAL CONSOLIDADO")
+    print(f"📈 FINAL CONSOLIDATED SUMMARY")
     print(f"{'='*70}")
-    
-    # 1. HALLAZGOS DETECTADOS
-    print(f"\n📊 Hallazgos Detectados:")
+
+    print(f"\n📊 Findings Detected:")
     print(f"   • Total: {summary['total_findings']}")
 
-    print(f"\n   🚨 Por severidad:")
+    print(f"\n   🚨 By severity:")
     severity_display_order = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
     for severity in severity_display_order:
         count = summary['by_severity'].get(severity, 0)
         if count > 0:
             print(f"      {severity}: {count}")
 
-    print(f"\n   📁 Por fuente:")
+    print(f"\n   📁 By source:")
     for source, count in summary['by_source'].items():
         print(f"      {source}: {count}")
 
-    print(f"\n   🔍 Top 5 patrones:")
+    print(f"\n   🔍 Top 5 patterns:")
     top_patterns = sorted(summary['by_pattern'].items(),
                          key=lambda x: x[1], reverse=True)[:5]
     for pattern, count in top_patterns:
         print(f"      {pattern}: {count}")
 
-    # 2. TRACKING
-    print(f"\n📋 Sistema de Tracking:")
+    print(f"\n📋 Tracking System:")
     critical_count = tracking_stats.get('by_severity', {}).get('CRITICAL', 0)
     high_count = tracking_stats.get('by_severity', {}).get('HIGH', 0)
-    print(f"   • Total críticos/high: {critical_count + high_count}")
-    print(f"   • Pendientes de revisar: {tracking_stats['critical_pending']}")
-    
-    if tracking_stats.get('reopened_alerts', 0) > 0:
-        print(f"\n   🔄 Re-aperturas detectadas:")
-        print(f"      • Casos re-abiertos: {tracking_stats['reopened_alerts']}")
-        print(f"      • Total re-ocurrencias: {tracking_stats.get('total_reopens', 0)}")
+    print(f"   • Total critical/high: {critical_count + high_count}")
+    print(f"   • Pending review: {tracking_stats['critical_pending']}")
 
-    # 3. THEHIVE
+    if tracking_stats.get('reopened_alerts', 0) > 0:
+        print(f"\n   🔄 Re-openings detected:")
+        print(f"      • Cases reopened: {tracking_stats['reopened_alerts']}")
+        print(f"      • Total re-occurrences: {tracking_stats.get('total_reopens', 0)}")
+
     if thehive_available:
-        print(f"\n🎯 Integración con TheHive:")
+        print(f"\n🎯 TheHive Integration:")
         if cases_created > 0:
-            print(f"   • Casos nuevos creados: {cases_created}")
-        
+            print(f"   • New cases created: {cases_created}")
         if tracking_stats.get('thehive_stats'):
-            print(f"\n   📊 Estado de casos:")
+            print(f"\n   📊 Case status:")
             thehive_stats = tracking_stats['thehive_stats']
             for status, count in thehive_stats.items():
                 if status:
                     print(f"      • {status}: {count}")
-        
         print(f"\n   🌐 Dashboard: http://localhost:9000")
     else:
-        print(f"\n⚠️  TheHive: No disponible")
+        print(f"\n⚠️  TheHive: Unavailable")
 
-    # 4. ALERTAS CRÍTICAS
     critical = get_critical_findings(valid_results)
     if critical:
-        print(f"\n⚠️  ATENCIÓN: {len(critical)} hallazgos CRÍTICOS requieren acción inmediata")
+        print(f"\n⚠️  ATTENTION: {len(critical)} CRITICAL findings require immediate action")
 
     return summary
+
 
 if __name__ == "__main__":
     print("=" * 70)
@@ -263,40 +364,53 @@ if __name__ == "__main__":
     summary_output = f"{RESULTS_DIR}/summary_{timestamp}.json"
     latest_output = f"{RESULTS_DIR}/latest.json"
 
-    # 1. ESCANEO - detect configured sources from connection.yml
-    with open('connection.yml', 'r') as f:
-        config = yaml.safe_load(f)
-    sources_config = config.get('sources', {})
+    # Load and expand config (env vars + dynamic sources from SOURCE_* env vars)
+    expanded_config = load_expanded_config()
+    sources_config = expanded_config.get('sources', {})
 
-    # Filtrar fuentes si se especificaron
+    if not sources_config:
+        print("⚠️  No sources configured. Set SOURCE_MYSQL_*, SOURCE_S3_* env vars.")
+        emit_event({"type": "error", "message": "No sources configured"})
+        sys.exit(1)
+
+    # Filter sources if specified via --sources flag
     sources_to_scan = list(sources_config.keys())
     if args.sources:
         requested_sources = [s.strip() for s in args.sources.split(',')]
         sources_to_scan = [s for s in requested_sources if s in sources_config]
         if not sources_to_scan:
-            print("❌ No se encontraron fuentes válidas para escanear")
+            print("❌ No valid sources found to scan")
+            emit_event({"type": "error", "message": "No valid sources found to scan"})
             sys.exit(1)
-        print(f"📋 Fuentes seleccionadas: {', '.join(sources_to_scan)}")
+        print(f"📋 Selected sources: {', '.join(sources_to_scan)}")
 
+    # Emit start event AFTER filtering so sources reflects what will actually be scanned
+    emit_event({
+        "type": "start",
+        "sources": sources_to_scan,
+        "timestamp": datetime.now().isoformat()
+    })
+
+    # 1. SCAN - run hawk_scanner per source
     scan_results = {}
     any_success = False
     for source_type in sources_to_scan:
         output_file = f"{RESULTS_DIR}/{source_type}_{timestamp}.json"
-        if run_scan(source_type, output_file):
+        if run_scan(source_type, output_file, expanded_config=expanded_config):
             scan_results[source_type] = output_file
             any_success = True
 
     if any_success:
         results = consolidate_results(scan_results, consolidated_output)
 
-        # 2. TRACKING (AGRUPADO POR HASH)
+        # 2. TRACKING (grouped by hash)
         print(f"\n{'='*70}")
-        print("🔄 Procesando con sistema de tracking...")
+        print("🔄 Processing with tracking system...")
         print(f"{'='*70}")
 
         alert_mgr = AlertManager()
 
-        # AGRUPAR FINDINGS POR HASH PRIMERO
+        # Group findings by hash
         findings_by_hash = {}
         for finding in results:
             alert_hash = alert_mgr._generate_hash(finding)
@@ -304,45 +418,56 @@ if __name__ == "__main__":
                 findings_by_hash[alert_hash] = []
             findings_by_hash[alert_hash].append(finding)
 
-        # PROCESAR UN SOLO FINDING POR UBICACIÓN
+        # Process one finding per location
         new_alerts = []
         duplicate_count = 0
         reopen_count = 0
 
         for alert_hash, findings_group in findings_by_hash.items():
-            # Tomar el primer finding del grupo (representativo de la ubicación)
             representative_finding = findings_group[0]
-            
-            # Consolidar todos los matches del grupo
+
+            # Consolidate all matches
             all_matches = []
             for f in findings_group:
                 all_matches.extend(f.get('matches', []))
             representative_finding['matches'] = all_matches
-            
+
             processed = alert_mgr.process_finding(representative_finding)
             if processed['is_new']:
                 new_alerts.append(processed)
                 if processed.get('is_reopen'):
                     reopen_count += 1
+                # Emit finding event
+                finding_data = processed.get('finding', representative_finding)
+                emit_event({
+                    "type": "finding",
+                    "source": finding_data.get('data_source', 'unknown'),
+                    "pattern": finding_data.get('pattern_name', 'unknown'),
+                    "severity": finding_data.get('severity', 'unknown'),
+                    "location": finding_data.get('location', ''),
+                    "is_new": not processed.get('is_reopen', False),
+                    "is_reopen": processed.get('is_reopen', False),
+                    "timestamp": datetime.now().isoformat()
+                })
             else:
                 duplicate_count += 1
 
-        print(f"\n📊 Resultados del tracking:")
-        print(f"   • Total de hallazgos: {len(results)}")
-        print(f"   • Ubicaciones únicas: {len(findings_by_hash)}")
-        print(f"   • Alertas NUEVAS: {len(new_alerts)}")
+        print(f"\n📊 Tracking results:")
+        print(f"   • Total findings: {len(results)}")
+        print(f"   • Unique locations: {len(findings_by_hash)}")
+        print(f"   • NEW alerts: {len(new_alerts)}")
         if reopen_count > 0:
-            print(f"   • Re-aperturas: {reopen_count} 🔄")
-        print(f"   • Ya vistos: {duplicate_count}")
+            print(f"   • Re-openings: {reopen_count} 🔄")
+        print(f"   • Already seen: {duplicate_count}")
 
         stats = alert_mgr.get_stats()
         if stats['critical_pending'] > 0:
-            print(f"\n   ⚠️  {stats['critical_pending']} alertas CRÍTICAS pendientes")
+            print(f"\n   ⚠️  {stats['critical_pending']} CRITICAL alerts pending")
 
-        # 3. MOSTRAR HALLAZGOS
+        # 3. DISPLAY FINDINGS
         display_findings(results)
 
-        # Preparar datos para notificaciones y resumen (usando alertas deduplicadas)
+        # Prepare data for notifications and summary
         unique_findings = [group[0] for group in findings_by_hash.values()]
         summary_data = {
             "scan_date": datetime.now().isoformat(),
@@ -352,37 +477,62 @@ if __name__ == "__main__":
             "by_source": dict(Counter([r.get('data_source', 'unknown') for r in unique_findings])),
         }
 
-        # 4. NOTIFICACIONES (incluye TheHive si esta habilitado)
+        # 4. NOTIFICATIONS
         print(f"\n{'='*70}")
-        print("📨 Enviando notificaciones...")
+        print("📨 Sending notifications...")
         print(f"{'='*70}")
-        notifier = NotificationManager()
+
+        # Use expanded config so notification_manager gets actual values (not ${VAR} placeholders)
+        expanded_conn_file = prepare_expanded_connection(config=expanded_config)
+        notifier = NotificationManager(config_path=expanded_conn_file)
         notif_results = notifier.send_all(summary_data, stats, new_alerts, alert_mgr=alert_mgr)
         if notif_results:
             for ch, res in notif_results.items():
                 ch_status = res.get('status', 'unknown')
-                print(f"   • {ch}: {ch_status}")
+                ch_reason = res.get('reason')
+                print(f"   • {ch}: {ch_status}" + (f" ({ch_reason})" if ch_reason else ""))
+                ev = {
+                    "type": "notify",
+                    "channel": ch,
+                    "status": ch_status,
+                    "reason": ch_reason,
+                    "timestamp": datetime.now().isoformat()
+                }
+                if ch == 'thehive':
+                    ev["cases_created"] = res.get('cases_created', 0)
+                emit_event(ev)
         else:
-            print("   No hay canales habilitados")
+            print("   No enabled channels")
 
-        # Refrescar stats despues de notificaciones (TheHive puede haber actualizado casos)
+        # Refresh stats after notifications
         stats = alert_mgr.get_stats()
 
-        # Derivar info de TheHive para el resumen
+        # Derive TheHive info
         thehive_result = notif_results.get('thehive', {})
         thehive_available = thehive_result.get('status') == 'sent'
         cases_created = thehive_result.get('cases_created', 0)
 
-        # 5. RESUMEN FINAL
+        # 5. FINAL SUMMARY
         summary = generate_final_summary(results, summary_output, stats, cases_created, thehive_available)
 
         with open(latest_output, 'w') as f:
             json.dump(results, f, indent=2)
 
+        duration = (datetime.now() - _scan_start_time).total_seconds()
+        emit_event({
+            "type": "summary",
+            "total": len(unique_findings),
+            "new": len(new_alerts),
+            "duration": round(duration, 1)
+        })
+        emit_event({"type": "done", "status": "completed"})
+
         print(f"\n{'='*70}")
-        print(f"✅ Escaneo completado exitosamente")
-        print(f"📁 Resultados guardados en: {ALERTS_DIR}/")
+        print(f"✅ Scan completed successfully")
+        print(f"📁 Results saved in: {ALERTS_DIR}/")
         print(f"{'='*70}\n")
     else:
-        print("\n❌ Ningún escaneo tuvo éxito")
+        emit_event({"type": "error", "message": "No scans succeeded"})
+        emit_event({"type": "done", "status": "failed"})
+        print("\n❌ No scans succeeded")
         exit(1)

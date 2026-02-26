@@ -52,29 +52,29 @@ interface Source {
 const SOURCE_TYPES = [
   { value: "mysql", label: "MySQL", icon: Database, fields: [
     { name: "host", label: "Host", type: "text", placeholder: "localhost" },
-    { name: "port", label: "Puerto", type: "number", placeholder: "3306" },
-    { name: "database", label: "Base de Datos", type: "text", placeholder: "mydb" },
-    { name: "user", label: "Usuario", type: "text", placeholder: "root" },
-    { name: "password", label: "Contraseña", type: "password", placeholder: "********" },
-    { name: "limit_start", label: "Límite Inicio", type: "number", placeholder: "0" },
-    { name: "limit_end", label: "Límite Fin", type: "number", placeholder: "10000" },
+    { name: "port", label: "Port", type: "number", placeholder: "3306" },
+    { name: "database", label: "Database", type: "text", placeholder: "mydb" },
+    { name: "user", label: "User", type: "text", placeholder: "root" },
+    { name: "password", label: "Password", type: "password", placeholder: "********" },
+    { name: "limit_start", label: "Limit Start", type: "number", placeholder: "0" },
+    { name: "limit_end", label: "Limit End", type: "number", placeholder: "10000" },
   ]},
   { value: "s3", label: "Amazon S3", icon: Cloud, fields: [
     { name: "access_key", label: "Access Key", type: "text", placeholder: "AKIA..." },
     { name: "secret_key", label: "Secret Key", type: "password", placeholder: "********" },
-    { name: "bucket_name", label: "Nombre del Bucket", type: "text", placeholder: "my-bucket" },
+    { name: "bucket_name", label: "Bucket Name", type: "text", placeholder: "my-bucket" },
     { name: "endpoint_url", label: "Endpoint URL", type: "text", placeholder: "https://s3.amazonaws.com" },
   ]},
   { value: "gdrive", label: "Google Drive", icon: HardDrive, fields: [
     { name: "credentials_file", label: "Credentials File Path", type: "text", placeholder: "/app/credentials/gdrive_credentials.json" },
-    { name: "folder_name", label: "Folder Name (vacio = todos)", type: "text", placeholder: "" },
+    { name: "folder_name", label: "Folder Name (empty = all)", type: "text", placeholder: "" },
   ]},
   { value: "onedrive", label: "OneDrive", icon: Cloud, fields: [
     { name: "client_id", label: "Client ID (Azure)", type: "text", placeholder: "your-azure-app-client-id" },
     { name: "client_secret", label: "Client Secret", type: "password", placeholder: "********" },
     { name: "tenant_id", label: "Tenant ID", type: "text", placeholder: "common" },
     { name: "refresh_token", label: "Refresh Token", type: "password", placeholder: "your-refresh-token" },
-    { name: "folder_path", label: "Folder Path (vacio = raiz)", type: "text", placeholder: "Documents/sensitive" },
+    { name: "folder_path", label: "Folder Path (empty = root)", type: "text", placeholder: "Documents/sensitive" },
   ]},
 ];
 
@@ -109,16 +109,16 @@ export default function SourcesPage() {
 
   const handleAdd = async () => {
     if (!sourceName.trim()) {
-      toast.error("El nombre de la fuente es requerido");
+      toast.error("Source name is required");
       return;
     }
 
-    // Validar campos requeridos
+    // Validate required fields
     const currentType = SOURCE_TYPES.find(t => t.value === sourceType);
     const requiredFields = currentType?.fields.filter(f => f.type !== "number") || [];
     for (const field of requiredFields) {
       if (!formConfig[field.name]) {
-        toast.error(`El campo "${field.label}" es requerido`);
+        toast.error(`Field "${field.label}" is required`);
         return;
       }
     }
@@ -145,10 +145,10 @@ export default function SourcesPage() {
       
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Error al agregar fuente");
+        throw new Error(err.error || "Error adding source");
       }
-      
-      toast.success("Fuente agregada exitosamente");
+
+      toast.success("Source added successfully");
       setIsAddOpen(false);
       resetForm();
       refetch();
@@ -171,10 +171,10 @@ export default function SourcesPage() {
       
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Error al eliminar fuente");
+        throw new Error(err.error || "Error deleting source");
       }
-      
-      toast.success("Fuente eliminada exitosamente");
+
+      toast.success("Source deleted successfully");
       setIsDeleteOpen(false);
       resetForm();
       refetch();
@@ -201,7 +201,7 @@ export default function SourcesPage() {
       <div className="flex items-center justify-between">
         <Button onClick={() => { resetForm(); setIsAddOpen(true); }}>
           <Plus className="mr-2 h-4 w-4" />
-          Nueva Fuente
+          New Source
         </Button>
       </div>
 
@@ -209,10 +209,10 @@ export default function SourcesPage() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <Database className="h-5 w-5" />
-            <CardTitle>Fuentes Configuradas</CardTitle>
+            <CardTitle>Configured Sources</CardTitle>
           </div>
           <CardDescription>
-            {sourcesLoading ? "Cargando..." : `${sourcesData?.total || 0} fuentes monitoreadas`}
+            {sourcesLoading ? "Loading..." : `${sourcesData?.total || 0} sources monitored`}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -222,11 +222,11 @@ export default function SourcesPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Nombre</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Name</TableHead>
                   <TableHead>Host/Endpoint</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead className="text-right">Acciones</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -250,7 +250,7 @@ export default function SourcesPage() {
                           className="text-green-600 border-green-600"
                         >
                           <CheckCircle className="mr-1 h-3 w-3" />
-                          Conectado
+                          Connected
                         </Badge>
                       ) : source.status === "configured" ? (
                         <Badge
@@ -258,7 +258,7 @@ export default function SourcesPage() {
                           className="text-blue-600 border-blue-600"
                         >
                           <Info className="mr-1 h-3 w-3" />
-                          Configurado
+                          Configured
                         </Badge>
                       ) : (
                         <Badge
@@ -276,7 +276,7 @@ export default function SourcesPage() {
                         size="icon"
                         className="text-red-600 hover:text-red-700"
                         onClick={() => openDelete(source)}
-                        title="Eliminar"
+                        title="Delete"
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -287,28 +287,28 @@ export default function SourcesPage() {
             </Table>
           ) : (
             <div className="flex h-32 items-center justify-center text-muted-foreground">
-              No hay fuentes configuradas
+              No sources configured
             </div>
           )}
         </CardContent>
       </Card>
 
-      {/* Dialog: Agregar Fuente */}
+      {/* Dialog: Add Source */}
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
         <DialogContent className="sm:max-w-[550px] max-h-[85vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle>Agregar Nueva Fuente</DialogTitle>
+            <DialogTitle>Add New Source</DialogTitle>
             <DialogDescription>
-              Configura una nueva fuente de datos en connection.yml
+              Configure a new data source
             </DialogDescription>
           </DialogHeader>
 
           <div className="flex-1 overflow-y-auto space-y-4 pr-1">
             <div className="space-y-2">
-              <Label>Tipo de Fuente</Label>
+              <Label>Source Type</Label>
               <Select value={sourceType} onValueChange={(v) => { setSourceType(v); setFormConfig({}); }}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Seleccionar tipo" />
+                  <SelectValue placeholder="Select type" />
                 </SelectTrigger>
                 <SelectContent>
                   {SOURCE_TYPES.map((type) => (
@@ -319,15 +319,15 @@ export default function SourcesPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="source-name">Nombre de la Fuente</Label>
+              <Label htmlFor="source-name">Source Name</Label>
               <Input
                 id="source-name"
-                placeholder={`Ej: ${sourceType}_production`}
+                placeholder={`e.g. ${sourceType}_production`}
                 value={sourceName}
                 onChange={(e) => setSourceName(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                Identificador único para esta fuente
+                Unique identifier for this source
               </p>
             </div>
 
@@ -349,31 +349,31 @@ export default function SourcesPage() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAddOpen(false)}>
-              Cancelar
+              Cancel
             </Button>
             <Button onClick={handleAdd} disabled={isSubmitting}>
-              {isSubmitting ? "Agregando..." : "Agregar Fuente"}
+              {isSubmitting ? "Adding..." : "Add Source"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Dialog: Eliminar Fuente */}
+      {/* Dialog: Delete Source */}
       <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader>
-            <DialogTitle>Eliminar Fuente</DialogTitle>
+            <DialogTitle>Delete Source</DialogTitle>
             <DialogDescription>
-              ¿Estás seguro de que deseas eliminar la fuente &quot;{selectedSource?.name}&quot; ({selectedSource?.type})?
-              Esta acción no se puede deshacer.
+              Are you sure you want to delete source &quot;{selectedSource?.name}&quot; ({selectedSource?.type})?
+              This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsDeleteOpen(false)}>
-              Cancelar
+              Cancel
             </Button>
             <Button variant="destructive" onClick={handleDelete} disabled={isSubmitting}>
-              {isSubmitting ? "Eliminando..." : "Eliminar"}
+              {isSubmitting ? "Deleting..." : "Delete"}
             </Button>
           </DialogFooter>
         </DialogContent>

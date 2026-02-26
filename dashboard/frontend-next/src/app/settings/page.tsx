@@ -48,21 +48,21 @@ import { toast } from "sonner";
 const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
 
 const CHANNEL_META: Record<string, { label: string; icon: React.ElementType; description: string }> = {
-  thehive: { label: "The Hive", icon: BeeIcon, description: "Integracion SOAR - creacion automatica de casos" },
-  smtp: { label: "SMTP (Email)", icon: Mail, description: "Enviar reportes por correo electronico" },
-  slack: { label: "Slack", icon: MessageSquare, description: "Notificaciones via Slack webhook" },
-  teams: { label: "Teams", icon: MessageSquare, description: "Notificaciones via Microsoft Teams webhook" },
-  webhook: { label: "Webhook", icon: Globe, description: "POST/PUT generico a cualquier URL" },
+  thehive: { label: "The Hive", icon: BeeIcon, description: "SOAR integration - automatic case creation" },
+  smtp: { label: "SMTP (Email)", icon: Mail, description: "Send reports via email" },
+  slack: { label: "Slack", icon: MessageSquare, description: "Notifications via Slack webhook" },
+  teams: { label: "Teams", icon: MessageSquare, description: "Notifications via Microsoft Teams webhook" },
+  webhook: { label: "Webhook", icon: Globe, description: "Generic POST/PUT to any URL" },
 };
 
 const SMTP_FIELDS = [
-  { name: "host", label: "Host SMTP", type: "text", placeholder: "smtp.gmail.com" },
-  { name: "port", label: "Puerto", type: "number", placeholder: "587" },
-  { name: "username", label: "Usuario", type: "text", placeholder: "user@example.com" },
+  { name: "host", label: "SMTP Host", type: "text", placeholder: "smtp.gmail.com" },
+  { name: "port", label: "Port", type: "number", placeholder: "587" },
+  { name: "username", label: "User", type: "text", placeholder: "user@example.com" },
   { name: "password", label: "Password", type: "password", placeholder: "********" },
-  { name: "from_address", label: "Remitente (email)", type: "text", placeholder: "alerts@example.com" },
-  { name: "from_name", label: "Alias del remitente", type: "text", placeholder: "Poirot Security" },
-  { name: "to_addresses", label: "Destinatarios (separados por coma)", type: "text", placeholder: "admin@example.com, security@example.com" },
+  { name: "from_address", label: "From Address", type: "text", placeholder: "alerts@example.com" },
+  { name: "from_name", label: "From Name", type: "text", placeholder: "Poirot Security" },
+  { name: "to_addresses", label: "Recipients (comma-separated)", type: "text", placeholder: "admin@example.com, security@example.com" },
 ];
 
 const SLACK_FIELDS = [
@@ -75,12 +75,12 @@ const TEAMS_FIELDS = [
 
 const WEBHOOK_FIELDS = [
   { name: "url", label: "URL", type: "text", placeholder: "https://api.example.com/alerts" },
-  { name: "method", label: "Metodo HTTP", type: "text", placeholder: "POST" },
+  { name: "method", label: "HTTP Method", type: "text", placeholder: "POST" },
 ];
 
 const THEHIVE_FIELDS = [
   { name: "url", label: "TheHive URL", type: "text", placeholder: "http://thehive:9000" },
-  { name: "api_key", label: "API Key", type: "password", placeholder: "Tu API key de TheHive" },
+  { name: "api_key", label: "API Key", type: "password", placeholder: "Your TheHive API key" },
 ];
 
 const CHANNEL_FIELDS: Record<string, typeof SMTP_FIELDS> = {
@@ -106,11 +106,11 @@ function getDefaultChannel(name: string): NotificationChannel {
 }
 
 const INTERVAL_OPTIONS = [
-  { value: "1", label: "Cada 1 hora" },
-  { value: "6", label: "Cada 6 horas" },
-  { value: "12", label: "Cada 12 horas" },
-  { value: "24", label: "Cada 24 horas (diario)" },
-  { value: "168", label: "Cada 168 horas (semanal)" },
+  { value: "1", label: "Every 1 hour" },
+  { value: "6", label: "Every 6 hours" },
+  { value: "12", label: "Every 12 hours" },
+  { value: "24", label: "Every 24 hours (daily)" },
+  { value: "168", label: "Every 168 hours (weekly)" },
 ];
 
 export default function SettingsPage() {
@@ -185,15 +185,15 @@ export default function SettingsPage() {
     setSaving(channel);
     try {
       const result = await updateNotificationChannel(channel, localChannels[channel]);
-      toast.success(`Canal "${CHANNEL_META[channel].label}" guardado`);
+      toast.success(`Channel "${CHANNEL_META[channel].label}" saved`);
       if (result?.restart_required) {
-        toast.message("Reinicio requerido", {
-          description: "Reinicia los contenedores para aplicar los cambios (dashboard y hawk-scanner).",
+        toast.message("Restart required", {
+          description: "Restart containers to apply changes (dashboard and hawk-scanner).",
         });
       }
       refetch();
     } catch (err: any) {
-      toast.error(err.message || "Error al guardar");
+      toast.error(err.message || "Error saving");
     } finally {
       setSaving(null);
     }
@@ -205,15 +205,15 @@ export default function SettingsPage() {
       const result = await testNotificationChannel(channel, localChannels[channel]);
       if (result.status === "sent") {
         if (channel === "thehive") {
-          toast.success(`Conexión exitosa con "${CHANNEL_META[channel].label}"`);
+          toast.success(`Successful connection to "${CHANNEL_META[channel].label}"`);
         } else {
-          toast.success(`Prueba enviandose por "${CHANNEL_META[channel].label}" (puede demorar unos segundos)`);
+          toast.success(`Test being sent via "${CHANNEL_META[channel].label}" (may take a few seconds)`);
         }
       } else {
-        toast.error(`Error: ${result.error || "Fallo al conectar"}`);
+        toast.error(`Error: ${result.error || "Connection failed"}`);
       }
     } catch (err: any) {
-      toast.error(err.message || "Error al conectar");
+      toast.error(err.message || "Connection error");
     } finally {
       setTesting(null);
     }
@@ -225,12 +225,12 @@ export default function SettingsPage() {
       const result = await fetchOllamaModels(ollamaConfig.url);
       setOllamaModels(result.models || []);
       if (result.models?.length > 0) {
-        toast.success(`${result.models.length} modelos encontrados`);
+        toast.success(`${result.models.length} models found`);
       } else {
-        toast.warning("No se encontraron modelos en el servidor");
+        toast.warning("No models found on the server");
       }
     } catch {
-      toast.error("No se pudo conectar con Ollama");
+      toast.error("Could not connect to Ollama");
       setOllamaModels([]);
     } finally {
       setLoadingModels(false);
@@ -241,15 +241,15 @@ export default function SettingsPage() {
     setSavingOllama(true);
     try {
       const result = await updateOllamaConfig(ollamaConfig);
-      toast.success("Configuracion de Ollama guardada");
+      toast.success("Ollama configuration saved");
       if (result?.restart_required) {
-        toast.message("Reinicio requerido", {
-          description: "Reinicia los contenedores para aplicar los cambios (dashboard y hawk-scanner).",
+        toast.message("Restart required", {
+          description: "Restart containers to apply changes (dashboard and hawk-scanner).",
         });
       }
       refetchOllama();
     } catch (err: any) {
-      toast.error(err.message || "Error al guardar");
+      toast.error(err.message || "Error saving");
     } finally {
       setSavingOllama(false);
     }
@@ -257,7 +257,7 @@ export default function SettingsPage() {
 
   const handleCreateJob = async () => {
     if (!newJobName.trim()) {
-      toast.error("El nombre es obligatorio");
+      toast.error("Name is required");
       return;
     }
     
@@ -277,13 +277,13 @@ export default function SettingsPage() {
       }
       
       await createSchedulerJob(job);
-      toast.success("Tarea creada");
+      toast.success("Task created");
       setShowNewJobForm(false);
       setNewJobName("");
       setNewJobSources([]);
       refetchJobs();
     } catch (err: any) {
-      toast.error(err.message || "Error al crear tarea");
+      toast.error(err.message || "Error creating task");
     } finally {
       setSavingJob(false);
     }
@@ -300,12 +300,12 @@ export default function SettingsPage() {
     setDeletingJobId(jobToDelete.id);
     try {
       await deleteSchedulerJob(jobToDelete.id);
-      toast.success("Tarea eliminada");
+      toast.success("Task deleted");
       setShowDeleteModal(false);
       setJobToDelete(null);
       refetchJobs();
     } catch (err: any) {
-      toast.error(err.message || "Error al eliminar");
+      toast.error(err.message || "Error deleting");
     } finally {
       setDeletingJobId(null);
     }
@@ -326,15 +326,15 @@ export default function SettingsPage() {
         <TabsList className="flex flex-wrap gap-1 h-auto w-full">
           <TabsTrigger value="integrations" className="flex items-center gap-2">
             <Plug className="h-4 w-4" />
-            Integraciones
+            Integrations
           </TabsTrigger>
           <TabsTrigger value="notifications" className="flex items-center gap-2">
             <Bell className="h-4 w-4" />
-            Notificaciones
+            Notifications
           </TabsTrigger>
           <TabsTrigger value="automations" className="flex items-center gap-2">
             <Cpu className="h-4 w-4" />
-            Automatizaciones
+            Automations
           </TabsTrigger>
         </TabsList>
 
@@ -351,7 +351,7 @@ export default function SettingsPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Label htmlFor="thehive-enabled" className="text-sm">
-                      {localChannels.thehive?.enabled ? "Habilitado" : "Deshabilitado"}
+                      {localChannels.thehive?.enabled ? "Enabled" : "Disabled"}
                     </Label>
                     <Switch
                       id="thehive-enabled"
@@ -360,7 +360,7 @@ export default function SettingsPage() {
                     />
                   </div>
                 </div>
-                <CardDescription>Integracion SOAR - creacion automatica de casos</CardDescription>
+                <CardDescription>SOAR integration - automatic case creation</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -380,7 +380,7 @@ export default function SettingsPage() {
                   ))}
                 </div>
                 <div className="space-y-3">
-                  <Label>Filtro de severidad</Label>
+                  <Label>Severity filter</Label>
                   <div className="flex flex-wrap gap-3">
                     {SEVERITIES.map((sev) => {
                       const checked = localChannels.thehive?.severity_filter?.includes(sev) ?? false;
@@ -404,11 +404,11 @@ export default function SettingsPage() {
                 <div className="flex gap-3">
                   <Button onClick={() => handleSave("thehive")} disabled={saving === "thehive"}>
                     {saving === "thehive" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                    Guardar
+                    Save
                   </Button>
                   <Button variant="outline" onClick={() => handleTest("thehive")} disabled={testing === "thehive" || !localChannels.thehive?.enabled}>
                     {testing === "thehive" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plug className="mr-2 h-4 w-4" />}
-                    Conectar
+                    Connect
                   </Button>
                 </div>
               </CardContent>
@@ -423,29 +423,29 @@ export default function SettingsPage() {
                     <CardTitle>AI (Ollama)</CardTitle>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Label htmlFor="ollama-enabled" className="text-sm">{ollamaConfig.enabled ? "Habilitado" : "Deshabilitado"}</Label>
+                    <Label htmlFor="ollama-enabled" className="text-sm">{ollamaConfig.enabled ? "Enabled" : "Disabled"}</Label>
                     <Switch id="ollama-enabled" checked={ollamaConfig.enabled} onCheckedChange={(v) => setOllamaConfig((prev) => ({ ...prev, enabled: v }))} />
                   </div>
                 </div>
-                <CardDescription>Genera emails HTML profesionales con analisis contextual usando IA</CardDescription>
+                <CardDescription>Generates professional HTML emails with contextual analysis using AI</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2 sm:col-span-2">
-                    <Label htmlFor="ollama-url">URL del servidor Ollama</Label>
+                    <Label htmlFor="ollama-url">Ollama server URL</Label>
                     <div className="flex gap-2">
                       <Input id="ollama-url" type="text" placeholder="http://ollama:11434" value={ollamaConfig.url} onChange={(e) => setOllamaConfig((prev) => ({ ...prev, url: e.target.value }))} className="flex-1" />
                       <Button variant="outline" onClick={handleLoadModels} disabled={loadingModels}>
                         {loadingModels ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}
-                        Cargar Modelos
+                        Load Models
                       </Button>
                     </div>
                   </div>
                   <div className="space-y-2 sm:col-span-2">
-                    <Label htmlFor="ollama-model">Modelo</Label>
+                    <Label htmlFor="ollama-model">Model</Label>
                     {ollamaModels.length > 0 ? (
                       <Select value={ollamaConfig.model} onValueChange={(v) => setOllamaConfig((prev) => ({ ...prev, model: v }))}>
-                        <SelectTrigger id="ollama-model"><SelectValue placeholder="Seleccionar modelo" /></SelectTrigger>
+                        <SelectTrigger id="ollama-model"><SelectValue placeholder="Select model" /></SelectTrigger>
                         <SelectContent>{ollamaModels.map((m) => (<SelectItem key={m} value={m}>{m}</SelectItem>))}</SelectContent>
                       </Select>
                     ) : (
@@ -456,7 +456,7 @@ export default function SettingsPage() {
                 <div className="flex gap-3">
                   <Button onClick={handleSaveOllama} disabled={savingOllama}>
                     {savingOllama ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                    Guardar
+                    Save
                   </Button>
                 </div>
               </CardContent>
@@ -476,11 +476,11 @@ export default function SettingsPage() {
                     <CardTitle>SMTP (Email)</CardTitle>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Label htmlFor="smtp-enabled" className="text-sm">{localChannels.smtp?.enabled ? "Habilitado" : "Deshabilitado"}</Label>
+                    <Label htmlFor="smtp-enabled" className="text-sm">{localChannels.smtp?.enabled ? "Enabled" : "Disabled"}</Label>
                     <Switch id="smtp-enabled" checked={localChannels.smtp?.enabled ?? false} onCheckedChange={(v) => updateField("smtp", "enabled", v)} />
                   </div>
                 </div>
-                <CardDescription>Enviar reportes por correo electronico</CardDescription>
+                <CardDescription>Send reports via email</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -496,7 +496,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
                 <div className="space-y-3">
-                  <Label>Filtro de severidad</Label>
+                  <Label>Severity filter</Label>
                   <div className="flex flex-wrap gap-3">
                     {SEVERITIES.map((sev) => {
                       const checked = localChannels.smtp?.severity_filter?.includes(sev) ?? false;
@@ -514,11 +514,11 @@ export default function SettingsPage() {
                 <div className="flex gap-3">
                   <Button onClick={() => handleSave("smtp")} disabled={saving === "smtp"}>
                     {saving === "smtp" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                    Guardar
+                    Save
                   </Button>
                   <Button variant="outline" onClick={() => handleTest("smtp")} disabled={testing === "smtp" || !localChannels.smtp?.enabled}>
                     {testing === "smtp" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-                    Enviar Prueba
+                    Send Test
                   </Button>
                 </div>
               </CardContent>
@@ -533,11 +533,11 @@ export default function SettingsPage() {
                     <CardTitle>Slack</CardTitle>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Label htmlFor="slack-enabled" className="text-sm">{localChannels.slack?.enabled ? "Habilitado" : "Deshabilitado"}</Label>
+                    <Label htmlFor="slack-enabled" className="text-sm">{localChannels.slack?.enabled ? "Enabled" : "Disabled"}</Label>
                     <Switch id="slack-enabled" checked={localChannels.slack?.enabled ?? false} onCheckedChange={(v) => updateField("slack", "enabled", v)} />
                   </div>
                 </div>
-                <CardDescription>Notificaciones via Slack webhook</CardDescription>
+                <CardDescription>Notifications via Slack webhook</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="space-y-2">
@@ -545,7 +545,7 @@ export default function SettingsPage() {
                   <Input id="slack-webhook_url" type="text" placeholder="https://hooks.slack.com/services/..." value={(localChannels.slack as any)?.webhook_url ?? ""} onChange={(e) => updateField("slack", "webhook_url", e.target.value)} />
                 </div>
                 <div className="space-y-3">
-                  <Label>Filtro de severidad</Label>
+                  <Label>Severity filter</Label>
                   <div className="flex flex-wrap gap-3">
                     {SEVERITIES.map((sev) => {
                       const checked = localChannels.slack?.severity_filter?.includes(sev) ?? false;
@@ -563,11 +563,11 @@ export default function SettingsPage() {
                 <div className="flex gap-3">
                   <Button onClick={() => handleSave("slack")} disabled={saving === "slack"}>
                     {saving === "slack" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                    Guardar
+                    Save
                   </Button>
                   <Button variant="outline" onClick={() => handleTest("slack")} disabled={testing === "slack" || !localChannels.slack?.enabled}>
                     {testing === "slack" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-                    Enviar Prueba
+                    Send Test
                   </Button>
                 </div>
               </CardContent>
@@ -582,11 +582,11 @@ export default function SettingsPage() {
                     <CardTitle>Microsoft Teams</CardTitle>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Label htmlFor="teams-enabled" className="text-sm">{localChannels.teams?.enabled ? "Habilitado" : "Deshabilitado"}</Label>
+                    <Label htmlFor="teams-enabled" className="text-sm">{localChannels.teams?.enabled ? "Enabled" : "Disabled"}</Label>
                     <Switch id="teams-enabled" checked={localChannels.teams?.enabled ?? false} onCheckedChange={(v) => updateField("teams", "enabled", v)} />
                   </div>
                 </div>
-                <CardDescription>Notificaciones via Microsoft Teams webhook</CardDescription>
+                <CardDescription>Notifications via Microsoft Teams webhook</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="space-y-2">
@@ -594,7 +594,7 @@ export default function SettingsPage() {
                   <Input id="teams-webhook_url" type="text" placeholder="https://outlook.office.com/webhook/..." value={(localChannels.teams as any)?.webhook_url ?? ""} onChange={(e) => updateField("teams", "webhook_url", e.target.value)} />
                 </div>
                 <div className="space-y-3">
-                  <Label>Filtro de severidad</Label>
+                  <Label>Severity filter</Label>
                   <div className="flex flex-wrap gap-3">
                     {SEVERITIES.map((sev) => {
                       const checked = localChannels.teams?.severity_filter?.includes(sev) ?? false;
@@ -612,11 +612,11 @@ export default function SettingsPage() {
                 <div className="flex gap-3">
                   <Button onClick={() => handleSave("teams")} disabled={saving === "teams"}>
                     {saving === "teams" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                    Guardar
+                    Save
                   </Button>
                   <Button variant="outline" onClick={() => handleTest("teams")} disabled={testing === "teams" || !localChannels.teams?.enabled}>
                     {testing === "teams" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-                    Enviar Prueba
+                    Send Test
                   </Button>
                 </div>
               </CardContent>
@@ -631,11 +631,11 @@ export default function SettingsPage() {
                     <CardTitle>Webhook</CardTitle>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Label htmlFor="webhook-enabled" className="text-sm">{localChannels.webhook?.enabled ? "Habilitado" : "Deshabilitado"}</Label>
+                    <Label htmlFor="webhook-enabled" className="text-sm">{localChannels.webhook?.enabled ? "Enabled" : "Disabled"}</Label>
                     <Switch id="webhook-enabled" checked={localChannels.webhook?.enabled ?? false} onCheckedChange={(v) => updateField("webhook", "enabled", v)} />
                   </div>
                 </div>
-                <CardDescription>POST/PUT generico a cualquier URL</CardDescription>
+                <CardDescription>Generic POST/PUT to any URL</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -647,7 +647,7 @@ export default function SettingsPage() {
                   ))}
                 </div>
                 <div className="space-y-3">
-                  <Label>Filtro de severidad</Label>
+                  <Label>Severity filter</Label>
                   <div className="flex flex-wrap gap-3">
                     {SEVERITIES.map((sev) => {
                       const checked = localChannels.webhook?.severity_filter?.includes(sev) ?? false;
@@ -665,11 +665,11 @@ export default function SettingsPage() {
                 <div className="flex gap-3">
                   <Button onClick={() => handleSave("webhook")} disabled={saving === "webhook"}>
                     {saving === "webhook" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                    Guardar
+                    Save
                   </Button>
                   <Button variant="outline" onClick={() => handleTest("webhook")} disabled={testing === "webhook" || !localChannels.webhook?.enabled}>
                     {testing === "webhook" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-                    Enviar Prueba
+                    Send Test
                   </Button>
                 </div>
               </CardContent>
@@ -682,7 +682,7 @@ export default function SettingsPage() {
           {/* Lista de tareas existentes */}
           {jobsData?.jobs && jobsData.jobs.length > 0 && (
             <div className="space-y-4">
-              <h3 className="text-lg font-medium">Tareas Programadas</h3>
+              <h3 className="text-lg font-medium">Scheduled Tasks</h3>
               {jobsData.jobs.map((job) => (
                 <Card key={job.id}>
                   <CardContent className="p-4">
@@ -692,17 +692,17 @@ export default function SettingsPage() {
                           <Clock className="h-4 w-4 text-muted-foreground" />
                           <span className="font-medium">{job.name}</span>
                           {job.schedule_type === 'interval' ? (
-                            <Badge variant="outline">⏱️ Cada {job.interval_hours}h</Badge>
+                            <Badge variant="outline">⏱️ Every {job.interval_hours}h</Badge>
                           ) : (
                             <Badge variant="outline">📅 {job.cron_expression}</Badge>
                           )}
                         </div>
                         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <span>Fuentes: {job.sources.length > 0 ? job.sources.join(', ') : 'Todas'}</span>
+                          <span>Sources: {job.sources.length > 0 ? job.sources.join(', ') : 'All'}</span>
                           {job.next_run && (
                             <>
                               <span>•</span>
-                              <span>Proximo: {new Date(job.next_run).toLocaleString()}</span>
+                              <span>Next: {new Date(job.next_run).toLocaleString()}</span>
                             </>
                           )}
                         </div>
@@ -732,44 +732,44 @@ export default function SettingsPage() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Clock className="h-5 w-5" />
-                  <CardTitle>Nueva Tarea Programada</CardTitle>
+                  <CardTitle>New Scheduled Task</CardTitle>
                 </div>
                 <Button variant="outline" onClick={() => setShowNewJobForm(!showNewJobForm)}>
-                  {showNewJobForm ? 'Cancelar' : 'Agregar Tarea'}
+                  {showNewJobForm ? 'Cancel' : 'Add Task'}
                 </Button>
               </div>
               <CardDescription>
-                Programa escaneos automaticos para ejecutarse periodicamente
+                Schedule automatic scans to run periodically
               </CardDescription>
             </CardHeader>
             {showNewJobForm && (
               <CardContent className="space-y-6">
                 <div className="space-y-2">
-                  <Label htmlFor="job-name">Nombre de la tarea</Label>
+                  <Label htmlFor="job-name">Task Name</Label>
                   <Input
                     id="job-name"
-                    placeholder="Ej: Escaneo MySQL diario"
+                    placeholder="e.g. Daily MySQL scan"
                     value={newJobName}
                     onChange={(e) => setNewJobName(e.target.value)}
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Tipo de programacion</Label>
+                  <Label>Schedule type</Label>
                   <Select value={newJobType} onValueChange={(v) => setNewJobType(v as 'interval' | 'cron')}>
                     <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar tipo" />
+                      <SelectValue placeholder="Select type" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="interval">⏱️ Intervalo regular</SelectItem>
-                      <SelectItem value="cron">📅 Horario especifico</SelectItem>
+                      <SelectItem value="interval">⏱️ Regular interval</SelectItem>
+                      <SelectItem value="cron">📅 Specific schedule</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
                 {/* Seleccion de fuentes */}
                 <div className="space-y-3">
-                  <Label>Fuentes a escanear</Label>
+                  <Label>Sources to scan</Label>
                   <div className="flex flex-wrap gap-4">
                     <div className="flex items-center space-x-2">
                       <Checkbox
@@ -802,17 +802,17 @@ export default function SettingsPage() {
                   </div>
                   {newJobSources.length === 0 && (
                     <p className="text-xs text-muted-foreground">
-                      Si no seleccionas ninguna fuente, se escanearan todas.
+                      If no source is selected, all sources will be scanned.
                     </p>
                   )}
                 </div>
 
                 {newJobType === 'interval' ? (
                   <div className="space-y-2">
-                    <Label htmlFor="newjob-interval">Frecuencia de escaneo</Label>
+                    <Label htmlFor="newjob-interval">Scan frequency</Label>
                     <Select value={newJobInterval} onValueChange={setNewJobInterval}>
                       <SelectTrigger id="newjob-interval">
-                        <SelectValue placeholder="Seleccionar intervalo" />
+                        <SelectValue placeholder="Select interval" />
                       </SelectTrigger>
                       <SelectContent>
                         {INTERVAL_OPTIONS.map((opt) => (
@@ -824,27 +824,27 @@ export default function SettingsPage() {
                 ) : (
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label>Dia de la semana</Label>
+                      <Label>Day of week</Label>
                       <Select value={newJobCronDay} onValueChange={setNewJobCronDay}>
                         <SelectTrigger>
-                          <SelectValue placeholder="Seleccionar dia" />
+                          <SelectValue placeholder="Select day" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="0">Domingo</SelectItem>
-                          <SelectItem value="1">Lunes</SelectItem>
-                          <SelectItem value="2">Martes</SelectItem>
-                          <SelectItem value="3">Miercoles</SelectItem>
-                          <SelectItem value="4">Jueves</SelectItem>
-                          <SelectItem value="5">Viernes</SelectItem>
-                          <SelectItem value="6">Sabado</SelectItem>
+                          <SelectItem value="0">Sunday</SelectItem>
+                          <SelectItem value="1">Monday</SelectItem>
+                          <SelectItem value="2">Tuesday</SelectItem>
+                          <SelectItem value="3">Wednesday</SelectItem>
+                          <SelectItem value="4">Thursday</SelectItem>
+                          <SelectItem value="5">Friday</SelectItem>
+                          <SelectItem value="6">Saturday</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                     <div className="space-y-2">
-                      <Label>Hora (24h)</Label>
+                      <Label>Hour (24h)</Label>
                       <Select value={newJobCronHour} onValueChange={setNewJobCronHour}>
                         <SelectTrigger>
-                          <SelectValue placeholder="Seleccionar hora" />
+                          <SelectValue placeholder="Select hour" />
                         </SelectTrigger>
                         <SelectContent>
                           {Array.from({length: 24}, (_, i) => (
@@ -863,7 +863,7 @@ export default function SettingsPage() {
                     ) : (
                       <Save className="mr-2 h-4 w-4" />
                     )}
-                    Crear Tarea
+                    Create Task
                   </Button>
                 </div>
               </CardContent>
@@ -873,8 +873,8 @@ export default function SettingsPage() {
           {!jobsData?.jobs?.length && !showNewJobForm && (
             <div className="text-center py-8 text-muted-foreground">
               <Clock className="h-12 w-12 mx-auto mb-4 opacity-50" />
-              <p>No hay tareas programadas</p>
-              <p className="text-sm">Haz clic en &quot;Agregar Tarea&quot; para crear una</p>
+              <p>No scheduled tasks</p>
+              <p className="text-sm">Click &quot;Add Task&quot; to create one</p>
             </div>
           )}
 
@@ -882,16 +882,16 @@ export default function SettingsPage() {
           <Dialog open={showDeleteModal} onOpenChange={setShowDeleteModal}>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Confirmar eliminacion</DialogTitle>
+                <DialogTitle>Confirm deletion</DialogTitle>
                 <DialogDescription>
-                  ¿Estas seguro de que deseas eliminar la tarea &quot;{jobToDelete?.name}&quot;?
+                  Are you sure you want to delete task &quot;{jobToDelete?.name}&quot;?
                   <br /><br />
-                  Esta accion no se puede deshacer.
+                  This action cannot be undone.
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter className="flex gap-3">
                 <Button variant="outline" onClick={() => setShowDeleteModal(false)}>
-                  Cancelar
+                  Cancel
                 </Button>
                 <Button variant="destructive" onClick={handleDeleteJob} disabled={deletingJobId !== null}>
                   {deletingJobId ? (
@@ -899,7 +899,7 @@ export default function SettingsPage() {
                   ) : (
                     <Trash2 className="mr-2 h-4 w-4" />
                   )}
-                  Eliminar
+                  Delete
                 </Button>
               </DialogFooter>
             </DialogContent>

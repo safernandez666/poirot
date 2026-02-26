@@ -2,44 +2,44 @@ notify:
   redacted: true
   suppress_duplicates: true
   ollama:
-    enabled: true
-    url: http://host.docker.internal:11434
-    model: llama3.1:latest
+    enabled: ${OLLAMA_ENABLED:-false}
+    url: ${OLLAMA_URL:-http://host.docker.internal:11434}
+    model: ${OLLAMA_MODEL:-llama3.1:latest}
   channels:
     smtp:
-      enabled: true
+      enabled: ${SMTP_ENABLED:-false}
       severity_filter:
       - CRITICAL
       - HIGH
       - MEDIUM
       - LOW
-      host: smtp.hostinger.com
-      port: 587
-      use_tls: true
-      username: sfernandez@ironbox.com.ar
-      password: Jupiter34*%??
-      from_address: sfernandez@ironbox.com.ar
-      from_name: Poirot Security
-      to_addresses: sfernandez@ironbox.com.ar
+      host: ${SMTP_HOST:-smtp.gmail.com}
+      port: ${SMTP_PORT:-587}
+      use_tls: ${SMTP_USE_TLS:-true}
+      username: ${SMTP_USERNAME:-}
+      password: ${SMTP_PASSWORD:-}
+      from_address: ${SMTP_FROM_ADDRESS:-}
+      from_name: ${SMTP_FROM_NAME:-Poirot Security}
+      to_addresses: ${SMTP_TO_ADDRESSES:-}
     slack:
-      enabled: true
+      enabled: ${SLACK_ENABLED:-false}
       severity_filter:
       - CRITICAL
       - HIGH
       - MEDIUM
       - LOW
-      webhook_url: ${SLACK_WEBHOOK_URL}
+      webhook_url: ${SLACK_WEBHOOK_URL:-}
     teams:
-      enabled: false
-      webhook_url: ''
+      enabled: ${TEAMS_ENABLED:-false}
+      webhook_url: ${TEAMS_WEBHOOK_URL:-}
       severity_filter:
       - CRITICAL
       - HIGH
       - MEDIUM
     webhook:
-      enabled: false
-      url: ''
-      method: POST
+      enabled: ${WEBHOOK_ENABLED:-false}
+      url: ${WEBHOOK_URL:-}
+      method: ${WEBHOOK_METHOD:-POST}
       headers:
         Content-Type: application/json
       severity_filter:
@@ -48,7 +48,7 @@ notify:
       - MEDIUM
       - LOW
     thehive:
-      enabled: ${THEHIVE_ENABLED:-true}
+      enabled: ${THEHIVE_ENABLED:-false}
       severity_filter:
       - CRITICAL
       - HIGH
@@ -62,18 +62,5 @@ scheduler:
   - mysql
   - s3
   interval_hours: 12.0
-sources:
-  mysql:
-    poc_mysql:
-      host: hawk-mysql
-      port: 3306
-      user: root
-      password: rootpassword
-      database: pocdb
-  s3:
-    poc-bucket:
-      access_key: test
-      secret_key: test
-      bucket_name: poc-bucket
-      endpoint_url: http://localstack:4566
+sources: {}
 scheduler_jobs: []

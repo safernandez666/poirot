@@ -31,13 +31,13 @@ class NotificationManager:
             self.channels = notify_config.get('channels', {})
             self.ollama_config = notify_config.get('ollama', {})
         except Exception as e:
-            print(f"[notifications] No se pudo leer config: {e}")
+            print(f"[notifications] Could not read config: {e}")
 
     def send_all(self, summary, stats, new_alerts, alert_mgr=None):
-        """Envia notificaciones por todos los canales habilitados."""
+        """Send notifications through all enabled channels."""
         results = {}
         if not self.channels:
-            print("[notifications] No hay canales configurados")
+            print("[notifications] No channels configured")
             return results
 
         text = self._build_text(summary, stats, new_alerts)
@@ -51,12 +51,12 @@ class NotificationManager:
                 continue
             try:
                 if name == 'thehive':
-                    # TheHive siempre se ejecuta (hace sync de casos existentes)
+                    # TheHive always runs (syncs existing cases too)
                     cases_created = self._send_thehive(cfg, new_alerts, alert_mgr)
                     results[name] = {'status': 'sent', 'cases_created': cases_created}
-                    print(f"[notifications] thehive: {cases_created} casos creados")
+                    print(f"[notifications] thehive: {cases_created} cases created")
                     continue
-                # Para el resto de canales, solo notificar si hay alertas nuevas
+                # For other channels, only notify if there are new alerts
                 if not new_alerts:
                     results[name] = {'status': 'skipped', 'reason': 'no new alerts'}
                     continue
@@ -69,14 +69,14 @@ class NotificationManager:
                 elif name == 'webhook':
                     self._send_webhook(cfg, summary, stats, new_alerts)
                 results[name] = {'status': 'sent'}
-                print(f"[notifications] {name}: enviado OK")
+                print(f"[notifications] {name}: sent OK")
             except Exception as e:
                 results[name] = {'status': 'error', 'error': str(e)}
                 print(f"[notifications] {name}: error - {e}")
         return results
 
     def send_test(self, channel_name, channel_config):
-        """Envia una notificacion de prueba con datos fake."""
+        """Send a test notification with fake data."""
         fake_summary = {
             'total_findings': 10,
             'by_severity': {'CRITICAL': 2, 'HIGH': 3, 'MEDIUM': 4, 'LOW': 1},
@@ -110,7 +110,7 @@ class NotificationManager:
                 api_key = channel_config.get('api_key', '')
                 thehive = TheHiveIntegration(url=url, api_key=api_key)
                 if not thehive.test_connection():
-                    raise ConnectionError(f'No se pudo conectar a TheHive en {url}')
+                    raise ConnectionError(f'Could not connect to TheHive at {url}')
             return {'status': 'sent'}
         except Exception as e:
             return {'status': 'error', 'error': str(e)}
@@ -216,7 +216,7 @@ class NotificationManager:
         by_pat = summary.get('by_pattern', {})
         total = summary.get('total_findings', 0)
         top_patterns = sorted(by_pat.items(), key=lambda x: x[1], reverse=True)[:7]
-        fecha = datetime.now().strftime('%d/%m/%Y %H:%M')
+        fecha = datetime.now().strftime('%m/%d/%Y %H:%M')
 
         print(f"[ollama] Summary data: total={total}, by_sev={by_sev}, by_src={by_src}, by_pat={by_pat}")
 
@@ -276,41 +276,41 @@ class NotificationManager:
   <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;box-shadow:0 4px 6px rgba(0,0,0,0.1);overflow:hidden;">
     <div style="background:linear-gradient(135deg,#1e3a8a 0%,#3b82f6 100%);padding:30px;text-align:center;color:white;">
       <h1 style="margin:0;font-size:24px;font-weight:700;">Poirot DSPM</h1>
-      <p style="margin:8px 0 0 0;opacity:0.9;font-size:14px;">Reporte de Seguridad &mdash; {fecha}</p>
+      <p style="margin:8px 0 0 0;opacity:0.9;font-size:14px;">Security Report &mdash; {fecha}</p>
     </div>
     <div style="padding:24px 30px;background:#f8fafc;border-bottom:1px solid #e5e7eb;">
-      <h2 style="margin:0 0 16px 0;font-size:18px;color:#1f2937;">Resumen &mdash; {total} hallazgos</h2>
+      <h2 style="margin:0 0 16px 0;font-size:18px;color:#1f2937;">Summary &mdash; {total} findings</h2>
       <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;">
         {severity_cards}
       </div>
     </div>
     <div style="padding:24px 30px;border-bottom:1px solid #e5e7eb;">
-      <h3 style="margin:0 0 12px 0;font-size:16px;color:#1f2937;">Top Patrones Detectados</h3>
+      <h3 style="margin:0 0 12px 0;font-size:16px;color:#1f2937;">Top Detected Patterns</h3>
       <table style="width:100%;border-collapse:collapse;">
         <tr style="border-bottom:2px solid #e5e7eb;">
-          <th style="padding:8px 12px;text-align:left;font-size:12px;color:#6b7280;text-transform:uppercase;">Patron</th>
-          <th style="padding:8px 12px;text-align:right;font-size:12px;color:#6b7280;text-transform:uppercase;">Cantidad</th>
+          <th style="padding:8px 12px;text-align:left;font-size:12px;color:#6b7280;text-transform:uppercase;">Pattern</th>
+          <th style="padding:8px 12px;text-align:right;font-size:12px;color:#6b7280;text-transform:uppercase;">Count</th>
         </tr>
         {pattern_rows}
       </table>
     </div>
     <div style="padding:24px 30px;border-bottom:1px solid #e5e7eb;">
-      <h3 style="margin:0 0 12px 0;font-size:16px;color:#1f2937;">Fuentes Escaneadas</h3>
+      <h3 style="margin:0 0 12px 0;font-size:16px;color:#1f2937;">Scanned Sources</h3>
       <table style="width:100%;border-collapse:collapse;">
         <tr style="border-bottom:2px solid #e5e7eb;">
-          <th style="padding:8px 12px;text-align:left;font-size:12px;color:#6b7280;text-transform:uppercase;">Fuente</th>
-          <th style="padding:8px 12px;text-align:right;font-size:12px;color:#6b7280;text-transform:uppercase;">Hallazgos</th>
+          <th style="padding:8px 12px;text-align:left;font-size:12px;color:#6b7280;text-transform:uppercase;">Source</th>
+          <th style="padding:8px 12px;text-align:right;font-size:12px;color:#6b7280;text-transform:uppercase;">Findings</th>
         </tr>
         {source_rows}
       </table>
     </div>
     <div style="padding:24px 30px;">
-      <h3 style="margin:0 0 16px 0;font-size:16px;color:#1f2937;">Analisis de Seguridad</h3>
+      <h3 style="margin:0 0 16px 0;font-size:16px;color:#1f2937;">Security Analysis</h3>
       <div style="background:#eff6ff;border-left:4px solid #3b82f6;padding:20px;border-radius:0 8px 8px 0;margin-bottom:20px;">
         <p style="margin:0;color:#1f2937;font-size:14px;line-height:1.6;">{analysis}</p>
       </div>
-      
-      <h3 style="margin:0 0 16px 0;font-size:16px;color:#1f2937;">Recomendaciones</h3>
+
+      <h3 style="margin:0 0 16px 0;font-size:16px;color:#1f2937;">Recommendations</h3>
       <div style="background:#f0fdf4;border-left:4px solid #16a34a;padding:20px;border-radius:0 8px 8px 0;">
         <ul style="margin:0;padding-left:20px;color:#1f2937;font-size:14px;line-height:1.8;">
           {recommendations_html}
@@ -318,7 +318,7 @@ class NotificationManager:
       </div>
     </div>
     <div style="padding:20px;text-align:center;border-top:1px solid #e5e7eb;background:#f9fafb;">
-      <p style="margin:0;color:#9ca3af;font-size:12px;">Generado por Poirot DSPM</p>
+      <p style="margin:0;color:#9ca3af;font-size:12px;">Generated by Poirot DSPM</p>
     </div>
   </div>
 </div>'''
@@ -335,34 +335,34 @@ class NotificationManager:
         by_pat = summary.get('by_pattern', {})
         top_patterns = sorted(by_pat.items(), key=lambda x: x[1], reverse=True)[:7]
 
-        src_labels = {'mysql': 'base de datos MySQL', 's3': 'bucket S3',
+        src_labels = {'mysql': 'MySQL database', 's3': 'S3 bucket',
                       'gdrive': 'Google Drive', 'onedrive': 'OneDrive'}
-        source_lines = [f"- {src_labels.get(s, s)}: {c} hallazgos" for s, c in by_src.items()]
-        pattern_lines = [f"- {p}: {c} detecciones" for p, c in top_patterns]
+        source_lines = [f"- {src_labels.get(s, s)}: {c} findings" for s, c in by_src.items()]
+        pattern_lines = [f"- {p}: {c} detections" for p, c in top_patterns]
 
-        prompt = f"""Eres un consultor de seguridad de la informacion. Realiza un analisis de postura de seguridad basado en resultados de un escaneo de vulnerabilidades en ambiente de pruebas.
+        prompt = f"""You are an information security consultant. Perform a security posture analysis based on the results of a vulnerability scan in a test environment.
 
-CONTEXTO: Este es un escaneo defensivo (Data Security Posture Management) para identificar datos sensibles expuestos en entornos controlados de testing. Los datos detectados son sinteticos/ficticios.
+CONTEXT: This is a defensive scan (Data Security Posture Management) to identify sensitive data exposed in controlled testing environments. The detected data is synthetic/fictitious.
 
-RESULTADOS DEL ESCANEO:
-- Total hallazgos: {summary.get('total_findings', 0)}
-- Severidad: CRITICAL={by_sev.get('CRITICAL', 0)}, HIGH={by_sev.get('HIGH', 0)}, MEDIUM={by_sev.get('MEDIUM', 0)}, LOW={by_sev.get('LOW', 0)}
+SCAN RESULTS:
+- Total findings: {summary.get('total_findings', 0)}
+- Severity: CRITICAL={by_sev.get('CRITICAL', 0)}, HIGH={by_sev.get('HIGH', 0)}, MEDIUM={by_sev.get('MEDIUM', 0)}, LOW={by_sev.get('LOW', 0)}
 
-Fuentes analizadas:
+Analyzed sources:
 {chr(10).join(source_lines)}
 
-Categorias de datos:
+Data categories:
 {chr(10).join(pattern_lines[:5])}
 
-Proporciona tu evaluacion en este formato:
+Provide your assessment in this format:
 
-ANALISIS:
-Evaluacion de riesgo y exposicion de datos sensibles identificados.
+ANALYSIS:
+Risk assessment and exposure of identified sensitive data.
 
-RECOMENDACIONES:
-- Medida de mitigacion 1
-- Medida de mitigacion 2
-- Medida de mitigacion 3"""
+RECOMMENDATIONS:
+- Mitigation measure 1
+- Mitigation measure 2
+- Mitigation measure 3"""
 
         resp = requests.post(
             f"{url}/api/chat",
@@ -412,7 +412,8 @@ RECOMENDACIONES:
             'lo siento', 'no puedo', 'sorry', 'i cannot', 'i can\'t',
             'no puedo proporcionar', 'no puedo ayudar', 'disculpa',
             'i\'m sorry', 'i am sorry', 'cannot provide', 'unable to',
-            'ataques ciberneticos', 'ciberataques', 'actividades maliciosas'
+            'ataques ciberneticos', 'ciberataques', 'actividades maliciosas',
+            'i\'m not able', 'i am not able',
         ]
         text_lower = text.lower()
         return any(phrase in text_lower for phrase in refusal_phrases)
@@ -420,23 +421,25 @@ RECOMENDACIONES:
     def _parse_ollama_response_for_slack(self, text):
         """Parse Ollama response for Slack format."""
         import re
-        
+
         # Check if model refused to answer
         if self._is_refusal_response(text):
             return None, []
-        
+
         # Remove markdown formatting
         text = re.sub(r'\*\*\*?(.+?)\*\*\*?', r'\1', text)
         text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
         text = re.sub(r'\*(.+?)\*', r'\1', text)
-        
+
         analysis = ""
         recommendations = []
-        
-        # Try multiple patterns for ANALISIS section (with and without accent)
+
+        # Try multiple patterns for ANALYSIS section (English + Spanish fallback)
         analisis_patterns = [
+            r'ANALYSIS:\s*(.*?)(?=RECOMMENDATIONS:|$)',
             r'ANÁLISIS:\s*(.*?)(?=RECOMENDACIONES:|$)',
             r'ANALISIS:\s*(.*?)(?=RECOMENDACIONES:|$)',
+            r'ANALYSIS\s+(.*?)(?=RECOMMENDATIONS|$)',
             r'ANÁLISIS\s+(.*?)(?=RECOMENDACIONES|$)',
             r'ANALISIS\s+(.*?)(?=RECOMENDACIONES|$)',
         ]
@@ -445,10 +448,12 @@ RECOMENDACIONES:
             if analisis_match:
                 analysis = analisis_match.group(1).strip()
                 break
-        
-        # Try multiple patterns for RECOMENDACIONES section
+
+        # Try multiple patterns for RECOMMENDATIONS section
         rec_patterns = [
+            r'RECOMMENDATIONS:\s*(.*)',
             r'RECOMENDACIONES:\s*(.*)',
+            r'RECOMMENDATIONS\s+(.*)',
             r'RECOMENDACIONES\s+(.*)',
         ]
         for pattern in rec_patterns:
@@ -461,13 +466,15 @@ RECOMENDACIONES:
                         rec = line[1:].strip()
                         if rec and len(rec) > 5:
                             recommendations.append(rec)
-                    elif line and len(line) > 10 and not line.upper().startswith(('ANALISIS', 'RECOMENDACIONES')):
+                    elif line and len(line) > 10 and not line.upper().startswith(
+                        ('ANALYSIS', 'RECOMMENDATIONS', 'ANALISIS', 'RECOMENDACIONES')
+                    ):
                         recommendations.append(line)
                 break
-        
+
         # Fallback: if no clear sections found
         if not analysis and not recommendations:
-            split_markers = ['RECOMENDACIONES', 'PARA ABORDAR', 'SE PROPONEN', 'MEDIDAS DE MITIGACION']
+            split_markers = ['RECOMMENDATIONS', 'RECOMENDACIONES', 'TO ADDRESS', 'MITIGATION']
             for marker in split_markers:
                 idx = text.upper().find(marker)
                 if idx > 0:
@@ -480,38 +487,39 @@ RECOMENDACIONES:
                     break
             if not analysis:
                 analysis = text
-        
+
         # Clean up analysis
-        for marker in ['RECOMENDACIONES', 'PARA ABORDAR', 'SE PROPONEN', 'MEDIDAS DE MITIGACION']:
+        for marker in ['RECOMMENDATIONS', 'RECOMENDACIONES', 'TO ADDRESS', 'MITIGATION']:
             idx = analysis.upper().find(marker)
             if idx > 0:
                 analysis = analysis[:idx].strip()
-        
+
         return analysis, recommendations[:5]  # Limit to 5 recommendations
 
     def _parse_ollama_response(self, text):
         """Parse Ollama response into analysis and recommendations HTML."""
         import re
-        
+
         # Check if model refused to answer
         if self._is_refusal_response(text):
-            # Return fallback analysis
-            fallback_analysis = "Se detectaron hallazgos de seguridad que requieren atencion. Revise los datos criticos identificados en las fuentes escaneadas y priorice la remediacion segun la severidad."
-            fallback_html = '<li>Priorizar la revision de hallazgos CRITICAL y HIGH</li><li>Implementar controles de acceso en las fuentes de datos afectadas</li><li>Auditar regularmente la exposicion de datos sensibles</li>'
+            fallback_analysis = "Security findings were detected that require attention. Review the critical data identified in the scanned sources and prioritize remediation by severity."
+            fallback_html = '<li>Prioritize review of CRITICAL and HIGH findings</li>\n<li>Implement access controls on affected data sources</li>\n<li>Regularly audit sensitive data exposure</li>'
             return fallback_analysis, fallback_html
-        
+
         # Remove markdown bold/italic that Ollama adds
         text = re.sub(r'\*\*\*?(.+?)\*\*\*?', r'\1', text)
         text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
         text = re.sub(r'\*(.+?)\*', r'\1', text)
-        
+
         analysis = ""
         recommendations = []
-        
-        # Try multiple patterns for ANALISIS section (with and without accent)
+
+        # Try multiple patterns for ANALYSIS section (English + Spanish fallback)
         analisis_patterns = [
+            r'ANALYSIS:\s*(.*?)(?=RECOMMENDATIONS:|$)',
             r'ANÁLISIS:\s*(.*?)(?=RECOMENDACIONES:|$)',
             r'ANALISIS:\s*(.*?)(?=RECOMENDACIONES:|$)',
+            r'ANALYSIS\s+(.*?)(?=RECOMMENDATIONS|$)',
             r'ANÁLISIS\s+(.*?)(?=RECOMENDACIONES|$)',
             r'ANALISIS\s+(.*?)(?=RECOMENDACIONES|$)',
         ]
@@ -520,61 +528,60 @@ RECOMENDACIONES:
             if analisis_match:
                 analysis = analisis_match.group(1).strip()
                 break
-        
-        # Try multiple patterns for RECOMENDACIONES section
+
+        # Try multiple patterns for RECOMMENDATIONS section
         rec_patterns = [
+            r'RECOMMENDATIONS:\s*(.*)',
             r'RECOMENDACIONES:\s*(.*)',
+            r'RECOMMENDATIONS\s+(.*)',
             r'RECOMENDACIONES\s+(.*)',
         ]
         for pattern in rec_patterns:
             rec_match = re.search(pattern, text, re.DOTALL | re.IGNORECASE)
             if rec_match:
                 rec_text = rec_match.group(1).strip()
-                # Parse bullet points (lines starting with -, *, or numbers)
                 for line in rec_text.split('\n'):
                     line = line.strip()
-                    # Remove leading bullets
                     if line.startswith('*') and not line.startswith('**'):
                         line = line[1:].strip()
                     elif line.startswith('-'):
                         line = line[1:].strip()
                     elif re.match(r'^\d+\.', line):
                         line = re.sub(r'^\d+\.', '', line).strip()
-                    # Skip empty lines and headers
-                    if line and len(line) > 5 and not line.upper().startswith(('ANALISIS', 'RECOMENDACIONES')):
+                    if line and len(line) > 5 and not line.upper().startswith(
+                        ('ANALYSIS', 'RECOMMENDATIONS', 'ANALISIS', 'RECOMENDACIONES')
+                    ):
                         recommendations.append(line)
                 break
-        
-        # Fallback: if no clear sections found, try to split by common markers
+
+        # Fallback: if no clear sections found
         if not analysis and not recommendations:
-            # Look for common patterns in Ollama output
-            if 'RECOMENDACIONES' in text.upper() or 'PARA ABORDAR' in text.upper():
-                # Try to find where recommendations start
-                split_markers = ['RECOMENDACIONES', 'PARA ABORDAR', 'SE PROPONEN', 'MEDIDAS DE MITIGACION']
-                for marker in split_markers:
-                    idx = text.upper().find(marker)
-                    if idx > 0:
-                        analysis = text[:idx].strip()
-                        rec_text = text[idx:].strip()
-                        # Parse recommendations from the rest
-                        for line in rec_text.split('\n'):
-                            line = line.strip()
-                            if line and len(line) > 10 and not line.upper().startswith(marker):
-                                recommendations.append(line)
-                        break
-            else:
+            split_markers = ['RECOMMENDATIONS', 'RECOMENDACIONES', 'TO ADDRESS', 'MITIGATION']
+            found = False
+            for marker in split_markers:
+                idx = text.upper().find(marker)
+                if idx > 0:
+                    analysis = text[:idx].strip()
+                    rec_text = text[idx:].strip()
+                    for line in rec_text.split('\n'):
+                        line = line.strip()
+                        if line and len(line) > 10 and not line.upper().startswith(marker):
+                            recommendations.append(line)
+                    found = True
+                    break
+            if not found:
                 analysis = text
-        
-        # Clean up analysis: remove recommendation content if mixed
-        for marker in ['RECOMENDACIONES', 'PARA ABORDAR', 'SE PROPONEN', 'MEDIDAS DE MITIGACION']:
+
+        # Clean up analysis
+        for marker in ['RECOMMENDATIONS', 'RECOMENDACIONES', 'TO ADDRESS', 'MITIGATION']:
             idx = analysis.upper().find(marker)
             if idx > 0:
                 analysis = analysis[:idx].strip()
-        
+
         # Convert newlines to HTML breaks for email
         if analysis:
             analysis = analysis.replace('\n', '<br>\n')
-        
+
         # Build HTML for recommendations (limit to top 5)
         if recommendations:
             unique_recs = []
@@ -585,8 +592,8 @@ RECOMENDACIONES:
                     seen.add(rec)
             recommendations_html = '\n'.join([f'<li>{rec}</li>' for rec in unique_recs])
         else:
-            recommendations_html = '<li>Priorizar la revision de hallazgos CRITICAL y HIGH</li>\n<li>Implementar controles de acceso en las fuentes de datos afectadas</li>\n<li>Auditar regularmente la exposicion de datos sensibles</li>'
-        
+            recommendations_html = '<li>Prioritize review of CRITICAL and HIGH findings</li>\n<li>Implement access controls on affected data sources</li>\n<li>Regularly audit sensitive data exposure</li>'
+
         return analysis, recommendations_html
 
     def _send_slack(self, cfg, text, summary):
@@ -612,12 +619,12 @@ RECOMENDACIONES:
         src_emojis = {'mysql': '🗄️', 's3': '☁️', 'gdrive': '📁', 'onedrive': '📁'}
         for src, count in by_src.items():
             emoji = src_emojis.get(src, '📂')
-            source_lines.append(f"{emoji} *{src.upper()}:* {count} hallazgos")
-        
+            source_lines.append(f"{emoji} *{src.upper()}:* {count} findings")
+
         blocks = [
             {
                 "type": "header",
-                "text": {"type": "plain_text", "text": f"{header_emoji} Poirot DSPM - Alerta de Seguridad"}
+                "text": {"type": "plain_text", "text": f"{header_emoji} Poirot DSPM - Security Alert"}
             },
             {
                 "type": "section",
@@ -631,40 +638,39 @@ RECOMENDACIONES:
             {"type": "divider"},
             {
                 "type": "section",
-                "text": {"type": "mrkdwn", "text": f"📊 *Total de hallazgos:* `{total}`"}
+                "text": {"type": "mrkdwn", "text": f"📊 *Total findings:* `{total}`"}
             }
         ]
-        
+
         # Add sources if any
         if source_lines:
             blocks.append({
                 "type": "section",
-                "text": {"type": "mrkdwn", "text": "📁 *Fuentes escaneadas:*\n" + "\n".join(source_lines)}
+                "text": {"type": "mrkdwn", "text": "📁 *Scanned sources:*\n" + "\n".join(source_lines)}
             })
-        
+
         # Add Ollama analysis
         if slack_analysis and slack_analysis.get('analysis'):
-            # Clean analysis text for Slack (escape special chars)
             analysis_text = slack_analysis['analysis'].replace('*', '•')
             blocks.append({"type": "divider"})
             blocks.append({
                 "type": "section",
-                "text": {"type": "mrkdwn", "text": f"🔍 *Análisis de Seguridad*\n{analysis_text}"}
+                "text": {"type": "mrkdwn", "text": f"🔍 *Security Analysis*\n{analysis_text}"}
             })
-            
+
             if slack_analysis.get('recommendations'):
                 recs_text = "\n".join([f"• {rec}" for rec in slack_analysis['recommendations']])
                 blocks.append({
                     "type": "section",
-                    "text": {"type": "mrkdwn", "text": f"💡 *Recomendaciones*\n{recs_text}"}
+                    "text": {"type": "mrkdwn", "text": f"💡 *Recommendations*\n{recs_text}"}
                 })
-        
+
         # Add context footer
         blocks.append({"type": "divider"})
         blocks.append({
             "type": "context",
             "elements": [
-                {"type": "mrkdwn", "text": f"🤖 Generado por Poirot DSPM | {datetime.now().strftime('%d/%m/%Y %H:%M')}"}
+                {"type": "mrkdwn", "text": f"🤖 Generated by Poirot DSPM | {datetime.now().strftime('%m/%d/%Y %H:%M')}"}
             ]
         })
         
@@ -696,8 +702,8 @@ RECOMENDACIONES:
         # Build source summary
         source_facts = []
         for src, count in by_src.items():
-            source_facts.append({"name": src.upper(), "value": f"{count} hallazgos"})
-        
+            source_facts.append({"name": src.upper(), "value": f"{count} findings"})
+
         # Build main facts
         facts = [
             {"name": "🔴 CRITICAL", "value": str(by_sev.get('CRITICAL', 0))},
@@ -706,40 +712,39 @@ RECOMENDACIONES:
             {"name": "🔵 LOW", "value": str(by_sev.get('LOW', 0))},
             {"name": "📊 Total", "value": str(total)},
         ]
-        
+
         # Add sources to facts
         if source_facts:
             facts.append({"name": "─" * 15, "value": "─" * 15})  # Separator
             facts.extend(source_facts)
-        
+
         # Build sections
         sections = [{
-            "activityTitle": f"{header_emoji} Poirot DSPM - Alerta de Seguridad",
-            "activitySubtitle": f"Escaneo completado - {datetime.now().strftime('%d/%m/%Y %H:%M')}",
+            "activityTitle": f"{header_emoji} Poirot DSPM - Security Alert",
+            "activitySubtitle": f"Scan completed - {datetime.now().strftime('%m/%d/%Y %H:%M')}",
             "facts": facts,
         }]
-        
+
         # Add Ollama analysis if available
         if teams_analysis and teams_analysis.get('analysis'):
-            # Clean analysis for Teams (no markdown, plain text)
             analysis_clean = teams_analysis['analysis'].replace('*', '').replace('_', '')
             sections.append({
-                "title": "🔍 Análisis de Seguridad",
+                "title": "🔍 Security Analysis",
                 "text": analysis_clean
             })
-            
+
             if teams_analysis.get('recommendations'):
                 recs_text = "\n\n".join([f"{i+1}. {rec}" for i, rec in enumerate(teams_analysis['recommendations'][:5])])
                 sections.append({
-                    "title": "💡 Recomendaciones",
+                    "title": "💡 Recommendations",
                     "text": recs_text
                 })
-        
+
         card = {
             "@type": "MessageCard",
             "@context": "http://schema.org/extensions",
             "themeColor": theme_color,
-            "summary": f"Poirot DSPM - {total} hallazgos detectados",
+            "summary": f"Poirot DSPM - {total} findings detected",
             "sections": sections
         }
         
@@ -784,7 +789,7 @@ RECOMENDACIONES:
         urlopen(req, timeout=10)
 
     def _send_thehive(self, cfg, new_alerts, alert_mgr):
-        """Crea casos en TheHive para cada alerta nueva usando TheHiveIntegration."""
+        """Create TheHive cases for each new alert using TheHiveIntegration."""
         from thehive_integration import TheHiveIntegration
 
         url = cfg.get('url', 'http://thehive:9000')
@@ -794,33 +799,33 @@ RECOMENDACIONES:
 
         thehive = TheHiveIntegration(url=url, api_key=api_key)
 
-        print("[thehive] Conectando con TheHive...")
+        print("[thehive] Connecting to TheHive...")
         if not thehive.test_connection():
-            raise ConnectionError(f'No se pudo conectar a TheHive en {url}')
+            raise ConnectionError(f'Could not connect to TheHive at {url}')
 
-        # Sincronizar estados de casos existentes
+        # Sync existing case statuses
         if alert_mgr:
-            print("[thehive] Sincronizando estados de casos...")
+            print("[thehive] Syncing case statuses...")
             synced = thehive.sync_cases_status(alert_mgr)
             print(f"[notifications] thehive: sync - open={synced.get('open', 0)}, resolved={synced.get('resolved', 0)}")
 
         if not create_cases:
-            print("[notifications] thehive: create_cases=false, solo sync")
+            print("[notifications] thehive: create_cases=false, sync only")
             return 0
 
         if not new_alerts:
             return 0
 
-        # Filtrar alertas que aplican por severidad
+        # Filter alerts by severity
         eligible = [a for a in new_alerts
                     if not severity_filter or a['finding'].get('severity') in severity_filter]
 
         total = len(eligible)
         if total == 0:
-            print("[thehive] No se crearon casos nuevos")
+            print("[thehive] No new cases created")
             return 0
 
-        print(f"[thehive] Creando {total} casos en TheHive...")
+        print(f"[thehive] Creating {total} cases in TheHive...")
 
         cases_created = 0
         for i, alert in enumerate(eligible, 1):
@@ -832,6 +837,6 @@ RECOMENDACIONES:
             if case_id and alert_mgr:
                 alert_mgr.update_thehive_case(alert_hash, case_id, 'New')
                 cases_created += 1
-            print(f"[thehive] Caso {i}/{total}")
+            print(f"[thehive] Case {i}/{total}")
 
         return cases_created

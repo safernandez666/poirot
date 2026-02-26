@@ -44,6 +44,7 @@ export interface PatternConfig {
   name: string;
   regex: string;
   severity: string;
+  category: string;
 }
 
 export interface Source {
@@ -119,17 +120,12 @@ export interface NotificationChannel {
 
 export interface ScanHistoryEntry {
   id: number;
-  status: 'running' | 'completed' | 'failed' | 'stopped' | 'timeout' | 'error';
+  scan_id: string;
+  status: 'running' | 'completed' | 'failed' | 'timeout' | 'error';
   sources: string[];
   started_at: string;
   completed_at?: string;
-  alerts_found: number;
-  alerts_by_severity?: {
-    CRITICAL?: number;
-    HIGH?: number;
-    MEDIUM?: number;
-    LOW?: number;
-  };
-  logs?: string;
-  warnings?: { message: string; details?: string[] }[];
+  total_findings: number;
+  new_findings: number;
+  duration_seconds?: number;
 }
