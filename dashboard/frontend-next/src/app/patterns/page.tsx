@@ -1,17 +1,37 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useConfigPatterns } from "@/hooks/use-api";
-import type { PatternConfig } from "@/types";
+import { motion, AnimatePresence } from "framer-motion";
 import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Fingerprint,
+  Search,
+  Plus,
+  Trash2,
+  Edit3,
+  AlertTriangle,
+  Shield,
+  Filter,
+  TrendingUp,
+  Hash,
+  Tag,
+  ChevronRight,
+  Save,
+  X,
+  Regex,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  RotateCcw,
+  CreditCard,
+  Key,
+  User,
+  Server,
+  Circle,
+} from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -28,72 +48,242 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import {
-  Fingerprint,
-  RotateCcw,
-  CreditCard,
-  Key,
-  User,
-  Server,
-  Shield,
-  Circle,
-  Plus,
-  Trash2,
-  CheckCircle2,
-  XCircle,
-  Loader2,
-} from "lucide-react";
+import { useConfigPatterns, usePatterns } from "@/hooks/use-api";
+import type { PatternConfig } from "@/types";
 import { toast } from "sonner";
 
-// ─── Config ──────────────────────────────────────────────────────────────────
+// ============================================================================
+// CONSTANTS
+// ============================================================================
 
 const CATEGORY_ORDER = ["PCI", "CREDENTIALS", "PII", "INFRA", "CRYPTO", "OTHER"];
-const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
 
-const CATEGORY_META: Record<string, {
-  label: string;
-  icon: React.ElementType;
-  badgeClass: string;
-  headerClass: string;
-}> = {
-  PCI:         { label: "PCI — Payment Card Industry",         icon: CreditCard, badgeClass: "bg-red-50 text-red-700 border-red-200",    headerClass: "text-red-700" },
-  CREDENTIALS: { label: "Credentials",                         icon: Key,        badgeClass: "bg-orange-50 text-orange-700 border-orange-200", headerClass: "text-orange-700" },
-  PII:         { label: "PII — Personally Identifiable Info",  icon: User,       badgeClass: "bg-purple-50 text-purple-700 border-purple-200", headerClass: "text-purple-700" },
-  INFRA:       { label: "Infrastructure",                      icon: Server,     badgeClass: "bg-blue-50 text-blue-700 border-blue-200",   headerClass: "text-blue-700" },
-  CRYPTO:      { label: "Crypto & Wallets",                    icon: Shield,     badgeClass: "bg-yellow-50 text-yellow-700 border-yellow-200", headerClass: "text-yellow-700" },
-  OTHER:       { label: "Other",                               icon: Circle,     badgeClass: "bg-gray-50 text-gray-700 border-gray-200",   headerClass: "text-gray-600" },
+const CATEGORIES: Record<string, { label: string; color: string; icon: React.ElementType }> = {
+  PCI:         { label: "PCI DSS",       color: "#ef4444", icon: CreditCard },
+  CREDENTIALS: { label: "Credentials",   color: "#f97316", icon: Key },
+  PII:         { label: "PII",           color: "#a855f7", icon: User },
+  INFRA:       { label: "Infrastructure", color: "#3b82f6", icon: Server },
+  CRYPTO:      { label: "Crypto",        color: "#eab308", icon: Shield },
+  OTHER:       { label: "Other",         color: "#6b7280", icon: Circle },
 };
 
-function severityVariant(s: string) {
-  switch (s) {
-    case "CRITICAL": return "critical" as const;
-    case "HIGH":     return "high" as const;
-    case "MEDIUM":   return "medium" as const;
-    default:         return "low" as const;
-  }
-}
+const SEVERITY_CONFIG = {
+  CRITICAL: { color: "#ef4444", label: "Critical" },
+  HIGH:     { color: "#f97316", label: "High" },
+  MEDIUM:   { color: "#eab308", label: "Medium" },
+  LOW:      { color: "#22c55e", label: "Low" },
+};
 
-// ─── Regex validator ──────────────────────────────────────────────────────────
+const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+
+// ============================================================================
+// HELPERS
+// ============================================================================
 
 function validateRegex(pattern: string): string | null {
   if (!pattern) return null;
-  try {
-    new RegExp(pattern);
-    return null; // valid
-  } catch (e: unknown) {
-    return e instanceof Error ? e.message : "Invalid regex";
-  }
+  try { new RegExp(pattern); return null; }
+  catch (e: unknown) { return e instanceof Error ? e.message : "Invalid regex"; }
 }
 
-// ─── Add Pattern Dialog ───────────────────────────────────────────────────────
+// Internal type combining PatternConfig with alert count
+interface PatternData extends PatternConfig {
+  alertCount: number;
+}
 
-interface AddPatternDialogProps {
+// ============================================================================
+// PATTERN CARD
+// ============================================================================
+
+function PatternCard({
+  pattern,
+  index,
+  onDelete,
+}: {
+  pattern: PatternData;
+  index: number;
+  onDelete: (name: string) => void;
+}) {
+  const category = CATEGORIES[pattern.category] ?? CATEGORIES.OTHER;
+  const CategoryIcon = category.icon;
+  const severity = SEVERITY_CONFIG[pattern.severity as keyof typeof SEVERITY_CONFIG] ?? SEVERITY_CONFIG.MEDIUM;
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: index * 0.04 }}
+      className="group relative rounded-xl border border-cyber-border bg-cyber-dark hover:border-cyber-cyan/40 transition-all duration-300 overflow-hidden"
+    >
+      {/* Severity accent bar on left */}
+      <div
+        className="absolute left-0 top-0 bottom-0 w-1"
+        style={{ backgroundColor: severity.color }}
+      />
+
+      {/* Background glow on hover */}
+      <div
+        className="absolute -right-10 -top-10 w-32 h-32 rounded-full blur-3xl opacity-0 group-hover:opacity-15 transition-opacity duration-500"
+        style={{ backgroundColor: severity.color }}
+      />
+
+      <div className="p-4 pl-5">
+        {/* Header */}
+        <div className="flex items-start justify-between mb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="p-2 rounded-lg shrink-0 bg-cyber-panel border"
+              style={{ borderColor: `${category.color}40` }}
+            >
+              <CategoryIcon className="h-4 w-4" style={{ color: category.color }} />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-semibold text-sm group-hover:text-cyber-cyan transition-colors truncate">
+                {pattern.name}
+              </h3>
+              <Badge
+                variant="ghost"
+                className="text-[10px] px-1.5 py-0 mt-0.5"
+                style={{ color: category.color }}
+              >
+                {category.label}
+              </Badge>
+            </div>
+          </div>
+
+          <Badge
+            className="text-[10px] uppercase font-bold shrink-0 ml-2"
+            style={{
+              backgroundColor: `${severity.color}20`,
+              color: severity.color,
+              borderColor: `${severity.color}40`,
+            }}
+          >
+            {severity.label}
+          </Badge>
+        </div>
+
+        {/* Stats row */}
+        <div className="flex items-center gap-4 mb-3">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            <span className="font-medium" style={{ color: severity.color }}>
+              {pattern.alertCount}
+            </span>
+            <span>alerts</span>
+          </div>
+
+          <button
+            onClick={() => setIsExpanded(!isExpanded)}
+            className="flex items-center gap-1 text-xs text-cyber-cyan hover:underline"
+          >
+            {isExpanded ? "Hide regex" : "Show regex"}
+            <ChevronRight className={`h-3 w-3 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
+          </button>
+        </div>
+
+        {/* Expandable regex */}
+        <AnimatePresence>
+          {isExpanded && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="mb-3 p-2.5 rounded-lg bg-cyber-black border border-cyber-border font-mono text-xs text-muted-foreground overflow-x-auto">
+                <div className="flex items-center gap-2 mb-1 text-[10px] uppercase tracking-wider text-cyber-cyan">
+                  <Regex className="h-3 w-3" />
+                  Pattern
+                </div>
+                <span className="break-all">{pattern.regex}</span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Actions */}
+        <div className="flex items-center justify-between pt-3 border-t border-cyber-border">
+          <button
+            onClick={() => onDelete(pattern.name)}
+            className="p-1.5 rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400 transition-colors"
+            title="Delete pattern"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+
+          <div className="text-[10px] text-muted-foreground font-mono truncate max-w-[120px]">
+            {pattern.name.slice(0, 20)}
+          </div>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+// ============================================================================
+// PATTERN STATS
+// ============================================================================
+
+function PatternStats({ patterns, loading }: { patterns: PatternData[]; loading?: boolean }) {
+  if (loading) {
+    return (
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-20" />)}
+      </div>
+    );
+  }
+
+  const items = [
+    { label: "Total Patterns", value: patterns.length, color: "#00f0ff", icon: Fingerprint },
+    { label: "Categories", value: new Set(patterns.map((p) => p.category)).size, color: "#a855f7", icon: Edit3 },
+    { label: "Critical", value: patterns.filter((p) => p.severity === "CRITICAL").length, color: "#ef4444", icon: AlertTriangle },
+    { label: "Total Alerts", value: patterns.reduce((s, p) => s + p.alertCount, 0), color: "#22c55e", icon: TrendingUp },
+  ];
+
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {items.map((item, index) => (
+        <motion.div
+          key={item.label}
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: index * 0.1 }}
+          className="p-4 rounded-xl bg-cyber-dark border border-cyber-border relative overflow-hidden group hover:border-cyber-cyan/30 transition-colors"
+        >
+          <div
+            className="absolute -right-6 -top-6 w-20 h-20 rounded-full blur-2xl opacity-20 group-hover:opacity-30 transition-opacity"
+            style={{ backgroundColor: item.color }}
+          />
+          <div className="relative flex items-center gap-3">
+            <div className="p-2 rounded-lg shrink-0" style={{ backgroundColor: `${item.color}20` }}>
+              <item.icon className="h-4 w-4" style={{ color: item.color }} />
+            </div>
+            <div>
+              <p className="text-2xl font-bold" style={{ color: item.color }}>{item.value}</p>
+              <p className="text-xs text-muted-foreground uppercase tracking-wider">{item.label}</p>
+            </div>
+          </div>
+        </motion.div>
+      ))}
+    </div>
+  );
+}
+
+// ============================================================================
+// ADD PATTERN MODAL (with regex validation + test string)
+// ============================================================================
+
+function AddPatternModal({
+  open,
+  onClose,
+  onAdded,
+}: {
   open: boolean;
   onClose: () => void;
   onAdded: () => void;
-}
-
-function AddPatternDialog({ open, onClose, onAdded }: AddPatternDialogProps) {
+}) {
   const [name, setName]         = useState("");
   const [regex, setRegex]       = useState("");
   const [severity, setSeverity] = useState("MEDIUM");
@@ -103,17 +293,12 @@ function AddPatternDialog({ open, onClose, onAdded }: AddPatternDialogProps) {
 
   const regexError = validateRegex(regex);
 
-  // Test regex against sample string
   let testResult: "match" | "no-match" | "empty" | "invalid" = "empty";
   if (regex && !regexError) {
-    if (!testStr) {
-      testResult = "empty";
-    } else {
-      try {
-        testResult = new RegExp(regex).test(testStr) ? "match" : "no-match";
-      } catch {
-        testResult = "invalid";
-      }
+    if (!testStr) testResult = "empty";
+    else {
+      try { testResult = new RegExp(regex).test(testStr) ? "match" : "no-match"; }
+      catch { testResult = "invalid"; }
     }
   } else if (regexError) {
     testResult = "invalid";
@@ -123,10 +308,7 @@ function AddPatternDialog({ open, onClose, onAdded }: AddPatternDialogProps) {
     setName(""); setRegex(""); setSeverity("MEDIUM"); setCategory("OTHER"); setTestStr("");
   }
 
-  function handleClose() {
-    reset();
-    onClose();
-  }
+  function handleClose() { reset(); onClose(); }
 
   async function handleSave() {
     if (!name.trim() || !regex.trim() || regexError) return;
@@ -138,7 +320,7 @@ function AddPatternDialog({ open, onClose, onAdded }: AddPatternDialogProps) {
         body: JSON.stringify({ name: name.trim(), regex: regex.trim(), severity, category }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed");
+      if (!res.ok) throw new Error(data.error || "Failed to add pattern");
       toast.success(`Pattern "${name.trim()}" added`);
       onAdded();
       handleClose();
@@ -151,100 +333,114 @@ function AddPatternDialog({ open, onClose, onAdded }: AddPatternDialogProps) {
 
   const canSave = name.trim().length > 0 && regex.trim().length > 0 && !regexError;
 
-  return (
-    <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Fingerprint className="h-4 w-4" />
-            Add Pattern
-          </DialogTitle>
-        </DialogHeader>
+  if (!open) return null;
 
-        <div className="space-y-4 py-2">
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 20 }}
+        className="w-full max-w-lg bg-cyber-panel border border-cyber-border rounded-xl overflow-hidden shadow-2xl"
+      >
+        {/* Header */}
+        <div className="p-6 border-b border-cyber-border">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-cyber-cyan/10">
+              <Plus className="h-5 w-5 text-cyber-cyan" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold">Add Pattern</h2>
+              <p className="text-sm text-muted-foreground">Create a new detection pattern</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Form */}
+        <div className="p-6 space-y-4 max-h-[60vh] overflow-y-auto">
           {/* Name */}
           <div className="space-y-1.5">
-            <Label htmlFor="p-name">Name</Label>
+            <Label className="text-sm font-medium text-muted-foreground">Pattern Name</Label>
             <Input
-              id="p-name"
-              placeholder="e.g. Credit Card - Visa"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Credit Card - Visa"
+              className="bg-cyber-dark border-cyber-border"
             />
           </div>
 
           {/* Regex */}
           <div className="space-y-1.5">
-            <Label htmlFor="p-regex">Regex</Label>
-            <Input
-              id="p-regex"
-              placeholder={`e.g. \\b4[0-9]{12}(?:[0-9]{3})?\\b`}
-              value={regex}
-              onChange={(e) => setRegex(e.target.value)}
-              className={regexError ? "border-red-500 focus-visible:ring-red-500" : regex && !regexError ? "border-green-500 focus-visible:ring-green-500" : ""}
-              spellCheck={false}
-            />
+            <Label className="text-sm font-medium text-muted-foreground">Regex Pattern</Label>
+            <div className="relative">
+              <Regex className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                value={regex}
+                onChange={(e) => setRegex(e.target.value)}
+                placeholder={`e.g. \\b4[0-9]{12}(?:[0-9]{3})?\\b`}
+                className={`pl-10 bg-cyber-dark border-cyber-border font-mono text-sm ${
+                  regexError ? "border-red-500" : regex && !regexError ? "border-green-500" : ""
+                }`}
+                spellCheck={false}
+              />
+            </div>
             {regexError ? (
-              <p className="text-xs text-red-600 flex items-center gap-1">
-                <XCircle className="h-3 w-3 shrink-0" />
-                {regexError}
+              <p className="text-xs text-red-400 flex items-center gap-1">
+                <XCircle className="h-3 w-3 shrink-0" />{regexError}
               </p>
             ) : regex ? (
-              <p className="text-xs text-green-600 flex items-center gap-1">
-                <CheckCircle2 className="h-3 w-3 shrink-0" />
-                Valid regex
+              <p className="text-xs text-green-400 flex items-center gap-1">
+                <CheckCircle2 className="h-3 w-3 shrink-0" />Valid regex
               </p>
             ) : null}
           </div>
 
           {/* Test string */}
           <div className="space-y-1.5">
-            <Label htmlFor="p-test">Test string <span className="text-muted-foreground font-normal">(optional)</span></Label>
+            <Label className="text-sm font-medium text-muted-foreground">
+              Test String <span className="font-normal text-muted-foreground/60">(optional)</span>
+            </Label>
             <Input
-              id="p-test"
-              placeholder="Paste a sample value to test the regex"
               value={testStr}
               onChange={(e) => setTestStr(e.target.value)}
+              placeholder="Paste a sample value to test the regex"
+              className="bg-cyber-dark border-cyber-border"
               spellCheck={false}
             />
             {testStr && testResult === "match" && (
-              <p className="text-xs text-green-600 flex items-center gap-1">
-                <CheckCircle2 className="h-3 w-3 shrink-0" />
-                Match found
+              <p className="text-xs text-green-400 flex items-center gap-1">
+                <CheckCircle2 className="h-3 w-3 shrink-0" />Match found
               </p>
             )}
             {testStr && testResult === "no-match" && (
-              <p className="text-xs text-amber-600 flex items-center gap-1">
-                <XCircle className="h-3 w-3 shrink-0" />
-                No match
+              <p className="text-xs text-amber-400 flex items-center gap-1">
+                <XCircle className="h-3 w-3 shrink-0" />No match
               </p>
             )}
           </div>
 
-          {/* Severity + Category */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Category & Severity */}
+          <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label>Severity</Label>
+              <Label className="text-sm font-medium text-muted-foreground">Severity</Label>
               <Select value={severity} onValueChange={setSeverity}>
-                <SelectTrigger>
+                <SelectTrigger className="bg-cyber-dark border-cyber-border">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {SEVERITIES.map((s) => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
-                  ))}
+                  {SEVERITIES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>Category</Label>
+              <Label className="text-sm font-medium text-muted-foreground">Category</Label>
               <Select value={category} onValueChange={setCategory}>
-                <SelectTrigger>
+                <SelectTrigger className="bg-cyber-dark border-cyber-border">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {CATEGORY_ORDER.map((c) => (
-                    <SelectItem key={c} value={c}>{c}</SelectItem>
+                    <SelectItem key={c} value={c}>{CATEGORIES[c]?.label ?? c}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -252,112 +448,74 @@ function AddPatternDialog({ open, onClose, onAdded }: AddPatternDialogProps) {
           </div>
         </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={handleClose}>Cancel</Button>
-          <Button onClick={handleSave} disabled={!canSave || saving} className="gap-2">
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+        {/* Footer */}
+        <div className="p-6 border-t border-cyber-border flex gap-3">
+          <Button variant="secondary" className="flex-1" onClick={handleClose}>
+            <X className="h-4 w-4 mr-2" />
+            Cancel
+          </Button>
+          <Button
+            className="flex-1"
+            onClick={handleSave}
+            disabled={!canSave || saving}
+            leftIcon={saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+          >
             Add Pattern
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ─── CategorySection ──────────────────────────────────────────────────────────
-
-interface CategorySectionProps {
-  category: string;
-  patterns: PatternConfig[];
-  onDelete: (name: string) => void;
-}
-
-function CategorySection({ category, patterns, onDelete }: CategorySectionProps) {
-  const meta = CATEGORY_META[category] ?? CATEGORY_META.OTHER;
-  const Icon = meta.icon;
-
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <Icon className="h-4 w-4 shrink-0" />
-        <span className="text-sm font-semibold">{meta.label}</span>
-        <span className="text-xs font-normal text-muted-foreground ml-1">
-          {patterns.length} pattern{patterns.length !== 1 ? "s" : ""}
-        </span>
-      </div>
-
-      <div className="rounded-lg border overflow-hidden">
-        {patterns.map((p, i) => (
-          <div
-            key={p.name}
-            className={`flex items-start gap-3 px-4 py-2.5 ${
-              i < patterns.length - 1 ? "border-b" : ""
-            } ${i % 2 === 0 ? "bg-muted/30" : "bg-background"}`}
-          >
-            <div className="pt-0.5 shrink-0">
-              <Badge variant={severityVariant(p.severity)} className="text-xs">
-                {p.severity}
-              </Badge>
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium leading-snug">{p.name}</p>
-              <code className="text-xs text-muted-foreground font-mono truncate block mt-0.5">
-                {p.regex}
-              </code>
-            </div>
-
-            <span className={`shrink-0 self-center inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}>
-              {category}
-            </span>
-
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 shrink-0 text-muted-foreground hover:text-red-600"
-              onClick={() => onDelete(p.name)}
-              title="Delete pattern"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        ))}
-      </div>
+        </div>
+      </motion.div>
     </div>
   );
 }
 
-// ─── Page ─────────────────────────────────────────────────────────────────────
+// ============================================================================
+// MAIN PAGE
+// ============================================================================
 
 export default function PatternsPage() {
-  const { data, loading, refetch } = useConfigPatterns();
-  const [patterns, setPatterns]   = useState<PatternConfig[] | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const { data: configData, loading: configLoading, refetch } = useConfigPatterns();
+  const { data: alertData } = usePatterns();
 
-  // Sync from API into local state
-  if (data?.patterns && patterns === null) {
-    setPatterns(data.patterns);
-  }
+  const [searchQuery, setSearchQuery]       = useState("");
+  const [filterSeverity, setFilterSeverity] = useState<string | null>(null);
+  const [filterCategory, setFilterCategory] = useState<string | null>(null);
+  const [isModalOpen, setIsModalOpen]       = useState(false);
+  const [deleteTarget, setDeleteTarget]     = useState<string | null>(null);
+  const [deleting, setDeleting]             = useState(false);
 
-  const allPatterns: PatternConfig[] = patterns ?? data?.patterns ?? [];
+  // Build alert count lookup from usePatterns()
+  const alertCountMap = new Map<string, number>(
+    (alertData?.patterns ?? []).map((p) => [p.pattern_name, p.total_count])
+  );
 
-  // Group by category
-  const grouped = CATEGORY_ORDER.reduce<Record<string, PatternConfig[]>>((acc, cat) => {
-    const items = allPatterns.filter((p) => (p.category || "OTHER") === cat);
+  // Merge PatternConfig with alert counts
+  const allPatterns: PatternData[] = (configData?.patterns ?? []).map((p) => ({
+    ...p,
+    alertCount: alertCountMap.get(p.name) ?? 0,
+  }));
+
+  // Filter
+  const filtered = allPatterns.filter((p) => {
+    const q = searchQuery.toLowerCase();
+    const matchesSearch = !q || p.name.toLowerCase().includes(q) || p.regex.toLowerCase().includes(q);
+    const matchesSev = !filterSeverity || p.severity === filterSeverity;
+    const matchesCat = !filterCategory || (p.category || "OTHER") === filterCategory;
+    return matchesSearch && matchesSev && matchesCat;
+  });
+
+  // Group by category (in canonical order)
+  const grouped = CATEGORY_ORDER.reduce<Record<string, PatternData[]>>((acc, cat) => {
+    const items = filtered.filter((p) => (p.category || "OTHER") === cat);
     if (items.length > 0) acc[cat] = items;
     return acc;
   }, {});
-  const unknownCats = allPatterns.filter((p) => !CATEGORY_ORDER.includes(p.category || "OTHER"));
-  if (unknownCats.length > 0) {
-    grouped["OTHER"] = [...(grouped["OTHER"] ?? []), ...unknownCats.map((p) => ({ ...p, category: "OTHER" }))];
+  // Unknown categories → OTHER
+  const unknownCat = filtered.filter((p) => !CATEGORY_ORDER.includes(p.category || "OTHER"));
+  if (unknownCat.length > 0) {
+    grouped["OTHER"] = [...(grouped["OTHER"] ?? []), ...unknownCat.map((p) => ({ ...p, category: "OTHER" }))];
   }
 
-  const totalByCategory = Object.entries(grouped).map(([cat, ps]) => ({ cat, count: ps.length }));
-
   const handleAdded = useCallback(() => {
-    setPatterns(null);
     refetch();
   }, [refetch]);
 
@@ -370,8 +528,8 @@ export default function PatternsPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed");
-      setPatterns((prev) => (prev ?? []).filter((p) => p.name !== deleteTarget));
       toast.success(`Pattern "${deleteTarget}" deleted`);
+      refetch();
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "Failed to delete");
     } finally {
@@ -380,83 +538,173 @@ export default function PatternsPage() {
     }
   }
 
+  const loading = configLoading;
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Patterns</h1>
-          <p className="text-muted-foreground text-sm">Sensitive data patterns loaded from fingerprint.yml</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => { setPatterns(null); refetch(); }} title="Refresh">
-            <RotateCcw className="h-4 w-4" />
-          </Button>
-          <Button size="sm" className="gap-2" onClick={() => setDialogOpen(true)}>
-            <Plus className="h-4 w-4" />
-            Add Pattern
-          </Button>
-        </div>
+    <>
+      <div className="space-y-6 max-w-[1600px] mx-auto">
+        {/* Header */}
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+        >
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Detection Patterns</h1>
+            <p className="text-muted-foreground text-sm mt-1">
+              Manage regex patterns for sensitive data detection
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => refetch()}
+              title="Refresh"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </Button>
+            <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsModalOpen(true)}>
+              Add Pattern
+            </Button>
+          </div>
+        </motion.div>
+
+        {/* Stats */}
+        <PatternStats patterns={allPatterns} loading={loading} />
+
+        {/* Filters */}
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex flex-wrap items-center gap-4">
+              {/* Search */}
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search patterns..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-10 bg-cyber-dark border-cyber-border"
+                />
+              </div>
+
+              {/* Severity filter */}
+              <div className="flex items-center gap-2">
+                <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
+                <div className="flex gap-1">
+                  {SEVERITIES.map((sev) => {
+                    const cfg = SEVERITY_CONFIG[sev as keyof typeof SEVERITY_CONFIG];
+                    return (
+                      <button
+                        key={sev}
+                        onClick={() => setFilterSeverity(filterSeverity === sev ? null : sev)}
+                        className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
+                          filterSeverity === sev
+                            ? "bg-cyber-dark border border-current"
+                            : "text-muted-foreground hover:text-foreground hover:bg-cyber-dark"
+                        }`}
+                        style={filterSeverity === sev ? { color: cfg.color } : undefined}
+                      >
+                        {sev}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Category filter */}
+              <select
+                value={filterCategory || ""}
+                onChange={(e) => setFilterCategory(e.target.value || null)}
+                className="px-3 py-2 rounded-lg bg-cyber-dark border border-cyber-border text-sm text-muted-foreground focus:outline-none focus:border-cyber-cyan/50"
+              >
+                <option value="">All Categories</option>
+                {CATEGORY_ORDER.map((k) => (
+                  <option key={k} value={k}>{CATEGORIES[k]?.label ?? k}</option>
+                ))}
+              </select>
+
+              {/* Clear */}
+              {(searchQuery || filterSeverity || filterCategory) && (
+                <button
+                  onClick={() => { setSearchQuery(""); setFilterSeverity(null); setFilterCategory(null); }}
+                  className="text-xs text-cyber-cyan hover:underline"
+                >
+                  Clear filters
+                </button>
+              )}
+
+              <div className="ml-auto text-sm text-muted-foreground">
+                {filtered.length} patterns
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Patterns Grid - Grouped by Category */}
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3, 4, 5, 6].map((i) => <Skeleton key={i} className="h-44" />)}
+          </div>
+        ) : Object.entries(grouped).length > 0 ? (
+          <div className="space-y-6">
+            {Object.entries(grouped).map(([category, categoryPatterns], groupIndex) => {
+              const catInfo = CATEGORIES[category] ?? CATEGORIES.OTHER;
+              const CatIcon = catInfo.icon;
+
+              return (
+                <motion.div
+                  key={category}
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: groupIndex * 0.08 }}
+                >
+                  {/* Category header */}
+                  <div className="flex items-center gap-2 mb-3">
+                    <CatIcon className="h-4 w-4" style={{ color: catInfo.color }} />
+                    <h2 className="font-semibold text-sm uppercase tracking-wider">{catInfo.label}</h2>
+                    <Badge variant="ghost" className="text-xs">{categoryPatterns.length}</Badge>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {categoryPatterns.map((pattern, index) => (
+                      <PatternCard
+                        key={pattern.name}
+                        pattern={pattern}
+                        index={groupIndex * 10 + index}
+                        onDelete={(name) => setDeleteTarget(name)}
+                      />
+                    ))}
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-center py-16">
+            <Fingerprint className="h-16 w-16 mx-auto mb-4 text-muted-foreground opacity-30" />
+            <p className="text-muted-foreground">No patterns found</p>
+            <p className="text-sm text-muted-foreground mt-1">
+              {searchQuery || filterSeverity || filterCategory
+                ? "Try adjusting your filters"
+                : "No patterns are configured yet"}
+            </p>
+          </div>
+        )}
       </div>
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2">
-            <Fingerprint className="h-5 w-5" />
-            Configured Patterns
-            <span className="text-base font-normal text-muted-foreground ml-1">
-              — {data?.total ?? 0} total
-            </span>
-          </CardTitle>
+      {/* Add Modal */}
+      <AnimatePresence>
+        {isModalOpen && (
+          <AddPatternModal
+            open={isModalOpen}
+            onClose={() => setIsModalOpen(false)}
+            onAdded={handleAdded}
+          />
+        )}
+      </AnimatePresence>
 
-          {!loading && totalByCategory.length > 0 && (
-            <div className="flex flex-wrap gap-2 pt-1">
-              {totalByCategory.map(({ cat, count }) => {
-                const meta = CATEGORY_META[cat] ?? CATEGORY_META.OTHER;
-                return (
-                  <span
-                    key={cat}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${meta.badgeClass}`}
-                  >
-                    {count} {cat}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-        </CardHeader>
-
-        <CardContent className="space-y-6">
-          {loading ? (
-            <div className="space-y-4">
-              <Skeleton className="h-32" />
-              <Skeleton className="h-24" />
-              <Skeleton className="h-20" />
-            </div>
-          ) : allPatterns.length === 0 ? (
-            <div className="flex h-32 items-center justify-center text-muted-foreground text-sm">
-              No patterns found — check that fingerprint.yml is mounted correctly
-            </div>
-          ) : (
-            Object.entries(grouped).map(([cat, ps]) => (
-              <CategorySection
-                key={cat}
-                category={cat}
-                patterns={ps}
-                onDelete={(name) => setDeleteTarget(name)}
-              />
-            ))
-          )}
-        </CardContent>
-      </Card>
-
-      <AddPatternDialog
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        onAdded={handleAdded}
-      />
-
-      {/* Delete confirmation dialog */}
+      {/* Delete Confirmation */}
       <Dialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
@@ -464,24 +712,19 @@ export default function PatternsPage() {
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
             <span className="font-medium text-foreground">&ldquo;{deleteTarget}&rdquo;</span> will be
-            permanently removed from fingerprint.yml. Existing alerts for this pattern will not be affected.
+            permanently removed. Existing alerts for this pattern will not be affected.
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleting}>
               Cancel
             </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDelete}
-              disabled={deleting}
-              className="gap-2"
-            >
+            <Button variant="destructive" onClick={handleDelete} disabled={deleting} className="gap-2">
               {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
               Delete
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }
