@@ -2624,6 +2624,113 @@ def delete_report(report_id):
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/api/reports/analyze', methods=['POST'])
+def analyze_report():
+    """Generate AI security analysis using Ollama."""
+    import time as _time
+    try:
+        data = request.get_json() or {}
+
+        # Read Ollama config from .env (same values used by notification_manager)
+        ollama_url   = (_env_get('OLLAMA_URL') or 'http://host.docker.internal:11434').rstrip('/')
+        ollama_model = _env_get('OLLAMA_MODEL') or 'llama3.2:3b'
+
+        # Build prompt
+        stats   = data.get('stats', {})
+        alerts  = data.get('alerts', [])
+        dr      = data.get('dateRange', 'unknown')
+        rtype   = data.get('type', 'executive')
+
+        # Aggregate top patterns from alert list
+        patterns: dict = {}
+        for a in alerts[:20]:
+            pname = a.get('pattern_name', 'Unknown')
+            patterns[pname] = patterns.get(pname, 0) + a.get('count', 1)
+        top_patterns = sorted(patterns.items(), key=lambda x: x[1], reverse=True)[:5]
+        top_str = ', '.join(f"{p[0]} ({p[1]})" for p in top_patterns) or 'None detected'
+
+        type_instructions = {
+            'executive':  'Focus on business impact and executive-level insights.',
+            'alerts':     'Focus on operational details, alert patterns, and triage priorities.',
+            'trends':     'Focus on temporal trends, recurring patterns, and trajectory analysis.',
+            'compliance': 'Focus on PCI-DSS and PII exposure, compliance gaps, and remediation urgency.',
+        }
+
+        prompt = f"""You are an expert cybersecurity analyst reviewing a Data Security Posture Management (DSPM) scan report.
+
+## DATA SUMMARY
+- **Report Type**: {rtype.upper()}
+- **Scan Period**: {dr}
+- **Total Alerts**: {stats.get('total_alerts', 0)}
+- **Severity Breakdown**:
+  - Critical: {stats.get('critical', 0)}
+  - High: {stats.get('high', 0)}
+  - Medium: {stats.get('medium', 0)}
+  - Low: {stats.get('low', 0)}
+- **Data Sources**: {json.dumps(stats.get('by_source', {}), indent=2)}
+- **Top Detected Patterns**: {top_str}
+
+## YOUR TASK
+{type_instructions.get(rtype, '')}
+
+Provide a concise security analysis with these sections:
+
+1. **Executive Summary** (2-3 sentences)
+   - Overall risk level and most critical exposure
+
+2. **Key Findings** (3-5 bullet points)
+   - Specific patterns or sources of concern
+   - Notable concentrations or anomalies
+
+3. **Risk Assessment**
+   - Overall risk level: CRITICAL / HIGH / MEDIUM / LOW
+   - One-sentence justification
+
+4. **Top 3 Recommendations**
+   - Prioritized, actionable steps
+   - Focus on highest-impact remediations
+
+Format as clean Markdown. Be professional, specific, and concise."""
+
+        start = _time.time()
+
+        resp = requests.post(
+            f"{ollama_url}/api/generate",
+            json={
+                'model':   ollama_model,
+                'prompt':  prompt,
+                'stream':  False,
+                'options': {'temperature': 0.7, 'num_predict': 600, 'top_p': 0.9},
+            },
+            timeout=120,
+        )
+
+        if resp.status_code != 200:
+            return jsonify({'error': 'Ollama request failed', 'details': resp.text[:500]}), 500
+
+        result   = resp.json()
+        analysis = result.get('response', '').strip()
+        duration = int((_time.time() - start) * 1000)
+
+        return jsonify({
+            'analysis':          analysis,
+            'model':             result.get('model', ollama_model),
+            'duration_ms':       duration,
+            'prompt_tokens':     result.get('prompt_eval_count', 0),
+            'completion_tokens': result.get('eval_count', 0),
+        })
+
+    except requests.exceptions.ConnectionError:
+        return jsonify({
+            'error':   'Cannot connect to Ollama',
+            'message': f"Make sure Ollama is running. Configured URL: {_env_get('OLLAMA_URL') or 'http://host.docker.internal:11434'}",
+        }), 503
+    except requests.exceptions.Timeout:
+        return jsonify({'error': 'Ollama timed out', 'message': 'The model took too long to respond (>120s).'}), 504
+    except Exception as e:
+        return jsonify({'error': 'Analysis failed', 'message': str(e)}), 500
+
+
 # Initialize DB tables and scheduler on app startup
 _init_db_tables()
 _init_scheduler()

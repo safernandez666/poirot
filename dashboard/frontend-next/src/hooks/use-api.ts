@@ -290,3 +290,23 @@ export async function deleteReport(reportId: string) {
     method: "DELETE",
   });
 }
+
+export async function generateAiAnalysis(params: {
+  type: string;
+  dateRange: string;
+  filters: { severities?: string[]; statuses?: string[] };
+  stats: Record<string, unknown>;
+  alerts: unknown[];
+}) {
+  return fetcher<{
+    analysis: string;
+    model: string;
+    duration_ms: number;
+    prompt_tokens?: number;
+    completion_tokens?: number;
+  }>(`${API_BASE}/reports/analyze`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+}
