@@ -1,95 +1,40 @@
 "use client";
 
 import { useState, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import { useAlerts, useFeatures, useSources } from "@/hooks/use-api";
 import type { Alert } from "@/types";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AlertCard } from "@/components/alert-card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { AlertTriangle, Filter, RotateCcw, MoreHorizontal, CheckCircle2, XCircle, EyeOff, ExternalLink, Database, Cloud } from "lucide-react";
+import {
+  AlertTriangle, Filter, RefreshCw, Search, Shield,
+  CheckCircle2, XCircle, EyeOff, RotateCcw, ExternalLink,
+  FileText, Clock, Cloud, Database,
+} from "lucide-react";
 import { toast } from "sonner";
+import { cn, getSeverityBgColor, formatRelativeTime } from "@/lib/utils";
 
-const SEVERITIES = [
-  { value: "ALL",      label: "All severities" },
-  { value: "CRITICAL", label: "Critical" },
-  { value: "HIGH",     label: "High" },
-  { value: "MEDIUM",   label: "Medium" },
-  { value: "LOW",      label: "Low" },
-];
+const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const;
 
-const STATUSES = [
-  { value: "ALL",            label: "All statuses" },
-  { value: "NEW",            label: "New" },
-  { value: "SENT",           label: "Sent" },
-  { value: "ACKNOWLEDGED",   label: "Acknowledged" },
-  { value: "REOPENED",       label: "Reopened" },
-  { value: "CLOSED",         label: "Closed" },
-  { value: "FALSE_POSITIVE", label: "False Positive" },
-];
+const STATUSES = ["ALL", "NEW", "SENT", "ACKNOWLEDGED", "REOPENED", "CLOSED", "FALSE_POSITIVE"] as const;
 
-const STATUS_META: Record<string, { label: string; variant: "status_new" | "status_sent" | "status_acknowledged" | "status_reopened" | "status_closed" | "status_false_positive" }> = {
-  NEW:            { label: "NEW",            variant: "status_new" },
-  SENT:           { label: "SENT",           variant: "status_sent" },
-  ACKNOWLEDGED:   { label: "ACKNOWLEDGED",   variant: "status_acknowledged" },
-  REOPENED:       { label: "REOPENED",       variant: "status_reopened" },
-  CLOSED:         { label: "CLOSED",         variant: "status_closed" },
-  FALSE_POSITIVE: { label: "FALSE POSITIVE", variant: "status_false_positive" },
-};
+const SEVERITY_VARIANTS = {
+  CRITICAL: "critical", HIGH: "high", MEDIUM: "medium", LOW: "low",
+} as const;
 
-function severityVariant(s: string) {
-  switch (s) {
-    case "CRITICAL": return "critical" as const;
-    case "HIGH":     return "high" as const;
-    case "MEDIUM":   return "medium" as const;
-    default:         return "low" as const;
-  }
-}
+// ─── Detail Modal ──────────────────────────────────────────────────────────────
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleString("en-US", {
-    month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit",
-  });
-}
-
-// ─── Action Menu ──────────────────────────────────────────────────────────────
-
-interface ActionMenuProps {
+interface DetailModalProps {
   alert: Alert;
   thehiveEnabled: boolean;
+  onClose: () => void;
   onUpdate: (hash: string, status: string) => void;
 }
 
-function ActionMenu({ alert, thehiveEnabled, onUpdate }: ActionMenuProps) {
+function DetailModal({ alert, thehiveEnabled, onClose, onUpdate }: DetailModalProps) {
   const [busy, setBusy] = useState(false);
 
   const act = useCallback(async (status: string) => {
@@ -103,91 +48,159 @@ function ActionMenu({ alert, thehiveEnabled, onUpdate }: ActionMenuProps) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed");
       onUpdate(alert.alert_hash, status);
-      const label = STATUS_META[status]?.label ?? status;
       const suffix = data.thehive_updated ? " · synced to TheHive" : "";
-      toast.success(`Alert marked as ${label}${suffix}`);
+      toast.success(`Alert marked as ${status.replace("_", " ")}${suffix}`);
+      onClose();
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "Action failed");
     } finally {
       setBusy(false);
     }
-  }, [alert.alert_hash, onUpdate]);
+  }, [alert.alert_hash, onUpdate, onClose]);
 
   const isFinal = alert.status === "CLOSED" || alert.status === "FALSE_POSITIVE";
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-7 w-7" disabled={busy}>
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuLabel className="text-xs">Set status</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="gap-2 text-green-600"
-          disabled={alert.status === "ACKNOWLEDGED"}
-          onClick={() => act("ACKNOWLEDGED")}
-        >
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          Accept
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className="gap-2 text-purple-600"
-          disabled={alert.status === "FALSE_POSITIVE"}
-          onClick={() => act("FALSE_POSITIVE")}
-        >
-          <XCircle className="h-3.5 w-3.5" />
-          False Positive
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className="gap-2 text-muted-foreground"
-          disabled={alert.status === "CLOSED"}
-          onClick={() => act("CLOSED")}
-        >
-          <EyeOff className="h-3.5 w-3.5" />
-          Ignore
-        </DropdownMenuItem>
-        {!isFinal && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="gap-2"
-              disabled={alert.status === "NEW"}
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 10 }}
+        transition={{ duration: 0.2 }}
+        className="w-full max-w-lg bg-cyber-panel border border-cyber-border rounded-xl overflow-hidden shadow-2xl"
+      >
+        {/* Header */}
+        <div className={cn("p-5 border-b border-cyber-border", getSeverityBgColor(alert.severity))}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge variant={SEVERITY_VARIANTS[alert.severity as keyof typeof SEVERITY_VARIANTS] ?? "low"}>
+                {alert.severity}
+              </Badge>
+              {alert.reopen_count > 0 && (
+                <span className="text-xs text-orange-400 font-mono">↺{alert.reopen_count} reopened</span>
+              )}
+            </div>
+            <button
+              onClick={onClose}
+              className="p-1.5 hover:bg-cyber-dark rounded-lg transition-colors text-muted-foreground hover:text-foreground"
+            >
+              <XCircle className="h-5 w-5" />
+            </button>
+          </div>
+          <h2 className="text-lg font-bold mt-2">{alert.pattern_name}</h2>
+        </div>
+
+        {/* Body */}
+        <div className="p-5 space-y-3">
+          <div className="p-3 rounded-lg bg-cyber-dark border border-cyber-border">
+            <p className="text-[10px] text-muted-foreground mb-1 uppercase tracking-wider">Location</p>
+            <code className="text-sm font-mono break-all text-foreground">{alert.location}</code>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="p-3 rounded-lg bg-cyber-dark border border-cyber-border">
+              <p className="text-[10px] text-muted-foreground mb-1 uppercase tracking-wider">Source</p>
+              <div className="flex items-center gap-1.5 text-sm font-medium">
+                {alert.data_source?.toUpperCase().includes("S3") ? (
+                  <Cloud className="h-3.5 w-3.5 text-muted-foreground" />
+                ) : (
+                  <Database className="h-3.5 w-3.5 text-muted-foreground" />
+                )}
+                {alert.data_source}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-cyber-dark border border-cyber-border">
+              <p className="text-[10px] text-muted-foreground mb-1 uppercase tracking-wider">Status</p>
+              <p className="text-sm font-medium">{alert.status.replace("_", " ")}</p>
+            </div>
+            <div className="p-3 rounded-lg bg-cyber-dark border border-cyber-border">
+              <p className="text-[10px] text-muted-foreground mb-1 uppercase tracking-wider">Count</p>
+              <p className="text-sm font-mono font-medium">×{alert.count}</p>
+            </div>
+            <div className="p-3 rounded-lg bg-cyber-dark border border-cyber-border">
+              <p className="text-[10px] text-muted-foreground mb-1 uppercase tracking-wider">Last Seen</p>
+              <p className="text-sm font-medium flex items-center gap-1">
+                <Clock className="h-3 w-3 text-muted-foreground" />
+                {formatRelativeTime(alert.last_seen)}
+              </p>
+            </div>
+          </div>
+
+          {alert.thehive_case_id && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground p-2 rounded-lg bg-cyber-dark border border-cyber-border">
+              <span className="font-mono text-cyber-cyan">TH</span>
+              <span>Case #{alert.thehive_case_id}</span>
+              {thehiveEnabled && (
+                <button
+                  onClick={() => window.open("/cases", "_self")}
+                  className="ml-auto flex items-center gap-1 hover:text-cyber-cyan transition-colors"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  View
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Actions */}
+        <div className="px-5 pb-5 flex flex-wrap gap-2">
+          <button
+            onClick={() => act("ACKNOWLEDGED")}
+            disabled={busy || alert.status === "ACKNOWLEDGED"}
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-green-500/20 border border-green-500/30 text-green-400 text-sm font-medium hover:bg-green-500/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            Acknowledge
+          </button>
+          <button
+            onClick={() => act("FALSE_POSITIVE")}
+            disabled={busy || alert.status === "FALSE_POSITIVE"}
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-400 text-sm font-medium hover:bg-purple-500/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            <XCircle className="h-4 w-4" />
+            False Positive
+          </button>
+          <button
+            onClick={() => act("CLOSED")}
+            disabled={busy || alert.status === "CLOSED"}
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-cyber-dark border border-cyber-border text-muted-foreground text-sm font-medium hover:text-foreground hover:border-cyber-cyan/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            <EyeOff className="h-4 w-4" />
+            Ignore
+          </button>
+          {!isFinal && (
+            <button
               onClick={() => act("NEW")}
+              disabled={busy || alert.status === "NEW"}
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-cyber-dark border border-cyber-border text-muted-foreground text-sm font-medium hover:text-foreground hover:border-cyber-cyan/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-4 w-4" />
               Reopen
-            </DropdownMenuItem>
-          </>
-        )}
-        {thehiveEnabled && alert.thehive_case_id && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="gap-2 text-xs text-muted-foreground"
-              onClick={() => window.open(`/cases`, "_self")}
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              View in Cases
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            </button>
+          )}
+        </div>
+      </motion.div>
+    </div>
   );
 }
 
-// ─── Page ─────────────────────────────────────────────────────────────────────
+// ─── Page ──────────────────────────────────────────────────────────────────────
 
 export default function AlertsPage() {
-  const [severity, setSeverity] = useState("ALL");
-  const [status, setStatus]     = useState("ALL");
-  const [source, setSource]     = useState("ALL");
-  const { data: features } = useFeatures();
+  const [severity, setSeverity]   = useState("ALL");
+  const [status, setStatus]       = useState("ALL");
+  const [source, setSource]       = useState("ALL");
+  const [search, setSearch]       = useState("");
+  const [selected, setSelected]   = useState<Alert | null>(null);
+  const [optimisticStatuses, setOptimisticStatuses] = useState<Record<string, string>>({});
+
+  const { data: features }    = useFeatures();
   const { data: sourcesData } = useSources();
-  const thehiveEnabled = features?.thehive_enabled ?? false;
+  const thehiveEnabled        = features?.thehive_enabled ?? false;
 
   const sourceTypes = Array.from(new Set((sourcesData?.sources ?? []).map((s) => s.type)));
 
@@ -197,17 +210,36 @@ export default function AlertsPage() {
     source !== "ALL" ? source : undefined
   );
 
-  // Optimistic status overrides — only patch status, don't replace the full list
-  const [optimisticStatuses, setOptimisticStatuses] = useState<Record<string, string>>({});
-
   const alerts: Alert[] = (data?.alerts ?? []).map((a) =>
     optimisticStatuses[a.alert_hash]
       ? { ...a, status: optimisticStatuses[a.alert_hash] as Alert["status"] }
       : a
   );
 
+  // Apply search filter client-side
+  const filtered = alerts.filter((a) => {
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return (
+      a.pattern_name.toLowerCase().includes(q) ||
+      a.location.toLowerCase().includes(q) ||
+      a.data_source.toLowerCase().includes(q)
+    );
+  });
+
+  // Count per severity (from unfiltered)
+  const bySeverity = SEVERITIES.reduce((acc, s) => {
+    acc[s] = alerts.filter((a) => a.severity === s).length;
+    return acc;
+  }, {} as Record<string, number>);
+
   const handleUpdate = useCallback((hash: string, newStatus: string) => {
     setOptimisticStatuses((prev) => ({ ...prev, [hash]: newStatus }));
+    // Update selected alert in-place
+    setSelected((prev) => prev?.alert_hash === hash
+      ? { ...prev, status: newStatus as Alert["status"] }
+      : prev
+    );
   }, []);
 
   const handleRefetch = () => {
@@ -215,157 +247,167 @@ export default function AlertsPage() {
     refetch();
   };
 
-  function resetFilters() {
-    setSeverity("ALL"); setStatus("ALL"); setSource("ALL");
-  }
+  const resetFilters = () => {
+    setSeverity("ALL"); setStatus("ALL"); setSource("ALL"); setSearch("");
+    setOptimisticStatuses({});
+  };
+
+  const hasFilters = severity !== "ALL" || status !== "ALL" || source !== "ALL" || search !== "";
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Alerts</h1>
-          <p className="text-muted-foreground text-sm">Sensitive data findings across all sources</p>
+    <>
+      <div className="space-y-6 max-w-[1600px] mx-auto">
+
+        {/* Header */}
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Security Alerts</h1>
+            <p className="text-muted-foreground text-sm mt-1">Manage and respond to security findings</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={handleRefetch} className="border-cyber-border hover:border-cyber-cyan/50 gap-2">
+            <RefreshCw className="h-4 w-4" />
+            Refresh
+          </Button>
         </div>
-        <Button variant="outline" size="sm" onClick={handleRefetch} title="Refresh">
-          <RotateCcw className="h-4 w-4" />
-        </Button>
+
+        {/* Severity chips */}
+        <div className="flex flex-wrap gap-2">
+          {SEVERITIES.map((sev) => (
+            <button
+              key={sev}
+              onClick={() => { setSeverity(severity === sev ? "ALL" : sev); setOptimisticStatuses({}); }}
+              className={cn(
+                "flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm transition-all duration-200",
+                severity === sev
+                  ? "bg-cyber-panel border-cyber-cyan text-cyber-cyan"
+                  : "bg-cyber-dark border-cyber-border text-muted-foreground hover:border-cyber-cyan/40 hover:text-foreground"
+              )}
+            >
+              <Badge variant={SEVERITY_VARIANTS[sev]} className="text-[10px] px-1.5">{sev}</Badge>
+              <span className="font-mono text-xs">{bySeverity[sev] ?? 0}</span>
+            </button>
+          ))}
+          {severity !== "ALL" && (
+            <button
+              onClick={() => { setSeverity("ALL"); setOptimisticStatuses({}); }}
+              className="px-3 py-1.5 rounded-lg border border-cyber-border text-muted-foreground text-sm hover:text-foreground transition-colors"
+            >
+              ✕ Clear
+            </button>
+          )}
+        </div>
+
+        {/* Filter bar */}
+        <Card className="border-cyber-border">
+          <CardContent className="p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
+
+              {/* Status inline buttons */}
+              <div className="flex items-center gap-1 flex-wrap">
+                {STATUSES.map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => { setStatus(s); setOptimisticStatuses({}); }}
+                    className={cn(
+                      "px-2.5 py-1 rounded-md text-xs transition-colors",
+                      status === s
+                        ? "bg-cyber-cyan/20 text-cyber-cyan border border-cyber-cyan/30"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {s === "ALL" ? "All" : s.replace("_", " ")}
+                  </button>
+                ))}
+              </div>
+
+              {/* Source filter */}
+              {sourceTypes.length > 0 && (
+                <div className="flex items-center gap-1">
+                  {["ALL", ...sourceTypes].map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => { setSource(t); setOptimisticStatuses({}); }}
+                      className={cn(
+                        "px-2.5 py-1 rounded-md text-xs font-mono transition-colors",
+                        source === t
+                          ? "bg-cyber-cyan/20 text-cyber-cyan border border-cyber-cyan/30"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {t === "ALL" ? "All sources" : t.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex-1" />
+
+              {/* Search */}
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                <input
+                  type="text"
+                  placeholder="Search alerts..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-56 pl-8 pr-3 py-1.5 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50 transition-colors"
+                />
+              </div>
+
+              {hasFilters && (
+                <button
+                  onClick={resetFilters}
+                  className="flex items-center gap-1 px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <RotateCcw className="h-3 w-3" /> Reset
+                </button>
+              )}
+
+              <span className="text-sm text-muted-foreground font-mono">
+                {filtered.length} alert{filtered.length !== 1 ? "s" : ""}
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Grid */}
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-36 rounded-xl" />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
+            <Shield className="h-16 w-16 mb-4 opacity-20" />
+            <p className="text-sm">No alerts match your filters</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filtered.map((alert, i) => (
+              <AlertCard
+                key={alert.id}
+                alert={alert}
+                index={i}
+                onClick={() => setSelected(alert)}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Filters */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-2">
-              <Filter className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm font-medium">Filter by:</span>
-            </div>
-            <Select value={severity} onValueChange={(v) => { setSeverity(v); setOptimisticStatuses({}); }}>
-              <SelectTrigger className="w-[140px]">
-                <SelectValue placeholder="Severity" />
-              </SelectTrigger>
-              <SelectContent>
-                {SEVERITIES.map((s) => (
-                  <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={status} onValueChange={(v) => { setStatus(v); setOptimisticStatuses({}); }}>
-              <SelectTrigger className="w-[160px]">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                {STATUSES.map((s) => (
-                  <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {sourceTypes.length > 0 && (
-              <Select value={source} onValueChange={(v) => { setSource(v); setOptimisticStatuses({}); }}>
-                <SelectTrigger className="w-[140px]">
-                  <SelectValue placeholder="Source" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All sources</SelectItem>
-                  {sourceTypes.map((t) => (
-                    <SelectItem key={t} value={t}>{t.toUpperCase()}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {(severity !== "ALL" || status !== "ALL" || source !== "ALL") && (
-              <Button variant="ghost" size="sm" onClick={resetFilters} className="text-muted-foreground">
-                <RotateCcw className="h-3.5 w-3.5 mr-1" /> Reset
-              </Button>
-            )}
-            <span className="text-sm text-muted-foreground ml-auto">
-              {alerts.length} alert{alerts.length !== 1 ? "s" : ""}
-            </span>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5" />
-            Alerts
-          </CardTitle>
-          <CardDescription>{data?.count ?? 0} total alerts</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <Skeleton className="h-64" />
-          ) : alerts.length === 0 ? (
-            <div className="flex h-32 items-center justify-center text-muted-foreground text-sm">
-              No alerts found
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Severity</TableHead>
-                  <TableHead>Pattern</TableHead>
-                  <TableHead>Source</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Count</TableHead>
-                  <TableHead>Last Seen</TableHead>
-                  <TableHead className="w-10" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {alerts.map((alert) => {
-                  const statusMeta = STATUS_META[alert.status] ?? { label: alert.status, variant: "status_new" as const };
-                  return (
-                    <TableRow key={alert.id} className={alert.status === "FALSE_POSITIVE" || alert.status === "CLOSED" ? "opacity-60" : ""}>
-                      <TableCell>
-                        <Badge variant={severityVariant(alert.severity)}>{alert.severity}</Badge>
-                      </TableCell>
-                      <TableCell className="font-medium max-w-[180px] truncate">{alert.pattern_name}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="gap-1 font-mono text-xs">
-                          {alert.data_source?.toUpperCase().includes("S3") ? (
-                            <Cloud className="h-3 w-3" />
-                          ) : (
-                            <Database className="h-3 w-3" />
-                          )}
-                          {alert.data_source}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs max-w-[180px] truncate" title={alert.location}>
-                        {alert.location}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1.5">
-                          <Badge variant={statusMeta.variant}>
-                            {statusMeta.label}
-                          </Badge>
-                          {alert.thehive_case_id && (
-                            <Badge variant="outline" className="text-[10px] px-1 py-0 text-muted-foreground" title={`TheHive case: ${alert.thehive_case_id}`}>
-                              TH
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right text-sm">
-                        {alert.count}
-                        {alert.reopen_count > 0 && (
-                          <span className="text-orange-500 ml-1 text-xs">({alert.reopen_count}↺)</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{formatDate(alert.last_seen)}</TableCell>
-                      <TableCell>
-                        <ActionMenu alert={alert} thehiveEnabled={thehiveEnabled} onUpdate={handleUpdate} />
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+      {/* Detail Modal */}
+      <AnimatePresence>
+        {selected && (
+          <DetailModal
+            alert={selected}
+            thehiveEnabled={thehiveEnabled}
+            onClose={() => setSelected(null)}
+            onUpdate={handleUpdate}
+          />
+        )}
+      </AnimatePresence>
+    </>
   );
 }
