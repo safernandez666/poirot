@@ -31,10 +31,10 @@ const SOURCE_TYPES: Record<string, { icon: React.ElementType; color: string; lab
 };
 
 const STATUS_CONFIG = {
-  connected:  { icon: CheckCircle, color: "#22c55e", label: "Connected" },
-  error:      { icon: XCircle,     color: "#ef4444", label: "Error" },
-  configured: { icon: Shield,      color: "#eab308", label: "Configured" },
-  testing:    { icon: Activity,    color: "#00f0ff", label: "Testing" },
+  connected:  { icon: CheckCircle, color: "#22c55e", label: "CONNECTED" },
+  error:      { icon: XCircle,     color: "#ef4444", label: "ERROR" },
+  configured: { icon: Shield,      color: "#eab308", label: "CONFIGURED" },
+  testing:    { icon: Activity,    color: "#00f0ff", label: "TESTING..." },
 };
 
 // Fields per source type (matching API expectations)
@@ -148,11 +148,11 @@ function SourceCard({
           </div>
 
           <Badge
-            className="flex items-center gap-1.5 px-2.5 py-1 shrink-0"
+            className="flex items-center gap-1.5 px-2.5 py-1 shrink-0 text-[10px] font-bold tracking-wider uppercase"
             style={{ backgroundColor: `${statusColor}20`, color: statusColor, borderColor: `${statusColor}40` }}
           >
             <StatusIcon className={`h-3.5 w-3.5 ${testing ? "animate-spin" : ""}`} />
-            <span className="text-xs font-medium">{statusLabel}</span>
+            {statusLabel}
           </Badge>
         </div>
 

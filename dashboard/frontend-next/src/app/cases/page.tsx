@@ -299,15 +299,15 @@ export default function CasesPage() {
             {/* Connection badge */}
             {!statusLoading && (
               isConnected ? (
-                <Badge variant="outline" className="text-green-400 border-green-500/40 gap-1">
-                  <CheckCircle className="h-3 w-3" /> Connected
+                <Badge variant="outline" className="text-[10px] font-bold tracking-wider uppercase text-green-400 border-green-500/30 bg-green-500/10 gap-1.5">
+                  <CheckCircle className="h-3 w-3" /> CONNECTED
                 </Badge>
               ) : (
-                <Badge variant="outline" className="text-red-400 border-red-500/40 gap-1">
+                <Badge variant="outline" className="text-[10px] font-bold tracking-wider uppercase text-red-400 border-red-500/30 bg-red-500/10 gap-1.5">
                   <AlertCircle className="h-3 w-3" />
-                  {statusData?.status === "missing_credentials" ? "No API Key"
-                    : statusData?.status === "unauthorized" ? "Invalid Key"
-                    : "Unreachable"}
+                  {statusData?.status === "missing_credentials" ? "NO API KEY"
+                    : statusData?.status === "unauthorized" ? "INVALID KEY"
+                    : "UNREACHABLE"}
                 </Badge>
               )
             )}

@@ -3,27 +3,24 @@
 import { motion } from "framer-motion";
 import { Briefcase, Calendar, Cloud, Database } from "lucide-react";
 import type { TheHiveCase } from "@/types";
-import { cn, getSeverityNumBgColor } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 
 const SEVERITY_LABELS: Record<number, string> = { 1: "LOW", 2: "MEDIUM", 3: "HIGH", 4: "CRITICAL" };
-const SEVERITY_VARIANTS: Record<number, "low" | "medium" | "high" | "critical"> = {
-  1: "low", 2: "medium", 3: "high", 4: "critical",
-};
 
-const SEVERITY_GLOW: Record<number, string> = {
-  1: "bg-green-500",
-  2: "bg-yellow-500",
-  3: "bg-orange-500",
-  4: "bg-red-500",
+const SEVERITY_COLOR: Record<number, string> = {
+  1: "#22c55e",
+  2: "#eab308",
+  3: "#f97316",
+  4: "#ef4444",
 };
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
-  New:           { label: "NEW",           color: "text-blue-400" },
-  InProgress:    { label: "IN PROGRESS",   color: "text-green-400" },
-  FalsePositive: { label: "FALSE POS",     color: "text-purple-400" },
-  TruePositive:  { label: "TRUE POS",      color: "text-emerald-400" },
-  Open:          { label: "OPEN",          color: "text-indigo-400" },
+  New:           { label: "NEW",         color: "text-blue-400" },
+  InProgress:    { label: "IN PROGRESS", color: "text-green-400" },
+  FalsePositive: { label: "FALSE POS",   color: "text-purple-400" },
+  TruePositive:  { label: "TRUE POS",    color: "text-emerald-400" },
+  Open:          { label: "OPEN",        color: "text-indigo-400" },
 };
 
 export function parseTitle(title: string): { source: string; name: string } {
@@ -44,11 +41,11 @@ interface CaseCardProps {
 }
 
 export function CaseCard({ case_, currentStatus, onClick, index = 0 }: CaseCardProps) {
-  const status   = currentStatus ?? case_.status;
-  const meta     = STATUS_META[status] ?? { label: status, color: "text-gray-400" };
-  const isFinal  = status === "FalsePositive" || status === "TruePositive";
+  const status  = currentStatus ?? case_.status;
+  const meta    = STATUS_META[status] ?? { label: status, color: "text-gray-400" };
+  const isFinal = status === "FalsePositive" || status === "TruePositive";
   const { source, name } = parseTitle(case_.title);
-  const glowColor = SEVERITY_GLOW[case_.severity] || SEVERITY_GLOW[1];
+  const color   = SEVERITY_COLOR[case_.severity] ?? SEVERITY_COLOR[1];
 
   return (
     <motion.div
@@ -57,22 +54,32 @@ export function CaseCard({ case_, currentStatus, onClick, index = 0 }: CaseCardP
       transition={{ delay: Math.min(index * 0.04, 0.5), duration: 0.3 }}
       onClick={onClick}
       className={cn(
-        "relative p-4 rounded-xl border cursor-pointer overflow-hidden",
-        "transition-all duration-200 hover:scale-[1.02] hover:shadow-xl",
-        getSeverityNumBgColor(case_.severity),
+        "group relative p-4 pl-5 rounded-xl border border-cyber-border bg-cyber-dark cursor-pointer overflow-hidden",
+        "transition-all duration-200 hover:scale-[1.02] hover:shadow-xl hover:border-cyber-cyan/30",
         isFinal && "opacity-50"
       )}
     >
-      {/* Background glow effect - same for all severities */}
-      <div className={cn("absolute -right-6 -top-6 w-20 h-20 rounded-full blur-3xl opacity-20", glowColor)} />
+      {/* Left accent bar */}
+      <div className="absolute left-0 top-0 bottom-0 w-1 rounded-l-xl" style={{ backgroundColor: color }} />
+
+      {/* Background glow */}
+      <div
+        className="absolute -right-10 -top-10 w-32 h-32 rounded-full blur-3xl opacity-15 group-hover:opacity-25 transition-opacity duration-500"
+        style={{ backgroundColor: color }}
+      />
 
       {/* Header */}
       <div className="flex items-start justify-between gap-2 mb-2">
-        <div className="flex items-center gap-2">
-          <Badge variant={SEVERITY_VARIANTS[case_.severity] ?? "low"} className="text-[10px]">
-            {SEVERITY_LABELS[case_.severity] ?? "UNKNOWN"}
-          </Badge>
-        </div>
+        <Badge
+          className="text-[10px] uppercase font-bold"
+          style={{
+            backgroundColor: `${color}20`,
+            color:           color,
+            borderColor:     `${color}40`,
+          }}
+        >
+          {SEVERITY_LABELS[case_.severity] ?? "UNKNOWN"}
+        </Badge>
         <Briefcase className="h-4 w-4 shrink-0 text-muted-foreground" />
       </div>
 
