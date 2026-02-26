@@ -1,17 +1,15 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import { ClientLayout } from "@/components/client-layout";
 import { ThemeProvider } from "@/components/theme-provider";
-import { Sidebar } from "@/components/sidebar";
-import { PageHeader } from "@/components/page-header";
-import { Separator } from "@/components/ui/separator";
 import { Toaster } from "@/components/sonner";
 
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Poirot - Data Security Posture Management",
-  description: "Dashboard for Hawk-Eye Scanner - Detect and manage sensitive data",
+  title: "Poirot DSPM",
+  description: "Data Security Posture Management",
 };
 
 export default function RootLayout({
@@ -20,7 +18,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="es" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <body className={inter.className}>
         <ThemeProvider
           attribute="class"
@@ -28,22 +26,7 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <div className="min-h-screen bg-muted/30">
-            {/* Inset Layout */}
-            <div className="flex min-h-screen gap-4 p-4">
-              {/* Sidebar Inset */}
-              <Sidebar className="rounded-xl border bg-background shadow-sm" />
-              
-              {/* Main Content Area */}
-              <div className="flex flex-1 flex-col rounded-xl border bg-background shadow-sm">
-                {/* Header */}
-                <PageHeader />
-                <Separator />
-                {/* Main Content */}
-                <main className="flex-1 p-6">{children}</main>
-              </div>
-            </div>
-          </div>
+          <ClientLayout>{children}</ClientLayout>
           <Toaster />
         </ThemeProvider>
       </body>

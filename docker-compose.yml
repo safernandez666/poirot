@@ -189,6 +189,8 @@ services:
       - ./hawk-scanner/connection.yml:/app/config/connection.yml
       # Shared Python modules (single source of truth)
       - ./hawk-scanner/notification_manager.py:/app/notification_manager.py
+      # .env as single source of truth for SOURCE_* and notification vars
+      - ./.env:/app/.env
       # Docker socket para trigger de escaneo manual
       - /var/run/docker.sock:/var/run/docker.sock
     networks:

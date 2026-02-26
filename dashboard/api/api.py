@@ -8,17 +8,20 @@ import sqlite3
 import io
 import csv
 import json
+import re
 import shutil
 import socket
 import subprocess
 import threading
+import time
+import uuid
 import yaml
 import requests
 from datetime import datetime
 from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 from apscheduler.schedulers.background import BackgroundScheduler
-from dotenv import load_dotenv, set_key
+from dotenv import load_dotenv, set_key, unset_key
 import os
 
 # Load .env file if it exists
@@ -87,6 +90,19 @@ def _env_set_bool(key, value):
     return _env_set(key, 'true' if value else 'false')
 
 
+def _env_delete(key):
+    """Remove a key from .env file and current environment"""
+    try:
+        os.makedirs(os.path.dirname(ENV_PATH), exist_ok=True)
+        unset_key(ENV_PATH, key)
+        if key in os.environ:
+            del os.environ[key]
+        return True
+    except Exception as e:
+        print(f"[env] Error deleting {key}: {e}")
+        return False
+
+
 def _parse_severity_filter(val):
     """Parse comma-separated severity filter"""
     if not val:
@@ -99,6 +115,72 @@ def _format_severity_filter(severity_list):
     if not severity_list:
         return 'CRITICAL,HIGH,MEDIUM,LOW'
     return ','.join(severity_list)
+
+
+# ==========================================
+# SOURCE ENV VAR HELPERS (.env-based sources)
+# ==========================================
+
+_KNOWN_SOURCE_TYPES = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE']
+
+
+def _source_env_key(source_type, name):
+    """Encode source type+name into a SOURCE_* env var key."""
+    safe_name = re.sub(r'[^A-Za-z0-9]', '_', name).upper()
+    return f"SOURCE_{source_type.upper()}_{safe_name}"
+
+
+def _get_sources_from_env():
+    """
+    Read all SOURCE_{TYPE}_{NAME} env vars and return as list of {type, name, config}.
+    Format: SOURCE_MYSQL_POC_MYSQL={"host":"...","port":3306,...}
+    """
+    sources = []
+    prefix = 'SOURCE_'
+    for key in sorted(os.environ.keys()):
+        if not key.startswith(prefix):
+            continue
+        remainder = key[len(prefix):]
+        source_type = None
+        source_name = None
+        for t in _KNOWN_SOURCE_TYPES:
+            if remainder.startswith(t + '_') or remainder == t:
+                source_type = t.lower()
+                raw_name = remainder[len(t):].lstrip('_')
+                source_name = raw_name.lower() if raw_name else t.lower()
+                break
+        if not source_type:
+            continue
+        try:
+            config = json.loads(os.environ[key])
+        except (json.JSONDecodeError, ValueError):
+            continue
+        sources.append({'type': source_type, 'name': source_name, 'config': config})
+    return sources
+
+
+def _build_connection_yml():
+    """
+    Rebuild the sources section of connection.yml from SOURCE_* env vars.
+    Preserves all other sections (notify, scheduler, scheduler_jobs).
+    """
+    try:
+        with open(CONNECTION_PATH, 'r') as f:
+            content = f.read()
+        config = yaml.safe_load(content) or {}
+    except Exception:
+        config = {}
+
+    # Build sources dict from env vars
+    sources = {}
+    for s in _get_sources_from_env():
+        t, n, c = s['type'], s['name'], s['config']
+        if t not in sources:
+            sources[t] = {}
+        sources[t][n] = c
+
+    config['sources'] = sources
+    write_yaml(CONNECTION_PATH, config)
 
 
 def _is_thehive_enabled():
@@ -167,6 +249,62 @@ def get_db_connection():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _init_db_tables():
+    """Create all required DB tables if they don't exist."""
+    try:
+        os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+        conn = sqlite3.connect(DB_PATH)
+        # alerts table (matches alert_manager.py schema)
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                alert_hash TEXT UNIQUE NOT NULL,
+                pattern_name TEXT NOT NULL,
+                data_source TEXT NOT NULL,
+                location TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                status TEXT DEFAULT 'NEW',
+                first_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                last_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                count INTEGER DEFAULT 1,
+                notes TEXT,
+                thehive_case_id TEXT,
+                thehive_status TEXT,
+                reopen_count INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        ''')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_alert_hash ON alerts(alert_hash)')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_severity ON alerts(severity)')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_status ON alerts(status)')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_thehive_case ON alerts(thehive_case_id)')
+        # scan_runs table
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS scan_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scan_id TEXT UNIQUE NOT NULL,
+                started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                completed_at TIMESTAMP,
+                status TEXT DEFAULT 'running',
+                sources TEXT,
+                total_findings INTEGER DEFAULT 0,
+                new_findings INTEGER DEFAULT 0,
+                duration_seconds REAL,
+                events TEXT
+            )
+        ''')
+        conn.commit()
+        conn.close()
+        print("[db] Tables initialized")
+    except Exception as e:
+        print(f"[db] Error initializing tables: {e}")
+
+
+def _init_scan_runs_table():
+    """Kept for backward compat — delegates to _init_db_tables."""
+    pass
 
 
 @app.route('/api/health', methods=['GET'])
@@ -641,40 +779,27 @@ def delete_config_pattern(name):
 
 @app.route('/api/config/sources', methods=['GET'])
 def get_config_sources():
-    """Lista fuentes configuradas en connection.yml"""
+    """List configured sources from SOURCE_* env vars (.env is the single source of truth)"""
     try:
-        config = read_yaml(CONNECTION_PATH)
-        sources_config = config.get('sources', {})
-        result = []
-        for source_type, instances in sources_config.items():
-            if not isinstance(instances, dict):
-                continue
-            for instance_name, instance_config in instances.items():
-                result.append({
-                    'type': source_type,
-                    'name': instance_name,
-                    'config': instance_config
-                })
+        result = _get_sources_from_env()
         return jsonify({'sources': result, 'total': len(result)})
-    except FileNotFoundError:
-        return jsonify({'sources': [], 'total': 0})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/config/sources', methods=['POST'])
 def add_config_source():
-    """Agrega una fuente a connection.yml"""
+    """Add a source — stores as SOURCE_{TYPE}_{NAME}=JSON in .env"""
     try:
         data = request.get_json()
-        source_type = (data.get('type') or '').strip()
+        source_type = (data.get('type') or '').strip().lower()
         name = (data.get('name') or '').strip()
         source_config = data.get('config', {})
 
         if not source_type or not name:
-            return jsonify({'error': 'type y name son requeridos'}), 400
+            return jsonify({'error': 'type and name are required'}), 400
 
-        # Validar campos requeridos según tipo
+        # Validate required fields per type
         required = {
             'mysql': ['host', 'port', 'user', 'password', 'database'],
             's3': ['access_key', 'secret_key', 'bucket_name', 'endpoint_url'],
@@ -684,38 +809,39 @@ def add_config_source():
         if source_type in required:
             missing = [f for f in required[source_type] if not source_config.get(f)]
             if missing:
-                return jsonify({'error': f'Campos requeridos faltantes: {", ".join(missing)}'}), 400
+                return jsonify({'error': f'Missing required fields: {", ".join(missing)}'}), 400
 
-        config = read_yaml(CONNECTION_PATH)
-        if 'sources' not in config:
-            config['sources'] = {}
-        if source_type not in config['sources']:
-            config['sources'][source_type] = {}
-        if name in config['sources'][source_type]:
-            return jsonify({'error': f'La fuente "{source_type}/{name}" ya existe'}), 409
+        env_key = _source_env_key(source_type, name)
 
-        config['sources'][source_type][name] = source_config
-        write_yaml(CONNECTION_PATH, config)
-        return jsonify({'message': f'Fuente "{source_type}/{name}" agregada'}), 201
+        # Check for duplicate
+        if _env_get(env_key):
+            return jsonify({'error': f'Source "{source_type}/{name}" already exists'}), 409
+
+        # Write to .env
+        _env_set(env_key, json.dumps(source_config))
+
+        # Rebuild connection.yml sources section
+        _build_connection_yml()
+
+        return jsonify({'message': f'Source "{source_type}/{name}" added'}), 201
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/config/sources/<source_type>/<name>', methods=['DELETE'])
 def delete_config_source(source_type, name):
-    """Elimina una fuente de connection.yml"""
+    """Delete a source from .env"""
     try:
-        config = read_yaml(CONNECTION_PATH)
-        sources = config.get('sources', {})
+        env_key = _source_env_key(source_type, name)
+        if not _env_get(env_key):
+            return jsonify({'error': f'Source "{source_type}/{name}" not found'}), 404
 
-        if source_type not in sources or name not in sources.get(source_type, {}):
-            return jsonify({'error': f'Fuente "{source_type}/{name}" no encontrada'}), 404
+        _env_delete(env_key)
 
-        del sources[source_type][name]
-        if not sources[source_type]:
-            del sources[source_type]
-        write_yaml(CONNECTION_PATH, config)
-        return jsonify({'message': f'Fuente "{source_type}/{name}" eliminada'})
+        # Rebuild connection.yml sources section
+        _build_connection_yml()
+
+        return jsonify({'message': f'Source "{source_type}/{name}" deleted'})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
@@ -882,17 +1008,41 @@ def thehive_sync():
 _scan_state = {
     'running': False,
     'started_at': None,
-    'result': None,   # {status, returncode, stdout, stderr, message}
-    'logs': [],        # líneas de log en tiempo real
+    'result': None,   # {status, returncode, message}
+    'logs': [],        # log lines in real time
+    'current_scan_id': None,
 }
 _scan_lock = threading.Lock()
 
+# Per-scan events: {scan_id: [event_dict, ...]}
+_scan_events = {}
 
-def _run_scan_background(docker_path, sources=None):
-    """Ejecuta el scan en background y actualiza _scan_state"""
+
+def _run_scan_background(docker_path, sources=None, scan_id=None):
+    """Run the scanner in a background thread, update _scan_state and DB."""
     global _scan_state
+    start_time = datetime.now()
     try:
-        cmd = [docker_path, 'exec', 'hawk-scanner', 'python3', '-u', '/app/run_hawk_scanner.py']
+        # Inject all .env vars into scanner so connection.yml expansion works
+        # (covers SOURCE_*, SMTP_*, THEHIVE_*, SLACK_*, OLLAMA_*, etc.)
+        env_flags = []
+        try:
+            with open('/app/.env') as _ef:
+                for _line in _ef:
+                    _line = _line.strip()
+                    if not _line or _line.startswith('#') or '=' not in _line:
+                        continue
+                    _k, _, _v = _line.partition('=')
+                    _k = _k.strip()
+                    _v = _v.strip().strip("'").strip('"')
+                    if _k:
+                        env_flags.extend(['-e', f'{_k}={_v}'])
+        except Exception:
+            pass
+
+        cmd = [docker_path, 'exec'] + env_flags + [
+            'hawk-scanner', 'python3', '-u', '/app/run_hawk_scanner.py', '--events'
+        ]
         if sources:
             cmd.extend(['--sources', ','.join(sources)])
         process = subprocess.Popen(
@@ -900,30 +1050,133 @@ def _run_scan_background(docker_path, sources=None):
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True
         )
-        # Leer línea por línea para logs en tiempo real
+        # Read line by line for real-time logs
         for line in process.stdout:
             stripped = line.rstrip('\n')
-            if stripped:
+            if not stripped:
+                continue
+            # Detect structured events (prefixed with EVENT:)
+            if stripped.startswith('EVENT:'):
+                try:
+                    event = json.loads(stripped[6:])
+                    if scan_id:
+                        with _scan_lock:
+                            if scan_id not in _scan_events:
+                                _scan_events[scan_id] = []
+                            _scan_events[scan_id].append(event)
+                        # Update DB findings on summary event
+                        if event.get('type') == 'summary':
+                            try:
+                                conn = sqlite3.connect(DB_PATH)
+                                conn.execute(
+                                    'UPDATE scan_runs SET total_findings=?, new_findings=? WHERE scan_id=?',
+                                    (event.get('total', 0), event.get('new', 0), scan_id)
+                                )
+                                conn.commit()
+                                conn.close()
+                            except Exception:
+                                pass
+                except (json.JSONDecodeError, ValueError):
+                    with _scan_lock:
+                        _scan_state['logs'].append(stripped)
+            else:
                 with _scan_lock:
                     _scan_state['logs'].append(stripped)
 
         process.wait(timeout=300)
+        duration = (datetime.now() - start_time).total_seconds()
 
+        final_status = 'completed' if process.returncode == 0 else 'failed'
         with _scan_lock:
             _scan_state['running'] = False
             _scan_state['result'] = {
-                'status': 'completed' if process.returncode == 0 else 'error',
+                'status': final_status,
                 'returncode': process.returncode,
             }
+
+        # Update scan_runs in DB
+        if scan_id:
+            try:
+                events_json = json.dumps(_scan_events.get(scan_id, []))
+                conn = sqlite3.connect(DB_PATH)
+                conn.execute(
+                    '''UPDATE scan_runs
+                       SET status=?, completed_at=CURRENT_TIMESTAMP,
+                           duration_seconds=?, events=?
+                       WHERE scan_id=?''',
+                    (final_status, round(duration, 2), events_json, scan_id)
+                )
+                conn.commit()
+                conn.close()
+            except Exception as e:
+                print(f"[scan] DB update error: {e}")
+
     except subprocess.TimeoutExpired:
-        process.kill()
+        try:
+            process.kill()
+        except Exception:
+            pass
         with _scan_lock:
             _scan_state['running'] = False
-            _scan_state['result'] = {'status': 'timeout', 'message': 'Excedio el tiempo limite (5min)'}
+            _scan_state['result'] = {'status': 'timeout', 'message': 'Exceeded time limit (5min)'}
+        if scan_id:
+            try:
+                conn = sqlite3.connect(DB_PATH)
+                conn.execute(
+                    "UPDATE scan_runs SET status='timeout', completed_at=CURRENT_TIMESTAMP WHERE scan_id=?",
+                    (scan_id,)
+                )
+                conn.commit()
+                conn.close()
+            except Exception:
+                pass
     except Exception as e:
         with _scan_lock:
             _scan_state['running'] = False
             _scan_state['result'] = {'status': 'error', 'message': str(e)}
+        if scan_id:
+            try:
+                conn = sqlite3.connect(DB_PATH)
+                conn.execute(
+                    "UPDATE scan_runs SET status='error', completed_at=CURRENT_TIMESTAMP WHERE scan_id=?",
+                    (scan_id,)
+                )
+                conn.commit()
+                conn.close()
+            except Exception:
+                pass
+
+
+def _start_scan(docker_path, sources=None):
+    """Helper: set scan state and launch background thread with a new scan_id."""
+    global _scan_state
+    scan_id = uuid.uuid4().hex
+    with _scan_lock:
+        _scan_state['running'] = True
+        _scan_state['started_at'] = datetime.now().isoformat()
+        _scan_state['result'] = None
+        _scan_state['logs'] = []
+        _scan_state['current_scan_id'] = scan_id
+
+    # Insert into scan_runs DB
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        conn.execute(
+            'INSERT OR IGNORE INTO scan_runs (scan_id, status, sources) VALUES (?, ?, ?)',
+            (scan_id, 'running', json.dumps(sources or []))
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print(f"[scan] DB insert error: {e}")
+
+    thread = threading.Thread(
+        target=_run_scan_background,
+        args=(docker_path, sources, scan_id),
+        daemon=True
+    )
+    thread.start()
+    return scan_id
 
 
 def _scheduled_scan():
@@ -937,27 +1190,19 @@ def _scheduled_scan():
     if not docker_path:
         print("[scheduler] Docker not found")
         return
-    
-    # Leer fuentes configuradas del scheduler
+
+    # Read configured sources from scheduler section
     sources = None
     try:
         config = read_yaml(CONNECTION_PATH)
         sched = config.get('scheduler', {})
-        sources = sched.get('sources', [])
-        if not sources:
-            sources = None  # Escanea todas si no hay fuentes configuradas
+        sources = sched.get('sources', []) or None
     except Exception:
         sources = None
-    
-    with _scan_lock:
-        _scan_state['running'] = True
-        _scan_state['started_at'] = datetime.now().isoformat()
-        _scan_state['result'] = None
-        _scan_state['logs'] = []
-    thread = threading.Thread(target=_run_scan_background, args=(docker_path, sources), daemon=True)
-    thread.start()
-    source_msg = f"fuentes: {sources}" if sources else "todas las fuentes"
-    print(f"[scheduler] Scan triggered at {datetime.now().isoformat()} ({source_msg})")
+
+    scan_id = _start_scan(docker_path, sources)
+    source_msg = f"sources: {sources}" if sources else "all sources"
+    print(f"[scheduler] Scan triggered at {datetime.now().isoformat()} ({source_msg}) scan_id={scan_id}")
 
 
 def _init_scheduler():
@@ -975,43 +1220,33 @@ def _init_scheduler():
 
 @app.route('/api/scanner/run', methods=['POST'])
 def scanner_run():
-    """Inicia el scanner en background y retorna inmediatamente"""
+    """Start the scanner in background, return scan_id immediately."""
     global _scan_state
 
     with _scan_lock:
         if _scan_state['running']:
-            return jsonify({'status': 'already_running', 'message': 'Ya hay un escaneo en curso'}), 409
+            return jsonify({
+                'status': 'already_running',
+                'message': 'A scan is already in progress',
+                'scan_id': _scan_state.get('current_scan_id')
+            }), 409
 
-    docker_path = shutil.which('docker')  # shutil imported at top
+    docker_path = shutil.which('docker')
     if not docker_path:
-        return jsonify({
-            'status': 'error',
-            'message': 'Docker no encontrado en el PATH.'
-        }), 500
+        return jsonify({'status': 'error', 'message': 'Docker not found in PATH'}), 500
 
-    # Leer fuentes seleccionadas del body
     data = request.get_json() or {}
-    sources = data.get('sources')  # Lista de fuentes, ej: ['mysql', 's3']
+    sources = data.get('sources')  # Optional list: ['mysql', 's3']
 
-    with _scan_lock:
-        _scan_state['running'] = True
-        _scan_state['started_at'] = datetime.now().isoformat()
-        _scan_state['result'] = None
-        _scan_state['logs'] = []
-
-    thread = threading.Thread(target=_run_scan_background, args=(docker_path, sources), daemon=True)
-    thread.start()
-
+    scan_id = _start_scan(docker_path, sources)
     source_msg = f" ({', '.join(sources)})" if sources else ""
-    return jsonify({'status': 'started', 'message': f'Escaneo iniciado{source_msg}'})
+    return jsonify({'status': 'started', 'scan_id': scan_id, 'message': f'Scan started{source_msg}'})
 
 
 @app.route('/api/scanner/status', methods=['GET'])
 def scanner_status():
-    """Retorna estado del scan: running, logs nuevos, resultado"""
-    # Parámetro para paginación de logs (el frontend pide desde línea N)
+    """Return scan status: running, new logs, result (backward-compat polling)"""
     since = request.args.get('since', 0, type=int)
-
     with _scan_lock:
         new_logs = _scan_state['logs'][since:]
         return jsonify({
@@ -1020,7 +1255,125 @@ def scanner_status():
             'result': _scan_state['result'],
             'logs': new_logs,
             'total_logs': len(_scan_state['logs']),
+            'scan_id': _scan_state.get('current_scan_id'),
         })
+
+
+@app.route('/api/scanner/stream', methods=['GET'])
+def scanner_stream():
+    """SSE stream of scan events for a given scan_id."""
+    scan_id = request.args.get('scan_id')
+    if not scan_id:
+        return jsonify({'error': 'scan_id is required'}), 400
+
+    def generate():
+        last_idx = 0
+        # Emit any already-buffered events
+        while True:
+            with _scan_lock:
+                events = _scan_events.get(scan_id, [])
+                new_events = events[last_idx:]
+                last_idx = len(events)
+                still_running = _scan_state['running'] and _scan_state.get('current_scan_id') == scan_id
+
+            for event in new_events:
+                yield f"data: {json.dumps(event)}\n\n"
+
+            # Check if scan is done
+            if not still_running:
+                # Emit any remaining events
+                with _scan_lock:
+                    events = _scan_events.get(scan_id, [])
+                    remaining = events[last_idx:]
+                for event in remaining:
+                    yield f"data: {json.dumps(event)}\n\n"
+                break
+
+            time.sleep(0.4)
+
+    return Response(
+        generate(),
+        mimetype='text/event-stream',
+        headers={
+            'Cache-Control': 'no-cache',
+            'X-Accel-Buffering': 'no',
+            'Connection': 'keep-alive',
+        }
+    )
+
+
+@app.route('/api/scanner/history', methods=['GET'])
+def scanner_history():
+    """List past scan runs."""
+    try:
+        limit = request.args.get('limit', 50, type=int)
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            'SELECT * FROM scan_runs ORDER BY started_at DESC LIMIT ?', (limit,)
+        )
+        rows = cursor.fetchall()
+        conn.close()
+        scans = []
+        for row in rows:
+            scans.append({
+                'id': row['id'],
+                'scan_id': row['scan_id'],
+                'started_at': row['started_at'],
+                'completed_at': row['completed_at'],
+                'status': row['status'],
+                'sources': json.loads(row['sources']) if row['sources'] else [],
+                'total_findings': row['total_findings'],
+                'new_findings': row['new_findings'],
+                'duration_seconds': row['duration_seconds'],
+            })
+        return jsonify({'scans': scans})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/scanner/history/<scan_id>', methods=['DELETE'])
+def scanner_history_delete(scan_id):
+    """Delete a scan run from history."""
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute('DELETE FROM scan_runs WHERE scan_id = ?', (scan_id,))
+        if cursor.rowcount == 0:
+            conn.close()
+            return jsonify({'error': 'Scan not found'}), 404
+        conn.commit()
+        conn.close()
+        return jsonify({'message': 'Scan deleted'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/scanner/history/<scan_id>', methods=['GET'])
+def scanner_history_detail(scan_id):
+    """Get detail of a specific scan run including events."""
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute('SELECT * FROM scan_runs WHERE scan_id = ?', (scan_id,))
+        row = cursor.fetchone()
+        conn.close()
+        if not row:
+            return jsonify({'error': 'Scan not found'}), 404
+        return jsonify({
+            'id': row['id'],
+            'scan_id': row['scan_id'],
+            'started_at': row['started_at'],
+            'completed_at': row['completed_at'],
+            'status': row['status'],
+            'sources': json.loads(row['sources']) if row['sources'] else [],
+            'total_findings': row['total_findings'],
+            'new_findings': row['new_findings'],
+            'duration_seconds': row['duration_seconds'],
+            'events': json.loads(row['events']) if row['events'] else [],
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 # ==========================================
@@ -1112,56 +1465,54 @@ def resolve_endpoint(url):
 
 @app.route('/api/config/sources/health', methods=['GET'])
 def sources_health():
-    """Verifica conectividad de cada fuente configurada"""
+    """Check connectivity of each configured source (reads from SOURCE_* env vars)"""
     try:
-        config = read_yaml(CONNECTION_PATH)
-        sources_config = config.get('sources', {})
+        sources_list = _get_sources_from_env()
         results = []
 
-        for source_type, instances in sources_config.items():
-            if not isinstance(instances, dict):
-                continue
-            for name, cfg in instances.items():
-                entry = {'type': source_type, 'name': name, 'status': 'error', 'message': ''}
-                try:
-                    if source_type == 'mysql':
-                        host = resolve_host(cfg.get('host', 'localhost'))
-                        port = int(cfg.get('port', 3306))
-                        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                        s.settimeout(3)
-                        s.connect((host, port))
-                        s.close()
-                        entry['status'] = 'connected'
-                        entry['message'] = f'{host}:{port} accesible'
-                    elif source_type == 's3':
-                        endpoint = cfg.get('endpoint_url', '')
-                        bucket = cfg.get('bucket_name', '')
-                        if endpoint and bucket:
-                            endpoint = resolve_endpoint(endpoint)
-                            # Check bucket specifically, not just endpoint
-                            bucket_url = f"{endpoint.rstrip('/')}/{bucket}"
-                            r = requests.get(bucket_url, timeout=3)
-                            if r.status_code == 200:
-                                entry['status'] = 'connected'
-                                entry['message'] = f'Bucket "{bucket}" accesible'
-                            elif r.status_code == 404:
-                                entry['status'] = 'error'
-                                entry['message'] = f'Bucket "{bucket}" no existe'
-                            else:
-                                entry['status'] = 'connected'
-                                entry['message'] = f'Bucket responde ({r.status_code})'
-                        elif not endpoint:
-                            entry['message'] = 'No endpoint_url configurado'
+        for source in sources_list:
+            source_type = source['type']
+            name = source['name']
+            cfg = source['config']
+            entry = {'type': source_type, 'name': name, 'status': 'error', 'message': ''}
+            try:
+                if source_type == 'mysql':
+                    host = resolve_host(cfg.get('host', 'localhost'))
+                    port = int(cfg.get('port', 3306))
+                    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    s.settimeout(3)
+                    s.connect((host, port))
+                    s.close()
+                    entry['status'] = 'connected'
+                    entry['message'] = f'{host}:{port} reachable'
+                elif source_type == 's3':
+                    endpoint = cfg.get('endpoint_url', '')
+                    bucket = cfg.get('bucket_name', '')
+                    if endpoint and bucket:
+                        endpoint = resolve_endpoint(endpoint)
+                        bucket_url = f"{endpoint.rstrip('/')}/{bucket}"
+                        r = requests.get(bucket_url, timeout=3)
+                        if r.status_code == 200:
+                            entry['status'] = 'connected'
+                            entry['message'] = f'Bucket "{bucket}" reachable'
+                        elif r.status_code == 404:
+                            entry['status'] = 'error'
+                            entry['message'] = f'Bucket "{bucket}" not found'
                         else:
-                            entry['message'] = 'No bucket_name configurado'
-                    elif source_type in ('gdrive', 'onedrive'):
-                        entry['status'] = 'configured'
-                        entry['message'] = 'Configurado (verificacion requiere autenticacion)'
+                            entry['status'] = 'connected'
+                            entry['message'] = f'Bucket responds ({r.status_code})'
+                    elif not endpoint:
+                        entry['message'] = 'No endpoint_url configured'
                     else:
-                        entry['message'] = 'Tipo no soportado para health check'
-                except Exception as e:
-                    entry['message'] = str(e)
-                results.append(entry)
+                        entry['message'] = 'No bucket_name configured'
+                elif source_type in ('gdrive', 'onedrive'):
+                    entry['status'] = 'configured'
+                    entry['message'] = 'Configured (verification requires authentication)'
+                else:
+                    entry['message'] = 'Type not supported for health check'
+            except Exception as e:
+                entry['message'] = str(e)
+            results.append(entry)
 
         return jsonify({'sources': results})
     except Exception as e:
@@ -1449,20 +1800,18 @@ def get_connection_config():
 import uuid
 
 def _run_scheduled_scan_with_sources(sources=None):
-    """Wrapper para ejecutar scan con fuentes específicas"""
+    """Wrapper to run scan with specific sources (used by APScheduler jobs)."""
     docker_path = shutil.which('docker')
     if not docker_path:
         print("[scheduler] Docker not found")
         return
     with _scan_lock:
-        _scan_state['running'] = True
-        _scan_state['started_at'] = datetime.now().isoformat()
-        _scan_state['result'] = None
-        _scan_state['logs'] = []
-    thread = threading.Thread(target=_run_scan_background, args=(docker_path, sources), daemon=True)
-    thread.start()
-    source_msg = f"fuentes: {sources}" if sources else "todas las fuentes"
-    print(f"[scheduler] Scan triggered ({source_msg})")
+        if _scan_state['running']:
+            print("[scheduler] Scan already running, skipping")
+            return
+    scan_id = _start_scan(docker_path, sources)
+    source_msg = f"sources: {sources}" if sources else "all sources"
+    print(f"[scheduler] Scan triggered ({source_msg}) scan_id={scan_id}")
 
 
 @app.route('/api/scheduler/jobs', methods=['GET'])
@@ -1644,7 +1993,8 @@ def validate_regex():
         return jsonify({'error': str(e)}), 500
 
 
-# Initialize scheduler from config on app startup
+# Initialize DB tables and scheduler on app startup
+_init_db_tables()
 _init_scheduler()
 
 

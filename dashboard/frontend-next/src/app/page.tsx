@@ -1,396 +1,265 @@
 "use client";
 
-import { useState } from "react";
-import { StatsCard } from "@/components/stats-card";
-import { SeverityBadge, StatusBadge } from "@/components/severity-badge";
-import { useStats, useAlerts } from "@/hooks/use-api";
-import { Skeleton } from "@/components/ui/skeleton";
-import { ScannerButton } from "@/components/scanner-button";
-import { Button } from "@/components/ui/button";
+import { useStats } from "@/hooks/use-api";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
-  CardTitle,
+  CardFooter,
 } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  AlertTriangle,
-  ShieldAlert,
-  Database,
-  RefreshCw,
-  CheckCircle,
-  Download,
-  FileSpreadsheet,
-  FileText,
-  File,
-  TrendingUp,
-  Target,
-  Clock,
-} from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@/components/ui/badge";
 import { SeverityDonutChart } from "@/components/severity-donut-chart";
-import { TimelineChart } from "@/components/timeline-chart";
 import { SourcesBarChart } from "@/components/sources-bar-chart";
-import { DataTypesPipeline } from "@/components/data-types-pipeline";
-import { toast } from "sonner";
-
-const COLORS = {
-  CRITICAL: "#ef4444",
-  HIGH: "#f97316",
-  MEDIUM: "#eab308",
-  LOW: "#22c55e",
-};
+import {
+  TrendingUp,
+  TrendingDown,
+  Clock,
+  AlertTriangle,
+  ShieldCheck,
+  RotateCcw,
+} from "lucide-react";
 
 export default function DashboardPage() {
-  const { data: stats, loading: statsLoading, refetch: refetchStats } = useStats();
-  const { data: alertsData, loading: alertsLoading, refetch: refetchAlerts } = useAlerts(undefined, undefined, undefined, true);
-  
-  // Filtros
-  const [severityFilter, setSeverityFilter] = useState<string>("ALL");
-  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const { data, loading } = useStats();
 
-  const severityData = stats
-    ? Object.entries(stats.by_severity).map(([name, value]) => ({
-        name,
-        value,
-        color: COLORS[name as keyof typeof COLORS] || "#8884d8",
-      }))
-    : [];
+  const riskScore = data?.risk_score ?? 0;
+  const remediationRate = data?.remediation_rate ?? 0;
+  const mttrHours = data?.mttr_hours ?? 0;
+  const totalAlerts = data?.total_alerts ?? 0;
+  const criticalPending = data?.critical_pending ?? 0;
 
-  const sourceData = stats
-    ? Object.entries(stats.by_source).map(([name, value]) => ({
-        name,
-        value,
-      }))
-    : [];
+  const riskColor =
+    riskScore >= 75
+      ? "text-red-500"
+      : riskScore >= 50
+      ? "text-orange-500"
+      : "text-green-500";
 
-  // Filtrar alertas
-  const filteredAlerts = alertsData?.alerts.filter((alert) => {
-    if (severityFilter !== "ALL" && alert.severity !== severityFilter) return false;
-    if (statusFilter !== "ALL" && alert.status !== statusFilter) return false;
-    return true;
-  }) || [];
-
-  // Exportar datos
-  const exportData = (format: 'csv' | 'json') => {
-    if (!filteredAlerts.length) {
-      toast.error("No hay alertas para exportar");
-      return;
-    }
-    
-    const params = new URLSearchParams();
-    if (severityFilter !== "ALL") params.append("severity", severityFilter);
-    if (statusFilter !== "ALL") params.append("status", statusFilter);
-    params.append("format", format);
-    
-    window.open(`/api/alerts/export?${params.toString()}`, '_blank');
-    toast.success(`Exportando ${format.toUpperCase()}...`);
-  };
+  const riskLevel =
+    riskScore >= 75
+      ? "CRITICAL"
+      : riskScore >= 50
+      ? "HIGH"
+      : riskScore >= 25
+      ? "MEDIUM"
+      : "LOW";
 
   return (
-    <div className="space-y-6">
-      {/* Actions Bar */}
-      <div className="flex items-center justify-end">
-        <ScannerButton onScanComplete={() => {
-          refetchStats();
-          refetchAlerts();
-        }} />
-      </div>
-
-      {/* Stats Grid */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {statsLoading ? (
-          <>
-            <Skeleton className="h-32" />
-            <Skeleton className="h-32" />
-            <Skeleton className="h-32" />
-            <Skeleton className="h-32" />
-          </>
-        ) : (
-          <>
-            <StatsCard
-              title="Total Alertas"
-              value={stats?.total_alerts || 0}
-              description="Hallazgos acumulados"
-              icon={AlertTriangle}
-              color="blue"
-            />
-            <StatsCard
-              title="Alertas Prioritarias"
-              value={stats?.critical_pending || 0}
-              description={`${stats?.by_severity?.CRITICAL || 0} Críticas + ${stats?.by_severity?.HIGH || 0} Altas`}
-              icon={ShieldAlert}
-              color="red"
-            />
-            <StatsCard
-              title="Fuentes Monitoreadas"
-              value={Object.keys(stats?.by_source || {}).length}
-              description="Bases de datos y buckets"
-              icon={Database}
-              color="purple"
-            />
-            <StatsCard
-              title="Re-aperturas"
-              value={stats?.total_reopens || 0}
-              description="Alertas re-abiertas"
-              icon={RefreshCw}
-              color="orange"
-            />
-          </>
-        )}
-      </div>
-
-      {/* KPIs Avanzados - Risk Score, Remediation Rate, MTTR */}
-      <div className="grid gap-4 md:grid-cols-3">
-        {statsLoading ? (
-          <>
-            <Skeleton className="h-28" />
-            <Skeleton className="h-28" />
-            <Skeleton className="h-28" />
-          </>
-        ) : (
-          <>
-            <Card className="bg-gradient-to-br from-red-50 to-orange-50 border-red-200">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-red-600">Data Risk Score</p>
-                    <p className="text-3xl font-bold text-red-700 mt-1">{stats?.risk_score || 0}</p>
-                    <p className="text-xs text-red-500 mt-1">
-                      Crit×10 + High×5 + Med×2 + Low×1
-                    </p>
-                  </div>
-                  <div className="h-12 w-12 bg-red-100 rounded-full flex items-center justify-center">
-                    <TrendingUp className="h-6 w-6 text-red-600" />
-                  </div>
-                </div>
-                {stats?.risk_score && stats.risk_score > 100 && (
-                  <div className="mt-3 text-xs bg-red-200 text-red-800 px-2 py-1 rounded">
-                    🔴 Riesgo Elevado - Accion Requerida
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            <Card className="bg-gradient-to-br from-green-50 to-emerald-50 border-green-200">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-green-600">Remediation Rate</p>
-                    <p className="text-3xl font-bold text-green-700 mt-1">{stats?.remediation_rate || 0}%</p>
-                    <p className="text-xs text-green-500 mt-1">
-                      Hallazgos cerrados / Total
-                    </p>
-                  </div>
-                  <div className="h-12 w-12 bg-green-100 rounded-full flex items-center justify-center">
-                    <Target className="h-6 w-6 text-green-600" />
-                  </div>
-                </div>
-                <div className="mt-3">
-                  <div className="w-full bg-green-200 rounded-full h-2">
-                    <div 
-                      className="bg-green-600 h-2 rounded-full transition-all"
-                      style={{ width: `${Math.min(stats?.remediation_rate || 0, 100)}%` }}
-                    />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-gradient-to-br from-blue-50 to-cyan-50 border-blue-200">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-blue-600">MTTR</p>
-                    <p className="text-3xl font-bold text-blue-700 mt-1">
-                      {stats?.mttr_hours || 0}h
-                    </p>
-                    <p className="text-xs text-blue-500 mt-1">
-                      Tiempo medio de resolucion
-                    </p>
-                  </div>
-                  <div className="h-12 w-12 bg-blue-100 rounded-full flex items-center justify-center">
-                    <Clock className="h-6 w-6 text-blue-600" />
-                  </div>
-                </div>
-                {stats?.mttr_hours && stats.mttr_hours > 24 && (
-                  <div className="mt-3 text-xs bg-blue-200 text-blue-800 px-2 py-1 rounded">
-                    ⚠️ MTTR elevado - Revisar proceso
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </>
-        )}
-      </div>
-
-      {/* ROW 1: Alertas por Severidad + Top Tipos de Datos */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {/* Alertas por Severidad */}
-        <SeverityDonutChart
-          data={severityData}
-          total={stats?.total_alerts || 0}
-          loading={statsLoading}
-        />
-        
-        {/* Tipos de Datos Detectados */}
-        <DataTypesPipeline 
-          data={stats?.top_patterns || []} 
-          loading={statsLoading} 
-        />
-      </div>
-
-      {/* ROW 2: Timeline + Sources + Exposure Trend */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        {/* Timeline de Detecciones (30 días) */}
-        <TimelineChart />
-        
-        {/* Alertas por Fuente */}
-        <SourcesBarChart data={sourceData} loading={statsLoading} />
-        
-        {/* Tendencia de Exposicion */}
-        <Card className="h-full">
-          <CardHeader>
-            <CardTitle className="text-sm font-medium">Tendencia de Exposicion</CardTitle>
+    <div className="space-y-4">
+      {/* Metric Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {/* Card 1 - Total Alerts */}
+        <Card className="bg-gradient-to-t from-primary/5 to-card rounded-xl shadow-sm">
+          <CardHeader className="pb-2 p-4">
+            <p className="text-sm text-muted-foreground">Total Alerts</p>
           </CardHeader>
-          <CardContent className="flex items-center justify-center h-[240px] text-muted-foreground">
-            <div className="text-center">
-              <TrendingUp className="h-12 w-12 mx-auto mb-2 opacity-50" />
-              <p className="text-sm">Proximamente: Evolucion temporal</p>
-            </div>
+          <CardContent className="px-4 pb-2 pt-0">
+            {loading ? (
+              <Skeleton className="h-9 w-24" />
+            ) : (
+              <div className="flex items-end gap-3">
+                <span className="text-3xl font-bold tabular-nums">{totalAlerts}</span>
+                <Badge variant="destructive" className="mb-1 flex items-center gap-1">
+                  <TrendingUp className="h-3 w-3" />
+                  {criticalPending} critical
+                </Badge>
+              </div>
+            )}
+          </CardContent>
+          <CardFooter className="px-4 pb-4 pt-0">
+            <span className="text-xs text-muted-foreground">active findings across all sources</span>
+          </CardFooter>
+        </Card>
+
+        {/* Card 2 - Risk Score */}
+        <Card className="bg-gradient-to-t from-primary/5 to-card rounded-xl shadow-sm">
+          <CardHeader className="pb-2 p-4">
+            <p className="text-sm text-muted-foreground">Risk Score</p>
+          </CardHeader>
+          <CardContent className="px-4 pb-2 pt-0">
+            {loading ? (
+              <Skeleton className="h-9 w-24" />
+            ) : (
+              <div className="flex items-end gap-3">
+                <span className={`text-3xl font-bold tabular-nums ${riskColor}`}>
+                  {riskScore}
+                </span>
+                <Badge
+                  variant={riskScore >= 75 ? "destructive" : "secondary"}
+                  className="mb-1"
+                >
+                  {riskLevel}
+                </Badge>
+              </div>
+            )}
+          </CardContent>
+          <CardFooter className="px-4 pb-4 pt-0">
+            <span className="text-xs text-muted-foreground">0 = safe · 100 = critical</span>
+          </CardFooter>
+        </Card>
+
+        {/* Card 3 - Remediation Rate */}
+        <Card className="bg-gradient-to-t from-primary/5 to-card rounded-xl shadow-sm">
+          <CardHeader className="pb-2 p-4">
+            <p className="text-sm text-muted-foreground">Remediation Rate</p>
+          </CardHeader>
+          <CardContent className="px-4 pb-2 pt-0">
+            {loading ? (
+              <Skeleton className="h-9 w-24" />
+            ) : (
+              <div className="flex items-end gap-3">
+                <span className="text-3xl font-bold tabular-nums">{remediationRate}%</span>
+                <Badge
+                  variant="secondary"
+                  className="mb-1 flex items-center gap-1"
+                >
+                  {remediationRate > 50 ? (
+                    <TrendingUp className="h-3 w-3 text-green-500" />
+                  ) : (
+                    <TrendingDown className="h-3 w-3 text-red-500" />
+                  )}
+                  {remediationRate > 50 ? "Good" : "Low"}
+                </Badge>
+              </div>
+            )}
+          </CardContent>
+          <CardFooter className="px-4 pb-4 pt-0">
+            <span className="text-xs text-muted-foreground">resolved / total alerts</span>
+          </CardFooter>
+        </Card>
+
+        {/* Card 4 - MTTR */}
+        <Card className="bg-gradient-to-t from-primary/5 to-card rounded-xl shadow-sm">
+          <CardHeader className="pb-2 p-4">
+            <p className="text-sm text-muted-foreground">MTTR</p>
+          </CardHeader>
+          <CardContent className="px-4 pb-2 pt-0">
+            {loading ? (
+              <Skeleton className="h-9 w-24" />
+            ) : (
+              <span className="text-3xl font-bold tabular-nums">{mttrHours}h</span>
+            )}
+          </CardContent>
+          <CardFooter className="px-4 pb-4 pt-0 flex items-center gap-1.5">
+            <Clock className="h-3 w-3 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground">mean time to remediate</span>
+          </CardFooter>
+        </Card>
+      </div>
+
+      {/* Charts row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="rounded-xl shadow-sm">
+          <CardHeader className="p-4 pb-2">
+            <h3 className="font-semibold text-sm flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-muted-foreground" />
+              Alerts by Severity
+            </h3>
+          </CardHeader>
+          <CardContent className="px-4 pb-4 pt-0">
+            {loading ? (
+              <Skeleton className="h-48 w-full" />
+            ) : (
+              <SeverityDonutChart
+                data={Object.entries(data?.by_severity ?? {}).map(([name, value]) => ({
+                  name,
+                  value,
+                  color:
+                    name === "CRITICAL"
+                      ? "#ef4444"
+                      : name === "HIGH"
+                      ? "#f97316"
+                      : name === "MEDIUM"
+                      ? "#eab308"
+                      : "#22c55e",
+                }))}
+                total={totalAlerts}
+              />
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="rounded-xl shadow-sm">
+          <CardHeader className="p-4 pb-2">
+            <h3 className="font-semibold text-sm flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-muted-foreground" />
+              Alerts by Source
+            </h3>
+          </CardHeader>
+          <CardContent className="px-4 pb-4 pt-0">
+            {loading ? (
+              <Skeleton className="h-48 w-full" />
+            ) : (
+              <SourcesBarChart
+                data={Object.entries(data?.by_source ?? {}).map(([name, value]) => ({
+                  name,
+                  value,
+                }))}
+              />
+            )}
           </CardContent>
         </Card>
       </div>
 
-      {/* Recent Alerts con filtros y exportación */}
-      <Card>
-        <CardHeader>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <CardTitle>Alertas Recientes</CardTitle>
-              <CardDescription>
-                Hallazgos del último escaneo
-              </CardDescription>
-            </div>
-            
-            {/* Filtros y Exportación */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Filtro Severidad */}
-              <Select value={severityFilter} onValueChange={setSeverityFilter}>
-                <SelectTrigger className="w-[130px]">
-                  <SelectValue placeholder="Severidad" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">Todas</SelectItem>
-                  <SelectItem value="CRITICAL">Critical</SelectItem>
-                  <SelectItem value="HIGH">High</SelectItem>
-                  <SelectItem value="MEDIUM">Medium</SelectItem>
-                  <SelectItem value="LOW">Low</SelectItem>
-                </SelectContent>
-              </Select>
+      {/* Bottom lists row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Top Patterns */}
+        <Card className="rounded-xl shadow-sm">
+          <CardHeader className="p-4 pb-2">
+            <h3 className="font-semibold text-sm flex items-center gap-2">
+              <RotateCcw className="h-4 w-4 text-muted-foreground" />
+              Top Patterns
+            </h3>
+          </CardHeader>
+          <CardContent className="px-4 pb-4 pt-0">
+            {loading ? (
+              <Skeleton className="h-32 w-full" />
+            ) : (data?.top_patterns?.length ?? 0) > 0 ? (
+              <ul className="space-y-2">
+                {data!.top_patterns.map((p) => (
+                  <li
+                    key={p.name}
+                    className="flex items-center justify-between text-sm"
+                  >
+                    <span className="truncate max-w-[200px] text-muted-foreground">{p.name}</span>
+                    <Badge variant="secondary">{p.count}</Badge>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">No patterns found</p>
+            )}
+          </CardContent>
+        </Card>
 
-              {/* Filtro Estado */}
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-[130px]">
-                  <SelectValue placeholder="Estado" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">Todos</SelectItem>
-                  <SelectItem value="NEW">Nuevo</SelectItem>
-                  <SelectItem value="SENT">Enviado</SelectItem>
-                  <SelectItem value="ACKNOWLEDGED">Ack</SelectItem>
-                  <SelectItem value="CLOSED">Cerrado</SelectItem>
-                </SelectContent>
-              </Select>
-
-              {/* Exportar CSV */}
-              <Button 
-                variant="outline" 
-                size="icon"
-                onClick={() => exportData('csv')}
-                title="Exportar CSV"
-              >
-                <FileSpreadsheet className="h-4 w-4" />
-              </Button>
-
-              {/* Exportar JSON */}
-              <Button 
-                variant="outline" 
-                size="icon"
-                onClick={() => exportData('json')}
-                title="Exportar JSON"
-              >
-                <FileText className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {alertsLoading ? (
-            <Skeleton className="h-48" />
-          ) : filteredAlerts.length > 0 ? (
-            <>
-              <div className="mb-2 text-sm text-muted-foreground">
-                Mostrando {filteredAlerts.length} alertas
-              </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Patrón</TableHead>
-                    <TableHead>Fuente</TableHead>
-                    <TableHead>Ubicación</TableHead>
-                    <TableHead>Severidad</TableHead>
-                    <TableHead>Estado</TableHead>
-                    <TableHead>Fecha</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredAlerts.slice(0, 10).map((alert) => (
-                    <TableRow key={alert.alert_hash}>
-                      <TableCell className="font-medium">
-                        {alert.pattern_name}
-                      </TableCell>
-                      <TableCell>{alert.data_source}</TableCell>
-                      <TableCell className="max-w-[200px] truncate">
-                        {alert.location}
-                      </TableCell>
-                      <TableCell>
-                        <SeverityBadge severity={alert.severity} />
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={alert.status} />
-                      </TableCell>
-                      <TableCell>
-                        {new Date(alert.first_seen).toLocaleDateString()}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </>
-          ) : (
-            <div className="flex h-32 items-center justify-center text-muted-foreground">
-              <CheckCircle className="mr-2 h-5 w-5" />
-              No hay alertas con los filtros seleccionados
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        {/* Alert Status */}
+        <Card className="rounded-xl shadow-sm">
+          <CardHeader className="p-4 pb-2">
+            <h3 className="font-semibold text-sm flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+              Alert Status
+            </h3>
+          </CardHeader>
+          <CardContent className="px-4 pb-4 pt-0">
+            {loading ? (
+              <Skeleton className="h-32 w-full" />
+            ) : (
+              <ul className="space-y-2">
+                {Object.entries(data?.by_status ?? {}).map(([status, count]) => (
+                  <li
+                    key={status}
+                    className="flex items-center justify-between text-sm"
+                  >
+                    <span className="capitalize text-muted-foreground">{status.toLowerCase()}</span>
+                    <Badge variant="outline">{count}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

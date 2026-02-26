@@ -51,7 +51,7 @@ function formatDate(ts: number | string | undefined): string {
   if (!ts) return "N/A";
   // TheHive puede enviar timestamps en milisegundos o ISO strings
   const date = typeof ts === "string" ? new Date(ts) : new Date(ts);
-  return date.toLocaleDateString("es-ES", {
+  return date.toLocaleDateString("en-US", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -97,16 +97,16 @@ export default function CasesPage() {
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Briefcase className="h-12 w-12 text-muted-foreground mb-4" />
-            <CardTitle className="mb-2">TheHive no configurado</CardTitle>
+            <CardTitle className="mb-2">TheHive not configured</CardTitle>
             <CardDescription className="text-center max-w-md mb-4">
-              Configure la conexion con TheHive para gestionar casos de seguridad.
+              Configure the connection with TheHive to manage security cases.
             </CardDescription>
             <Button variant="outline" onClick={() => window.location.href = '/settings'}>
-              Configurar conexion
+              Configure connection
             </Button>
             <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Verificando estado...
+              Checking status...
             </div>
           </CardContent>
         </Card>
@@ -121,19 +121,19 @@ export default function CasesPage() {
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Briefcase className="h-12 w-12 text-muted-foreground mb-4" />
-            <CardTitle className="mb-2">TheHive deshabilitado</CardTitle>
+            <CardTitle className="mb-2">TheHive disabled</CardTitle>
             <CardDescription className="text-center max-w-md mb-4">
-              La integracion con TheHive esta deshabilitada en la configuracion de notificaciones.
-              Los casos no se sincronizaran hasta que lo habilites.
+              The TheHive integration is disabled in notification settings.
+              Cases will not sync until you enable it.
             </CardDescription>
             <div className="flex items-center gap-4">
               <Button variant="outline" onClick={() => window.location.href = '/settings'}>
-                Ir a Configuracion
+                Go to Settings
               </Button>
             </div>
             <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Verificando estado...
+              Checking status...
             </div>
           </CardContent>
         </Card>
@@ -148,7 +148,7 @@ export default function CasesPage() {
       toast.success(result.message);
       refetch();
     } catch (error) {
-      toast.error("Error al sincronizar con TheHive");
+      toast.error("Error syncing with TheHive");
     } finally {
       setSyncing(false);
     }
@@ -176,7 +176,7 @@ export default function CasesPage() {
         return (
           <Badge variant="outline" className="text-green-600 border-green-600">
             <CheckCircle className="mr-1 h-3 w-3" />
-            Conectado
+            Connected
           </Badge>
         );
       case 'missing_credentials':
@@ -205,7 +205,7 @@ export default function CasesPage() {
         return (
           <Badge variant="outline" className="text-red-600 border-red-600" title={statusData?.message}>
             <XCircle className="mr-1 h-3 w-3" />
-            Desconectado
+            Disconnected
           </Badge>
         );
     }
@@ -216,7 +216,7 @@ export default function CasesPage() {
       <div className="flex items-center justify-end">
         <Button onClick={handleSync} disabled={syncing || !isConnected}>
           <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-          Sincronizar Alertas
+          Sync Alerts
         </Button>
       </div>
 
@@ -225,7 +225,7 @@ export default function CasesPage() {
         <CardContent className="p-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-medium">Estado de The Hive:</span>
+              <span className="text-sm font-medium">TheHive Status:</span>
               {renderStatusBadge()}
             </div>
           </div>
@@ -238,34 +238,34 @@ export default function CasesPage() {
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2">
               <Filter className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm font-medium">Filtrar por:</span>
+              <span className="text-sm font-medium">Filter by:</span>
             </div>
             <Select value={severityFilter} onValueChange={setSeverityFilter}>
               <SelectTrigger className="w-[140px]">
-                <SelectValue placeholder="Severidad" />
+                <SelectValue placeholder="Severity" />
               </SelectTrigger>
               <SelectContent>
                 {SEVERITY_FILTERS.map((s) => (
                   <SelectItem key={s} value={s}>
-                    {s === "ALL" ? "Todas las severidades" : s}
+                    {s === "ALL" ? "All severities" : s}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-[140px]">
-                <SelectValue placeholder="Estado" />
+                <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
                 {STATUS_FILTERS.map((s) => (
                   <SelectItem key={s} value={s}>
-                    {s === "ALL" ? "Todos los estados" : s}
+                    {s === "ALL" ? "All statuses" : s}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <span className="text-sm text-muted-foreground ml-auto">
-              Mostrando {filteredCases.length} de {casesData?.cases?.length || 0} casos
+              Showing {filteredCases.length} of {casesData?.cases?.length || 0} cases
             </span>
           </div>
         </CardContent>
@@ -276,10 +276,10 @@ export default function CasesPage() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <Briefcase className="h-5 w-5" />
-            <CardTitle>Casos en TheHive</CardTitle>
+            <CardTitle>Cases in TheHive</CardTitle>
           </div>
           <CardDescription>
-            {casesData?.cases?.length || 0} casos totales
+            {casesData?.cases?.length || 0} total cases
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -289,11 +289,11 @@ export default function CasesPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Fuente</TableHead>
-                  <TableHead>Hallazgo</TableHead>
-                  <TableHead>Severidad</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead>Creado</TableHead>
+                  <TableHead>Source</TableHead>
+                  <TableHead>Finding</TableHead>
+                  <TableHead>Severity</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Created</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -344,7 +344,7 @@ export default function CasesPage() {
             </Table>
           ) : (
             <div className="flex h-32 items-center justify-center text-muted-foreground">
-              No hay casos que coincidan con los filtros
+              No cases match the current filters
             </div>
           )}
         </CardContent>
