@@ -29,7 +29,6 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LiveIndicator } from "@/components/live-indicator";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import {
   useScanHistory,
@@ -242,22 +241,28 @@ function LiveScanPanel({
       {/* Progress Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
-          <LiveIndicator
-            status={isRunning ? "scanning" : "online"}
-            label={isRunning ? "Scanning" : connected ? "Live" : "Disconnected"}
-          />
-          {isRunning && !completed && (
-            <div className="flex items-center gap-3">
-              <ProgressBar value={progress} size="sm" className="w-32" />
-              <span className="text-xs text-muted-foreground font-mono">
-                {findingsCount} findings
-              </span>
-            </div>
-          )}
-          {completed && events.length > 0 && (
-            <Badge variant="outline" className="text-green-400 border-green-500/30">
-              <CheckCircle className="h-3 w-3 mr-1" />
+          {isRunning && !completed ? (
+            <>
+              <Badge variant="outline" className="text-[10px] uppercase text-cyber-cyan border-cyber-cyan/30 bg-cyber-cyan/10 gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-cyber-cyan animate-pulse" />
+                Scanning
+              </Badge>
+              <div className="flex items-center gap-3">
+                <ProgressBar value={progress} size="sm" className="w-32" />
+                <span className="text-xs text-muted-foreground font-mono">
+                  {findingsCount} findings
+                </span>
+              </div>
+            </>
+          ) : completed ? (
+            <Badge variant="outline" className="text-[10px] uppercase text-green-400 border-green-500/30 bg-green-500/10 gap-1.5">
+              <CheckCircle className="h-3 w-3" />
               Completed
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="text-[10px] uppercase text-muted-foreground border-cyber-border/50 gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-green-400" />
+              Live
             </Badge>
           )}
         </div>
@@ -782,7 +787,8 @@ export default function ScansPage() {
             icon={<Activity className="h-4 w-4 text-cyber-cyan" />}
             action={
               running && (
-                <Badge variant="outline" className="text-cyber-cyan border-cyber-cyan/30 animate-pulse">
+                <Badge variant="outline" className="text-[10px] uppercase text-cyber-cyan border-cyber-cyan/30 bg-cyber-cyan/10 animate-pulse gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-cyber-cyan" />
                   LIVE
                 </Badge>
               )
