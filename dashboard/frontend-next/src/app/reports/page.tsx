@@ -172,6 +172,40 @@ export default function ReportsPage() {
   const handleGenerate = async (format: "pdf" | "excel" | "json") => {
     setGeneratingFormat(format);
     try {
+      // Auto-generate AI analysis if not already available
+      let analysis = aiAnalysis;
+      if (!analysis) {
+        toast.info("Generating AI analysis...", { duration: 15000, id: "ai-toast" });
+        try {
+          const aiRes = await generateAiAnalysis({
+            type:      selectedType,
+            dateRange,
+            filters: {
+              severities: selectedSeverities.length > 0 ? selectedSeverities : undefined,
+              statuses:   selectedStatuses.length   > 0 ? selectedStatuses   : undefined,
+            },
+            stats: {
+              total_alerts: stats?.total_alerts ?? 0,
+              critical:     stats?.by_severity?.CRITICAL ?? 0,
+              high:         stats?.by_severity?.HIGH ?? 0,
+              medium:       stats?.by_severity?.MEDIUM ?? 0,
+              low:          stats?.by_severity?.LOW ?? 0,
+              by_source:    stats?.by_source ?? {},
+            },
+            alerts: alerts.slice(0, 20),
+          });
+          analysis = aiRes.analysis;
+          setAiAnalysis(analysis);
+          setAiModel(aiRes.model);
+          setAiDuration(aiRes.duration_ms);
+          toast.dismiss("ai-toast");
+        } catch {
+          // Ollama not available — generate report without analysis
+          toast.dismiss("ai-toast");
+          toast.warning("Ollama unavailable — generating report without AI analysis");
+        }
+      }
+
       const res = await generateReport({
         type: selectedType,
         format,
@@ -180,12 +214,10 @@ export default function ReportsPage() {
           severities: selectedSeverities.length > 0 ? selectedSeverities : undefined,
           statuses:   selectedStatuses.length   > 0 ? selectedStatuses   : undefined,
         },
-        aiAnalysis: aiAnalysis ?? undefined,
+        aiAnalysis: analysis ?? undefined,
       });
       toast.success(`${format.toUpperCase()} report generated`);
-      // Auto-download
       if (res.report_id) {
-        const rt = REPORT_TYPES.find(r => r.id === selectedType);
         const ext = FORMAT_EXT[format];
         const filename = `poirot-${selectedType}-${dateRange}.${ext}`;
         await downloadReport(res.report_id, format, filename);
