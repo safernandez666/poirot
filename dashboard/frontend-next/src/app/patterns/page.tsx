@@ -122,9 +122,9 @@ function PatternCard({
         style={{ backgroundColor: severity.color }}
       />
 
-      {/* Background glow on hover */}
+      {/* Background glow - always visible */}
       <div
-        className="absolute -right-10 -top-10 w-32 h-32 rounded-full blur-3xl opacity-0 group-hover:opacity-15 transition-opacity duration-500"
+        className="absolute -right-10 -top-10 w-32 h-32 rounded-full blur-3xl opacity-15 group-hover:opacity-25 transition-opacity duration-500"
         style={{ backgroundColor: severity.color }}
       />
 
@@ -253,7 +253,7 @@ function PatternStats({ patterns, loading }: { patterns: PatternData[]; loading?
           className="p-4 rounded-xl bg-cyber-dark border border-cyber-border relative overflow-hidden group hover:border-cyber-cyan/30 transition-colors"
         >
           <div
-            className="absolute -right-6 -top-6 w-20 h-20 rounded-full blur-2xl opacity-20 group-hover:opacity-30 transition-opacity"
+            className="absolute -right-6 -top-6 w-20 h-20 rounded-full blur-2xl opacity-15 group-hover:opacity-25 transition-opacity"
             style={{ backgroundColor: item.color }}
           />
           <div className="relative flex items-center gap-3">
