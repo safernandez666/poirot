@@ -16,13 +16,13 @@ const badgeVariants = cva(
         outline: "text-foreground",
         ghost: "border-transparent bg-cyber-dark text-muted-foreground",
         critical:
-          "border-transparent bg-red-500 text-white hover:bg-red-600",
+          "border-red-500/30 bg-red-500/10 text-red-400",
         high:
-          "border-transparent bg-orange-500 text-white hover:bg-orange-600",
+          "border-orange-500/30 bg-orange-500/10 text-orange-400",
         medium:
-          "border-transparent bg-yellow-500 text-white hover:bg-yellow-600",
+          "border-yellow-500/30 bg-yellow-500/10 text-yellow-400",
         low:
-          "border-transparent bg-green-500 text-white hover:bg-green-600",
+          "border-green-500/30 bg-green-500/10 text-green-400",
         // Alert status variants
         status_new:
           "border-transparent bg-blue-500 text-white hover:bg-blue-600",
