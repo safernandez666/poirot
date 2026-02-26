@@ -39,9 +39,17 @@ interface AlertCardProps {
   index?: number;
 }
 
+const SEVERITY_GLOW: Record<string, string> = {
+  CRITICAL: "bg-red-500",
+  HIGH:     "bg-orange-500",
+  MEDIUM:   "bg-yellow-500",
+  LOW:      "bg-green-500",
+};
+
 export function AlertCard({ alert, onClick, index = 0 }: AlertCardProps) {
   const isActive = alert.status === "NEW" || alert.status === "REOPENED";
   const isFaded  = alert.status === "CLOSED" || alert.status === "FALSE_POSITIVE";
+  const glowColor = SEVERITY_GLOW[alert.severity] || SEVERITY_GLOW.LOW;
 
   return (
     <motion.div
@@ -50,12 +58,15 @@ export function AlertCard({ alert, onClick, index = 0 }: AlertCardProps) {
       transition={{ delay: Math.min(index * 0.04, 0.5), duration: 0.3 }}
       onClick={onClick}
       className={cn(
-        "relative p-4 rounded-xl border cursor-pointer",
+        "relative p-4 rounded-xl border cursor-pointer overflow-hidden",
         "transition-all duration-200 hover:scale-[1.02] hover:shadow-xl",
         getSeverityBgColor(alert.severity),
         isFaded && "opacity-50"
       )}
     >
+      {/* Background glow effect - same for all severities */}
+      <div className={cn("absolute -right-6 -top-6 w-20 h-20 rounded-full blur-3xl opacity-20", glowColor)} />
+
       {/* Pulsing dot for active alerts */}
       {isActive && (
         <div className="absolute -top-1 -right-1 z-10">
