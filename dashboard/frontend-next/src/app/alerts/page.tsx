@@ -58,12 +58,12 @@ const STATUSES = [
 ];
 
 const STATUS_META: Record<string, { label: string; variant: "status_new" | "status_sent" | "status_acknowledged" | "status_reopened" | "status_closed" | "status_false_positive" }> = {
-  NEW:            { label: "New",            variant: "status_new" },
-  SENT:           { label: "Sent",           variant: "status_sent" },
-  ACKNOWLEDGED:   { label: "Acknowledged",   variant: "status_acknowledged" },
-  REOPENED:       { label: "Reopened",       variant: "status_reopened" },
-  CLOSED:         { label: "Closed",         variant: "status_closed" },
-  FALSE_POSITIVE: { label: "False Positive", variant: "status_false_positive" },
+  NEW:            { label: "NEW",            variant: "status_new" },
+  SENT:           { label: "SENT",           variant: "status_sent" },
+  ACKNOWLEDGED:   { label: "ACKNOWLEDGED",   variant: "status_acknowledged" },
+  REOPENED:       { label: "REOPENED",       variant: "status_reopened" },
+  CLOSED:         { label: "CLOSED",         variant: "status_closed" },
+  FALSE_POSITIVE: { label: "FALSE POSITIVE", variant: "status_false_positive" },
 };
 
 function severityVariant(s: string) {

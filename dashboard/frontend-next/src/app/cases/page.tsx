@@ -63,11 +63,11 @@ const STATUSES = [
 ];
 
 const STATUS_META: Record<string, { label: string; variant: "status_new" | "status_inprogress" | "status_false_positive" | "status_resolved" | "status_open" }> = {
-  New:           { label: "New",           variant: "status_new" },
-  InProgress:    { label: "In Progress",   variant: "status_inprogress" },
-  FalsePositive: { label: "False Positive",variant: "status_false_positive" },
-  TruePositive:  { label: "True Positive", variant: "status_resolved" },
-  Open:          { label: "Open",          variant: "status_open" },
+  New:           { label: "NEW",            variant: "status_new" },
+  InProgress:    { label: "IN PROGRESS",    variant: "status_inprogress" },
+  FalsePositive: { label: "FALSE POSITIVE", variant: "status_false_positive" },
+  TruePositive:  { label: "TRUE POSITIVE",  variant: "status_resolved" },
+  Open:          { label: "OPEN",           variant: "status_open" },
 };
 
 function severityVariant(severity: number) {
