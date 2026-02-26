@@ -1,12 +1,17 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => (
+interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  glow?: boolean;
+}
+
+const Card = React.forwardRef<HTMLDivElement, CardProps>(
+  ({ className, glow, ...props }, ref) => (
     <div
       ref={ref}
       className={cn(
         "rounded-xl border bg-card text-card-foreground shadow",
+        glow && "shadow-[0_0_20px_rgba(0,240,255,0.15)] border-cyber-cyan/30",
         className
       )}
       {...props}
@@ -15,14 +20,36 @@ const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElemen
 );
 Card.displayName = "Card";
 
-const CardHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => (
-    <div
-      ref={ref}
-      className={cn("flex flex-col space-y-1.5 p-6", className)}
-      {...props}
-    />
-  )
+interface CardHeaderProps extends React.HTMLAttributes<HTMLDivElement> {
+  icon?: React.ReactNode;
+  action?: React.ReactNode;
+}
+
+const CardHeader = React.forwardRef<HTMLDivElement, CardHeaderProps>(
+  ({ className, icon, action, children, ...props }, ref) => {
+    if (icon !== undefined || action !== undefined) {
+      return (
+        <div
+          ref={ref}
+          className={cn("flex items-center gap-3 p-4 pb-2", className)}
+          {...props}
+        >
+          {icon}
+          <div className="flex-1">{children}</div>
+          {action && <div className="ml-auto">{action}</div>}
+        </div>
+      );
+    }
+    return (
+      <div
+        ref={ref}
+        className={cn("flex flex-col space-y-1.5 p-6", className)}
+        {...props}
+      >
+        {children}
+      </div>
+    );
+  }
 );
 CardHeader.displayName = "CardHeader";
 

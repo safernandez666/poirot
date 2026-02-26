@@ -1,82 +1,49 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
-import { useScanHistory, useSources } from "@/hooks/use-api";
-import type { ScanHistoryEntry } from "@/types";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { useState, useEffect, useRef } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Play,
-  CheckCircle2,
-  XCircle,
   Clock,
-  Loader2,
-  AlertTriangle,
-  Shield,
-  Mail,
-  MessageSquare,
+  CheckCircle,
+  XCircle,
   Activity,
-  RotateCcw,
-  Database,
+  RefreshCw,
   Trash2,
+  Loader2,
+  Database,
+  Zap,
+  Terminal,
   ChevronDown,
   ChevronUp,
+  AlertTriangle,
+  Shield,
+  Radio,
+  Scan,
 } from "lucide-react";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { LiveIndicator } from "@/components/live-indicator";
+import { ProgressBar } from "@/components/ui/progress-bar";
+import {
+  useScanHistory,
+  useScanStatus,
+  useSources,
+  runScan,
+  useScanStream,
+} from "@/hooks/use-api";
 import { toast } from "sonner";
+import type { ScanHistoryEntry, ScanEvent } from "@/types";
 
-// ─── Types ───────────────────────────────────────────────────────────────────
+// ============================================================================
+// UTILITY FUNCTIONS
+// ============================================================================
 
-interface ScanEvent {
-  type: "start" | "scan_source" | "finding" | "notify" | "summary" | "done" | "error";
-  timestamp?: string;
-  sources?: string[];
-  source?: string;
-  pattern?: string;
-  severity?: string;
-  location?: string;
-  is_new?: boolean;
-  is_reopen?: boolean;
-  channel?: string;
-  status?: string;
-  reason?: string;
-  cases_created?: number;
-  total?: number;
-  new?: number;
-  duration?: number;
-  message?: string;
-}
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function formatDuration(seconds: number | undefined): string {
+function formatDuration(seconds?: number): string {
   if (seconds == null) return "—";
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  if (seconds < 60) return `${seconds.toFixed(0)}s`;
   const m = Math.floor(seconds / 60);
   const s = Math.round(seconds % 60);
   return `${m}m ${s}s`;
@@ -89,647 +56,679 @@ function formatDateTime(iso: string): string {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
   });
 }
 
-function StatusBadge({ status }: { status: string }) {
-  switch (status) {
-    case "completed":
-      return (
-        <Badge variant="outline" className="text-green-600 border-green-600 gap-1">
-          <CheckCircle2 className="h-3 w-3" />
-          Completed
-        </Badge>
-      );
-    case "running":
-      return (
-        <Badge variant="outline" className="text-green-600 border-green-600 gap-1">
-          <Loader2 className="h-3 w-3 animate-spin" />
-          Running
-        </Badge>
-      );
-    case "failed":
-    case "error":
-      return (
-        <Badge variant="outline" className="text-red-600 border-red-600 gap-1">
-          <XCircle className="h-3 w-3" />
-          Failed
-        </Badge>
-      );
-    case "timeout":
-      return (
-        <Badge variant="outline" className="text-amber-600 border-amber-600 gap-1">
-          <Clock className="h-3 w-3" />
-          Timeout
-        </Badge>
-      );
-    default:
-      return <Badge variant="outline">{status}</Badge>;
-  }
-}
+// ============================================================================
+// EVENT LINE COMPONENT
+// ============================================================================
 
-function SeverityBadge({ severity }: { severity: string }) {
-  const cls =
-    severity === "CRITICAL"
-      ? "border-red-600 text-red-600"
-      : severity === "HIGH"
-      ? "border-orange-500 text-orange-500"
-      : severity === "MEDIUM"
-      ? "border-yellow-500 text-yellow-500"
-      : "border-green-500 text-green-500";
+function EventLine({ event, index }: { event: ScanEvent; index: number }) {
+  const icons: Record<string, React.ReactNode> = {
+    start: <Play className="h-4 w-4 text-cyber-cyan" />,
+    scan_source: <Database className="h-4 w-4 text-purple-400" />,
+    finding: <AlertTriangle className="h-4 w-4 text-amber-400" />,
+    notify: <Radio className="h-4 w-4 text-muted-foreground" />,
+    summary: <Shield className="h-4 w-4 text-green-400" />,
+    done: <CheckCircle className="h-4 w-4 text-green-400" />,
+    error: <XCircle className="h-4 w-4 text-red-400" />,
+  };
+
+  const getSeverityColor = (severity?: string) => {
+    switch (severity) {
+      case "CRITICAL": return "text-red-400 border-red-500/30 bg-red-500/10";
+      case "HIGH":     return "text-orange-400 border-orange-500/30 bg-orange-500/10";
+      case "MEDIUM":   return "text-yellow-400 border-yellow-500/30 bg-yellow-500/10";
+      case "LOW":      return "text-green-400 border-green-500/30 bg-green-500/10";
+      default:         return "text-muted-foreground border-cyber-border";
+    }
+  };
+
   return (
-    <Badge variant="outline" className={`text-xs ${cls}`}>
-      {severity}
-    </Badge>
-  );
-}
+    <motion.div
+      initial={{ opacity: 0, x: -20 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ delay: index * 0.03 }}
+      className="flex items-start gap-3 py-2 px-3 rounded-lg hover:bg-cyber-dark/50 transition-colors group"
+    >
+      <div className="shrink-0 mt-0.5 opacity-60 group-hover:opacity-100 transition-opacity">
+        {icons[event.type] || <Activity className="h-4 w-4" />}
+      </div>
 
-// ─── EventLine ───────────────────────────────────────────────────────────────
-
-function EventLine({ event }: { event: ScanEvent }) {
-  switch (event.type) {
-    case "start":
-      return (
-        <div className="flex items-start gap-2 text-sm">
-          <Play className="h-4 w-4 mt-0.5 text-blue-500 shrink-0" />
-          <span>Scan started</span>
-        </div>
-      );
-    case "scan_source":
-      return (
-        <div className="flex items-start gap-2 text-sm">
-          <Activity className="h-4 w-4 mt-0.5 text-indigo-500 shrink-0" />
-          <span>
-            Scanning <span className="font-mono font-semibold">{event.source}</span>…
-          </span>
-        </div>
-      );
-    case "finding":
-      return (
-        <div className="flex items-start gap-2 text-sm pl-6">
-          <AlertTriangle className="h-4 w-4 mt-0.5 text-amber-500 shrink-0" />
-          <span className="flex flex-wrap items-center gap-1">
-            <SeverityBadge severity={event.severity || "UNKNOWN"} />
-            <span className="font-medium">{event.pattern}</span>
-            {event.location && (
-              <span className="text-muted-foreground font-mono text-xs">@ {event.location}</span>
-            )}
+      <div className="flex-1 min-w-0">
+        {event.type === "finding" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge className={`text-[10px] uppercase ${getSeverityColor(event.severity)}`}>
+              {event.severity}
+            </Badge>
+            <span className="font-medium text-sm">{event.pattern}</span>
             {event.is_new && (
-              <Badge variant="outline" className="text-xs text-blue-600 border-blue-600">NEW</Badge>
+              <Badge variant="outline" className="text-[10px] text-cyber-cyan border-cyber-cyan/30">
+                NEW
+              </Badge>
             )}
             {event.is_reopen && (
-              <Badge variant="outline" className="text-xs text-orange-600 border-orange-600">REOPEN</Badge>
+              <Badge variant="outline" className="text-[10px] text-amber-400 border-amber-500/30">
+                REOPEN
+              </Badge>
             )}
+            {event.location && (
+              <span className="text-xs text-muted-foreground font-mono truncate max-w-[200px]">
+                @ {event.location}
+              </span>
+            )}
+          </div>
+        )}
+
+        {event.type === "scan_source" && (
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">Scanning</span>
+            <span className="font-mono text-sm text-cyber-cyan">{event.source}</span>
+            <Loader2 className="h-3 w-3 animate-spin text-cyber-cyan" />
+          </div>
+        )}
+
+        {event.type === "summary" && (
+          <div className="flex items-center gap-3">
+            <span className="text-sm">
+              <span className="text-green-400 font-bold">{event.total}</span> findings,
+              <span className="text-cyber-cyan font-bold ml-1">{event.new}</span> new
+            </span>
+            <span className="text-xs text-muted-foreground">{formatDuration(event.duration)}</span>
+          </div>
+        )}
+
+        {event.type === "done" && (
+          <span className={`text-sm font-medium ${event.status === "completed" ? "text-green-400" : "text-red-400"}`}>
+            Scan {event.status}
           </span>
-        </div>
-      );
-    case "notify":
-      return (
-        <div className="flex items-start gap-2 text-sm pl-6">
-          {event.channel === "smtp" ? (
-            <Mail className="h-4 w-4 mt-0.5 text-muted-foreground shrink-0" />
-          ) : (
-            <MessageSquare className="h-4 w-4 mt-0.5 text-muted-foreground shrink-0" />
-          )}
-          <span className="text-muted-foreground">
-            Notify via <span className="font-mono">{event.channel}</span>:{" "}
+        )}
+
+        {event.type === "error" && (
+          <span className="text-sm text-red-400">{event.message}</span>
+        )}
+
+        {event.type === "start" && (
+          <span className="text-sm text-cyber-cyan">Initializing scan sequence...</span>
+        )}
+
+        {event.type === "notify" && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span>Notify {event.channel}:</span>
             <span className={
-              event.status === "sent" ? "text-green-600"
-              : event.status?.startsWith("skipped") ? "text-muted-foreground"
-              : "text-red-600"
+              event.status === "sent"
+                ? "text-green-400"
+                : event.status?.startsWith("skipped")
+                ? "text-muted-foreground"
+                : "text-red-400"
             }>
               {event.status}
             </span>
-            {event.reason && (
-              <span className="text-xs text-muted-foreground/70 ml-1">— {event.reason}</span>
-            )}
-            {event.channel === "thehive" && event.status === "sent" && event.cases_created != null && (
-              <span className="text-xs text-green-600 ml-1">({event.cases_created} case{event.cases_created !== 1 ? "s" : ""} created)</span>
-            )}
-          </span>
-        </div>
-      );
-    case "summary":
-      return (
-        <div className="flex items-start gap-2 text-sm border-t pt-2 mt-1">
-          <Shield className="h-4 w-4 mt-0.5 text-green-600 shrink-0" />
-          <span className="font-medium">
-            Summary: {event.total} findings, {event.new} new — {formatDuration(event.duration)}
-          </span>
-        </div>
-      );
-    case "done":
-      return (
-        <div className="flex items-start gap-2 text-sm font-semibold">
-          {event.status === "completed" ? (
-            <CheckCircle2 className="h-4 w-4 mt-0.5 text-green-600 shrink-0" />
-          ) : (
-            <XCircle className="h-4 w-4 mt-0.5 text-red-600 shrink-0" />
-          )}
-          <span className={event.status === "completed" ? "text-green-600" : "text-red-600"}>
-            Scan {event.status}
-          </span>
-        </div>
-      );
-    case "error":
-      return (
-        <div className="flex items-start gap-2 text-sm text-red-600">
-          <XCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>Error: {event.message}</span>
-        </div>
-      );
-    default:
-      return null;
-  }
-}
+          </div>
+        )}
+      </div>
 
-// ─── LiveProgressPanel ───────────────────────────────────────────────────────
-
-interface LiveProgressPanelProps {
-  scanId: string | null;
-  isRunning: boolean;
-  expanded: boolean;
-  onDone: () => void;
-}
-
-function ScanStatusLine({ events, isRunning }: { events: ScanEvent[]; isRunning: boolean }) {
-  if (events.length === 0) {
-    if (isRunning)
-      return (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Connecting to scanner…
-        </div>
-      );
-    return null;
-  }
-  // Walk backwards to find the most meaningful last event
-  for (let i = events.length - 1; i >= 0; i--) {
-    const ev = events[i];
-    if (ev.type === "done")
-      return (
-        <div className={`flex items-center gap-2 text-sm font-semibold ${ev.status === "completed" ? "text-green-600" : "text-red-600"}`}>
-          {ev.status === "completed" ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <XCircle className="h-4 w-4 shrink-0" />}
-          Scan {ev.status}
-        </div>
-      );
-    if (ev.type === "summary")
-      return (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Shield className="h-4 w-4 shrink-0 text-green-600" />
-          {ev.total} findings, {ev.new} new — {formatDuration(ev.duration)}
-        </div>
-      );
-    if (ev.type === "error")
-      return (
-        <div className="flex items-center gap-2 text-sm text-red-600">
-          <XCircle className="h-4 w-4 shrink-0" />
-          {ev.message}
-        </div>
-      );
-    if (ev.type === "scan_source")
-      return (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin shrink-0" />
-          Scanning <span className="font-mono font-medium ml-1">{ev.source}</span>…
-        </div>
-      );
-  }
-  return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin shrink-0" />
-      Running…
-    </div>
+      <div className="shrink-0 text-xs text-muted-foreground font-mono opacity-0 group-hover:opacity-100 transition-opacity">
+        {event.timestamp ? new Date(event.timestamp).toLocaleTimeString() : "--:--:--"}
+      </div>
+    </motion.div>
   );
 }
 
-function LiveProgressPanel({ scanId, isRunning, expanded, onDone }: LiveProgressPanelProps) {
-  const [events, setEvents] = useState<ScanEvent[]>([]);
-  const bottomRef = useRef<HTMLDivElement>(null);
+// ============================================================================
+// LIVE SCAN PANEL
+// ============================================================================
+
+function LiveScanPanel({
+  scanId,
+  isRunning,
+  onComplete,
+}: {
+  scanId: string | null;
+  isRunning: boolean;
+  onComplete: () => void;
+}) {
+  const { events, connected } = useScanStream(scanId);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(true);
 
   useEffect(() => {
-    if (!scanId) return;
-    setEvents([]);
+    if (expanded && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [events, expanded]);
 
-    const es = new EventSource(`/api/scanner/stream?scan_id=${scanId}`);
-
-    es.onmessage = (e) => {
-      try {
-        const event: ScanEvent = JSON.parse(e.data);
-        setEvents((prev) => [...prev, event]);
-        if (event.type === "done") {
-          es.close();
-          onDone();
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    es.onerror = () => {
-      es.close();
-      // If stream closes without a 'done' event, still reset running state
-      onDone();
-    };
-    return () => es.close();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scanId]);
-
-  // Only auto-scroll during live scans, not when replaying history
   useEffect(() => {
-    if (expanded && isRunning) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [events, expanded, isRunning]);
+    const lastEvent = events[events.length - 1];
+    if (lastEvent?.type === "done" && !isRunning) {
+      onComplete();
+    }
+  }, [events, isRunning, onComplete]);
+
+  const findingsCount = events.filter((e) => e.type === "finding").length;
+  const progress = Math.min(100, events.filter((e) => e.type === "scan_source").length * 20);
 
   if (!scanId && !isRunning) {
     return (
-      <div className="flex h-24 items-center justify-center text-muted-foreground text-sm">
-        Click &ldquo;Run Scan&rdquo; to start a scan and see live progress here.
+      <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+        <Scan className="h-16 w-16 mb-4 opacity-30" />
+        <p className="text-sm">No active scan</p>
+        <p className="text-xs mt-1">Click &quot;New Scan&quot; to start</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-3">
-      {/* Always-visible status summary */}
-      <ScanStatusLine events={events} isRunning={isRunning} />
-
-      {/* Full event log — only when expanded */}
-      {expanded && events.length > 0 && (
-        <div className="space-y-1 font-mono text-xs leading-relaxed max-h-[500px] overflow-y-auto border rounded-lg p-3 bg-muted/30 pr-2">
-          {events.map((ev, i) => (
-            <EventLine key={i} event={ev} />
-          ))}
-          <div ref={bottomRef} />
+    <div className="space-y-4">
+      {/* Progress Header */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <LiveIndicator
+            status={isRunning ? "scanning" : "online"}
+            label={isRunning ? "Scanning" : connected ? "Live" : "Disconnected"}
+          />
+          {isRunning && (
+            <div className="flex items-center gap-3">
+              <ProgressBar value={progress} size="sm" className="w-32" />
+              <span className="text-xs text-muted-foreground font-mono">
+                {findingsCount} findings
+              </span>
+            </div>
+          )}
         </div>
-      )}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setExpanded(!expanded)}
+          leftIcon={expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        >
+          {expanded ? "Collapse" : "Expand"}
+        </Button>
+      </div>
+
+      {/* Terminal View */}
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="relative rounded-lg border border-cyber-border bg-cyber-black overflow-hidden">
+              {/* Terminal Header */}
+              <div className="flex items-center gap-2 px-4 py-2 border-b border-cyber-border bg-cyber-panel">
+                <Terminal className="h-4 w-4 text-cyber-cyan" />
+                <span className="text-xs font-mono text-muted-foreground">scan_output.log</span>
+                <div className="flex-1" />
+                {scanId && (
+                  <span className="text-[10px] font-mono text-muted-foreground">
+                    ID: {scanId.slice(0, 8)}...
+                  </span>
+                )}
+              </div>
+
+              {/* Terminal Content */}
+              <div ref={scrollRef} className="h-80 overflow-y-auto p-2 font-mono text-sm scrollbar-thin">
+                {events.length === 0 ? (
+                  <div className="flex items-center justify-center h-full text-muted-foreground">
+                    <Loader2 className="h-5 w-5 animate-spin mr-2" />
+                    Waiting for events...
+                  </div>
+                ) : (
+                  events.map((event, i) => <EventLine key={i} event={event} index={i} />)
+                )}
+
+                {isRunning && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="flex items-center gap-2 py-2 px-3 text-muted-foreground"
+                  >
+                    <span className="w-2 h-2 bg-cyber-cyan rounded-full animate-pulse" />
+                    <span className="text-xs">Listening for events...</span>
+                  </motion.div>
+                )}
+              </div>
+
+              {/* Scan Line Effect */}
+              {isRunning && (
+                <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyber-cyan to-transparent animate-scan opacity-50" />
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-// ─── RunScanDialog ────────────────────────────────────────────────────────────
+// ============================================================================
+// STATUS BADGE
+// ============================================================================
 
-interface RunScanDialogProps {
+function StatusBadge({ status }: { status: string }) {
+  const configs: Record<string, { icon: React.ReactNode; className: string; label: string }> = {
+    completed: {
+      icon: <CheckCircle className="h-3.5 w-3.5" />,
+      className: "text-green-400 border-green-500/30 bg-green-500/10",
+      label: "Completed",
+    },
+    running: {
+      icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />,
+      className: "text-cyber-cyan border-cyber-cyan/30 bg-cyber-cyan/10",
+      label: "Running",
+    },
+    failed: {
+      icon: <XCircle className="h-3.5 w-3.5" />,
+      className: "text-red-400 border-red-500/30 bg-red-500/10",
+      label: "Failed",
+    },
+    timeout: {
+      icon: <Clock className="h-3.5 w-3.5" />,
+      className: "text-amber-400 border-amber-500/30 bg-amber-500/10",
+      label: "Timeout",
+    },
+    error: {
+      icon: <XCircle className="h-3.5 w-3.5" />,
+      className: "text-red-400 border-red-500/30 bg-red-500/10",
+      label: "Error",
+    },
+  };
+
+  const config = configs[status] || {
+    icon: <Activity className="h-3.5 w-3.5" />,
+    className: "text-muted-foreground border-cyber-border",
+    label: status,
+  };
+
+  return (
+    <Badge variant="outline" className={`gap-1.5 text-xs ${config.className}`}>
+      {config.icon}
+      {config.label}
+    </Badge>
+  );
+}
+
+// ============================================================================
+// SCAN HISTORY TABLE
+// ============================================================================
+
+function ScanHistoryTable({
+  scans,
+  loading,
+  currentScanId,
+  onSelect,
+  onDelete,
+}: {
+  scans: ScanHistoryEntry[];
+  loading: boolean;
+  currentScanId: string | null;
+  onSelect: (scanId: string) => void;
+  onDelete: (scanId: string) => void;
+}) {
+  if (loading) {
+    return (
+      <div className="space-y-3">
+        {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-14" />)}
+      </div>
+    );
+  }
+
+  if (scans.length === 0) {
+    return (
+      <div className="text-center py-12">
+        <Scan className="h-16 w-16 mx-auto mb-4 text-muted-foreground opacity-30" />
+        <p className="text-muted-foreground">No scan history yet</p>
+        <p className="text-sm text-muted-foreground mt-1">Run your first scan to see results here</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full">
+        <thead>
+          <tr className="border-b border-cyber-border">
+            <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground uppercase tracking-wider">Started</th>
+            <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground uppercase tracking-wider">Status</th>
+            <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground uppercase tracking-wider">Sources</th>
+            <th className="text-right py-3 px-4 text-xs font-medium text-muted-foreground uppercase tracking-wider">Findings</th>
+            <th className="text-right py-3 px-4 text-xs font-medium text-muted-foreground uppercase tracking-wider">Duration</th>
+            <th className="w-10"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {scans.map((scan, index) => (
+            <motion.tr
+              key={scan.scan_id}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: index * 0.05 }}
+              className={`
+                border-b border-cyber-border/50 transition-colors cursor-pointer
+                ${scan.scan_id === currentScanId
+                  ? "bg-cyber-cyan/5 border-cyber-cyan/30"
+                  : "hover:bg-cyber-dark/30"
+                }
+              `}
+              onClick={() => onSelect(scan.scan_id)}
+            >
+              <td className="py-3 px-4 text-sm">
+                <div className="font-medium">{formatDateTime(scan.started_at)}</div>
+              </td>
+              <td className="py-3 px-4">
+                <StatusBadge status={scan.status} />
+              </td>
+              <td className="py-3 px-4">
+                <div className="flex flex-wrap gap-1">
+                  {scan.sources.length > 0 ? (
+                    scan.sources.map((s) => (
+                      <Badge key={s} variant="ghost" className="text-[10px] uppercase font-mono">
+                        {s}
+                      </Badge>
+                    ))
+                  ) : (
+                    <span className="text-sm text-muted-foreground font-mono">all</span>
+                  )}
+                </div>
+              </td>
+              <td className="py-3 px-4 text-right">
+                <span className="text-sm font-medium">{scan.total_findings}</span>
+                {scan.new_findings > 0 && (
+                  <span className="text-cyber-cyan text-sm ml-1">(+{scan.new_findings})</span>
+                )}
+              </td>
+              <td className="py-3 px-4 text-right text-sm text-muted-foreground font-mono">
+                {formatDuration(scan.duration_seconds)}
+              </td>
+              <td className="py-3 px-4">
+                <button
+                  onClick={(e) => { e.stopPropagation(); onDelete(scan.scan_id); }}
+                  className="p-2 hover:bg-red-500/10 hover:text-red-400 rounded-lg transition-colors"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </td>
+            </motion.tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ============================================================================
+// SOURCE SELECTOR MODAL
+// ============================================================================
+
+function SourceSelectorModal({
+  open,
+  onClose,
+  onStart,
+}: {
   open: boolean;
   onClose: () => void;
   onStart: (sources: string[]) => void;
-}
-
-function RunScanDialog({ open, onClose, onStart }: RunScanDialogProps) {
+}) {
   const { data: sourcesData, loading } = useSources();
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [allSources, setAllSources] = useState(true);
+  const [selectAll, setSelectAll] = useState(true);
 
-  const sourceTypes = Array.from(
-    new Set((sourcesData?.sources ?? []).map((s) => s.type))
-  );
+  const sourceTypes = Array.from(new Set((sourcesData?.sources || []).map((s) => s.type)));
 
-  function toggle(type: string) {
-    setAllSources(false);
+  const toggleSource = (type: string) => {
+    setSelectAll(false);
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(type)) next.delete(type);
       else next.add(type);
       return next;
     });
-  }
+  };
 
-  function handleAll() {
-    setAllSources(true);
-    setSelected(new Set());
-  }
-
-  function handleStart() {
-    onStart(allSources ? [] : Array.from(selected));
+  const handleStart = () => {
+    onStart(selectAll ? [] : Array.from(selected));
     onClose();
-  }
+    setSelected(new Set());
+    setSelectAll(true);
+  };
+
+  if (!open) return null;
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Run Scan</DialogTitle>
-          <DialogDescription>Choose which sources to scan, or scan all.</DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-3 py-2">
-          <div
-            className={`flex items-center gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${
-              allSources ? "border-primary bg-primary/5" : "hover:bg-muted/50"
-            }`}
-            onClick={handleAll}
-          >
-            <Checkbox checked={allSources} onCheckedChange={handleAll} id="all-sources" />
-            <Label htmlFor="all-sources" className="cursor-pointer font-medium">All sources</Label>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 20 }}
+        className="w-full max-w-md bg-cyber-panel border border-cyber-border rounded-xl overflow-hidden shadow-2xl"
+      >
+        {/* Header */}
+        <div className="p-6 border-b border-cyber-border">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-cyber-cyan/10">
+              <Zap className="h-5 w-5 text-cyber-cyan" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold">New Scan</h2>
+              <p className="text-sm text-muted-foreground">Select data sources to scan</p>
+            </div>
           </div>
+        </div>
 
+        {/* Content */}
+        <div className="p-6 space-y-3">
+          {/* Select All */}
+          <button
+            onClick={() => { setSelectAll(true); setSelected(new Set()); }}
+            className={`
+              w-full flex items-center gap-4 p-4 rounded-xl border-2 transition-all
+              ${selectAll ? "border-cyber-cyan bg-cyber-cyan/5" : "border-cyber-border hover:border-cyber-cyan/30"}
+            `}
+          >
+            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${selectAll ? "border-cyber-cyan bg-cyber-cyan" : "border-cyber-border"}`}>
+              {selectAll && <CheckCircle className="h-3 w-3 text-black" />}
+            </div>
+            <div className="flex-1 text-left">
+              <div className="font-medium">All Sources</div>
+              <div className="text-sm text-muted-foreground">Scan every configured source</div>
+            </div>
+          </button>
+
+          {/* Source List */}
           {loading ? (
-            <Skeleton className="h-20" />
+            <div className="space-y-2">
+              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
+            </div>
           ) : sourceTypes.length === 0 ? (
-            <p className="text-sm text-muted-foreground px-1">
-              No sources configured. Add sources in Settings → Sources.
-            </p>
+            <div className="text-center py-6 text-muted-foreground">
+              <Database className="h-12 w-12 mx-auto mb-2 opacity-30" />
+              <p>No sources configured</p>
+            </div>
           ) : (
             sourceTypes.map((type) => (
-              <div
+              <button
                 key={type}
-                className={`flex items-center gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${
-                  !allSources && selected.has(type) ? "border-primary bg-primary/5" : "hover:bg-muted/50"
-                }`}
-                onClick={() => toggle(type)}
+                onClick={() => toggleSource(type)}
+                className={`
+                  w-full flex items-center gap-4 p-4 rounded-xl border-2 transition-all
+                  ${!selectAll && selected.has(type) ? "border-cyber-cyan bg-cyber-cyan/5" : "border-cyber-border hover:border-cyber-cyan/30"}
+                `}
               >
-                <Checkbox
-                  checked={!allSources && selected.has(type)}
-                  onCheckedChange={() => toggle(type)}
-                  id={`source-${type}`}
-                />
-                <Database className="h-4 w-4 text-muted-foreground shrink-0" />
-                <Label htmlFor={`source-${type}`} className="cursor-pointer font-mono uppercase text-sm">
-                  {type}
-                </Label>
-              </div>
+                <div className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${!selectAll && selected.has(type) ? "border-cyber-cyan bg-cyber-cyan" : "border-cyber-border"}`}>
+                  {!selectAll && selected.has(type) && <CheckCircle className="h-3 w-3 text-black" />}
+                </div>
+                <Database className="h-5 w-5 text-muted-foreground" />
+                <div className="flex-1 text-left">
+                  <div className="font-mono uppercase">{type}</div>
+                </div>
+              </button>
             ))
           )}
         </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button
-            onClick={handleStart}
-            disabled={!allSources && selected.size === 0}
-            className="gap-2"
-          >
-            <Play className="h-4 w-4" />
-            Start
+        {/* Footer */}
+        <div className="p-6 border-t border-cyber-border flex gap-3">
+          <Button variant="secondary" className="flex-1" onClick={onClose}>
+            Cancel
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ─── ScanHistoryTable ────────────────────────────────────────────────────────
-
-interface ScanHistoryTableProps {
-  scans: ScanHistoryEntry[];
-  loading: boolean;
-  currentScanId: string | null;
-  onSelect: (scanId: string) => void;
-  onDelete: (scanId: string) => void;
-}
-
-function ScanHistoryTable({ scans, loading, currentScanId, onSelect, onDelete }: ScanHistoryTableProps) {
-  const [deleting, setDeleting] = useState<string | null>(null);
-
-  async function handleDelete(e: React.MouseEvent, scanId: string) {
-    e.stopPropagation();
-    setDeleting(scanId);
-    try {
-      const res = await fetch(`/api/scanner/history/${scanId}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to delete");
-      onDelete(scanId);
-      toast.success("Scan removed from history");
-    } catch {
-      toast.error("Could not delete scan");
-    } finally {
-      setDeleting(null);
-    }
-  }
-
-  if (loading) return <Skeleton className="h-48" />;
-  if (!scans.length) {
-    return (
-      <div className="flex h-32 items-center justify-center text-muted-foreground text-sm">
-        No scan history yet
-      </div>
-    );
-  }
-
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Started</TableHead>
-          <TableHead>Status</TableHead>
-          <TableHead>Sources</TableHead>
-          <TableHead className="text-right">Findings</TableHead>
-          <TableHead className="text-right">Duration</TableHead>
-          <TableHead className="w-10" />
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {scans.map((scan) => (
-          <TableRow
-            key={scan.scan_id}
-            className={`cursor-pointer hover:bg-muted/50 ${
-              scan.scan_id === currentScanId ? "bg-muted" : ""
-            }`}
-            onClick={() => onSelect(scan.scan_id)}
+          <Button
+            className="flex-1"
+            onClick={handleStart}
+            disabled={!selectAll && selected.size === 0}
+            leftIcon={<Play className="h-4 w-4" />}
           >
-            <TableCell className="text-sm">{formatDateTime(scan.started_at)}</TableCell>
-            <TableCell><StatusBadge status={scan.status} /></TableCell>
-            <TableCell className="text-sm font-mono">
-              {scan.sources.length ? scan.sources.join(", ") : "all"}
-            </TableCell>
-            <TableCell className="text-right text-sm">
-              {scan.total_findings}
-              {scan.new_findings > 0 && (
-                <span className="text-blue-600 ml-1">(+{scan.new_findings})</span>
-              )}
-            </TableCell>
-            <TableCell className="text-right text-sm text-muted-foreground">
-              {formatDuration(scan.duration_seconds)}
-            </TableCell>
-            <TableCell>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 text-muted-foreground hover:text-red-600"
-                disabled={deleting === scan.scan_id}
-                onClick={(e) => handleDelete(e, scan.scan_id)}
-                title="Delete"
-              >
-                {deleting === scan.scan_id ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="h-3.5 w-3.5" />
-                )}
-              </Button>
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+            Start Scan
+          </Button>
+        </div>
+      </motion.div>
+    </div>
   );
 }
 
-// ─── ScansPage ───────────────────────────────────────────────────────────────
+// ============================================================================
+// MAIN PAGE
+// ============================================================================
 
 export default function ScansPage() {
-  const { data: historyData, loading: historyLoading, refetch: refetchHistory } = useScanHistory();
-  const [scans, setScans] = useState<ScanHistoryEntry[]>([]);
-  const [isRunning, setIsRunning] = useState(false);
+  const { data: historyData, loading: historyLoading, refetch } = useScanHistory();
+  const { data: scanStatus, refetch: refetchStatus } = useScanStatus(2000);
+  const [running, setRunning] = useState(false);
   const [currentScanId, setCurrentScanId] = useState<string | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [progressExpanded, setProgressExpanded] = useState(false);
+  const [showSourceSelector, setShowSourceSelector] = useState(false);
 
-  // Sync scans from API into local state so we can delete without refetch
+  const scans = historyData?.scans || [];
+
+  // Sync with scan status
   useEffect(() => {
-    if (historyData?.scans) setScans(historyData.scans);
-  }, [historyData]);
-
-  const handleRunScan = useCallback(async (sources: string[]) => {
-    if (isRunning) return;
-    setIsRunning(true);
-    setProgressExpanded(true);
-    try {
-      const res = await fetch("/api/scanner/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sources }),
-      });
-      const data = await res.json();
-
-      if (res.status === 409) {
-        if (data.scan_id) {
-          setCurrentScanId(data.scan_id);
-          toast.info("Attaching to running scan…");
-        } else {
-          toast.warning("A scan is already in progress");
-          setIsRunning(false);
-        }
-        return;
-      }
-
-      if (!res.ok) throw new Error(data.message || "Failed to start scan");
-
-      setCurrentScanId(data.scan_id);
-      toast.success("Scan started");
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Failed to start scan");
-      setIsRunning(false);
+    if (scanStatus?.running && scanStatus.scan_id) {
+      setCurrentScanId(scanStatus.scan_id);
+      setRunning(true);
+    } else if (!scanStatus?.running && running) {
+      setRunning(false);
+      refetch();
     }
-  }, [isRunning]);
+  }, [scanStatus, running, refetch]);
 
-  const handleScanDone = useCallback(() => {
-    setIsRunning(false);
-    setTimeout(() => refetchHistory(), 800);
-  }, [refetchHistory]);
+  const handleStartScan = async (sources: string[]) => {
+    try {
+      const result = await runScan(sources);
+      setCurrentScanId(result.scan_id);
+      setRunning(true);
+      toast.success("Scan started successfully");
+    } catch {
+      toast.error("Failed to start scan");
+    }
+  };
 
-  const handleDeleteScan = useCallback((scanId: string) => {
-    setScans((prev) => prev.filter((s) => s.scan_id !== scanId));
-    if (currentScanId === scanId) setCurrentScanId(null);
-  }, [currentScanId]);
+  const handleDeleteScan = async (scanId: string) => {
+    try {
+      await fetch(`/api/scanner/history/${scanId}`, { method: "DELETE" });
+      refetch();
+      toast.success("Scan deleted");
+    } catch {
+      toast.error("Failed to delete scan");
+    }
+  };
 
-  useEffect(() => {
-    fetch("/api/scanner/status")
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.running && data.scan_id) {
-          setIsRunning(true);
-          setCurrentScanId(data.scan_id);
-          setProgressExpanded(true);
-        }
-      })
-      .catch(() => {});
-  }, []);
+  const handleScanComplete = () => {
+    refetch();
+    refetchStatus();
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Scans</h1>
-          <p className="text-muted-foreground text-sm">Run security scans and view history</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => refetchHistory()}
-            disabled={isRunning}
-            title="Refresh history"
-          >
-            <RotateCcw className="h-4 w-4" />
-          </Button>
-          <Button onClick={() => setDialogOpen(true)} disabled={isRunning} className="gap-2">
-            {isRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-            {isRunning ? "Scanning…" : "Run Scan"}
-          </Button>
-        </div>
-      </div>
-
-      <RunScanDialog
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        onStart={handleRunScan}
-      />
-
-      {/* Scan History */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Clock className="h-5 w-5" />
-            Scan History
-          </CardTitle>
-          <CardDescription>
-            {scans.length} scan{scans.length !== 1 ? "s" : ""} recorded — click a row to view its events
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ScanHistoryTable
-            scans={scans}
-            loading={historyLoading}
-            currentScanId={currentScanId}
-            onSelect={(id) => { setCurrentScanId(id); setProgressExpanded(true); }}
-            onDelete={handleDeleteScan}
-          />
-        </CardContent>
-      </Card>
-
-      {/* Live Progress */}
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-2">
-              <Activity className="h-5 w-5" />
-              Live Progress
-              {isRunning && (
-                <Badge variant="outline" className="text-green-600 border-green-600 gap-1 ml-1">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Running
-                </Badge>
-              )}
-            </CardTitle>
+    <>
+      <div className="space-y-6 max-w-[1600px] mx-auto">
+        {/* Header */}
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+        >
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Security Scans</h1>
+            <p className="text-muted-foreground text-sm mt-1">
+              Run scans and monitor detection progress
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
             <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1.5 text-muted-foreground"
-              onClick={() => setProgressExpanded((v) => !v)}
+              variant="secondary"
+              leftIcon={<RefreshCw className="h-4 w-4" />}
+              onClick={() => { refetch(); refetchStatus(); }}
             >
-              {progressExpanded ? (
-                <><ChevronUp className="h-4 w-4" /> Collapse</>
-              ) : (
-                <><ChevronDown className="h-4 w-4" /> Expand</>
-              )}
+              Refresh
+            </Button>
+            <Button
+              leftIcon={running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+              onClick={() => setShowSourceSelector(true)}
+              disabled={running}
+              glow={running}
+            >
+              {running ? "Scanning..." : "New Scan"}
             </Button>
           </div>
-          <CardDescription>
-            {currentScanId ? (
-              <span className="font-mono text-xs">{currentScanId}</span>
-            ) : (
-              "No active scan"
-            )}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LiveProgressPanel
-            scanId={currentScanId}
-            isRunning={isRunning}
-            expanded={progressExpanded}
-            onDone={handleScanDone}
+        </motion.div>
+
+        {/* Live Scan Panel */}
+        <Card glow={running} className={running ? "border-cyber-cyan/30" : ""}>
+          <CardHeader
+            icon={<Activity className="h-4 w-4 text-cyber-cyan" />}
+            action={
+              running && (
+                <Badge variant="outline" className="text-cyber-cyan border-cyber-cyan/30 animate-pulse">
+                  LIVE
+                </Badge>
+              )
+            }
+          >
+            <CardTitle>{running ? "Scan in Progress" : "Live Monitor"}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <LiveScanPanel
+              scanId={currentScanId}
+              isRunning={running}
+              onComplete={handleScanComplete}
+            />
+          </CardContent>
+        </Card>
+
+        {/* Scan History */}
+        <Card>
+          <CardHeader
+            icon={<Clock className="h-4 w-4 text-cyber-cyan" />}
+            action={
+              <Badge variant="ghost" className="font-mono">
+                {scans.length} scans
+              </Badge>
+            }
+          >
+            <CardTitle>Scan History</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ScanHistoryTable
+              scans={scans}
+              loading={historyLoading}
+              currentScanId={currentScanId}
+              onSelect={(id) => setCurrentScanId(id)}
+              onDelete={handleDeleteScan}
+            />
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Source Selector Modal */}
+      <AnimatePresence>
+        {showSourceSelector && (
+          <SourceSelectorModal
+            open={showSourceSelector}
+            onClose={() => setShowSourceSelector(false)}
+            onStart={handleStartScan}
           />
-        </CardContent>
-      </Card>
-    </div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }
