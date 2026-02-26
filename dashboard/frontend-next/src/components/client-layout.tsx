@@ -5,12 +5,9 @@ import { PageHeader } from "./page-header";
 
 export function ClientLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen bg-cyber-black">
-      {/* Sidebar — fixed, always visible on desktop */}
+    <div className="flex h-screen overflow-hidden bg-cyber-black">
+      {/* Sidebar — inline flex item so collapse auto-resizes main */}
       <Sidebar />
-
-      {/* Spacer that matches the sidebar width */}
-      <div className="hidden md:block shrink-0 w-60 transition-all duration-300" />
 
       {/* Main content */}
       <div className="flex flex-col flex-1 min-w-0">
