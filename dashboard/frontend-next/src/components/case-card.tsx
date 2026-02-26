@@ -11,6 +11,13 @@ const SEVERITY_VARIANTS: Record<number, "low" | "medium" | "high" | "critical"> 
   1: "low", 2: "medium", 3: "high", 4: "critical",
 };
 
+const SEVERITY_GLOW: Record<number, string> = {
+  1: "bg-green-500",
+  2: "bg-yellow-500",
+  3: "bg-orange-500",
+  4: "bg-red-500",
+};
+
 const STATUS_META: Record<string, { label: string; color: string }> = {
   New:           { label: "NEW",           color: "text-blue-400" },
   InProgress:    { label: "IN PROGRESS",   color: "text-green-400" },
@@ -41,6 +48,7 @@ export function CaseCard({ case_, currentStatus, onClick, index = 0 }: CaseCardP
   const meta     = STATUS_META[status] ?? { label: status, color: "text-gray-400" };
   const isFinal  = status === "FalsePositive" || status === "TruePositive";
   const { source, name } = parseTitle(case_.title);
+  const glowColor = SEVERITY_GLOW[case_.severity] || SEVERITY_GLOW[1];
 
   return (
     <motion.div
@@ -49,12 +57,15 @@ export function CaseCard({ case_, currentStatus, onClick, index = 0 }: CaseCardP
       transition={{ delay: Math.min(index * 0.04, 0.5), duration: 0.3 }}
       onClick={onClick}
       className={cn(
-        "relative p-4 rounded-xl border cursor-pointer",
+        "relative p-4 rounded-xl border cursor-pointer overflow-hidden",
         "transition-all duration-200 hover:scale-[1.02] hover:shadow-xl",
         getSeverityNumBgColor(case_.severity),
         isFinal && "opacity-50"
       )}
     >
+      {/* Background glow effect - same for all severities */}
+      <div className={cn("absolute -right-6 -top-6 w-20 h-20 rounded-full blur-3xl opacity-20", glowColor)} />
+
       {/* Header */}
       <div className="flex items-start justify-between gap-2 mb-2">
         <div className="flex items-center gap-2">

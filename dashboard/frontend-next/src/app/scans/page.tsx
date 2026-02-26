@@ -356,30 +356,30 @@ function StatusBadge({ status }: { status: string }) {
   const configs: Record<string, { icon: React.ReactNode; className: string; label: string; glow?: boolean }> = {
     completed: {
       icon: <CheckCircle className="h-3.5 w-3.5" />,
-      className: "text-green-400 border-green-500/30 bg-green-500/10",
-      label: "Completed",
+      className: "text-green-400 border-green-500/30 bg-green-500/10 uppercase font-bold tracking-wider",
+      label: "COMPLETED",
       glow: true,
     },
     running: {
       icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />,
-      className: "text-cyber-cyan border-cyber-cyan/30 bg-cyber-cyan/10",
-      label: "Running",
+      className: "text-cyber-cyan border-cyber-cyan/30 bg-cyber-cyan/10 uppercase font-bold tracking-wider",
+      label: "RUNNING",
       glow: true,
     },
     failed: {
       icon: <XCircle className="h-3.5 w-3.5" />,
-      className: "text-red-400 border-red-500/30 bg-red-500/10",
-      label: "Failed",
+      className: "text-red-400 border-red-500/30 bg-red-500/10 uppercase font-bold tracking-wider",
+      label: "FAILED",
     },
     timeout: {
       icon: <Clock className="h-3.5 w-3.5" />,
-      className: "text-amber-400 border-amber-500/30 bg-amber-500/10",
-      label: "Timeout",
+      className: "text-amber-400 border-amber-500/30 bg-amber-500/10 uppercase font-bold tracking-wider",
+      label: "TIMEOUT",
     },
     error: {
       icon: <XCircle className="h-3.5 w-3.5" />,
-      className: "text-red-400 border-red-500/30 bg-red-500/10",
-      label: "Error",
+      className: "text-red-400 border-red-500/30 bg-red-500/10 uppercase font-bold tracking-wider",
+      label: "ERROR",
     },
   };
 
@@ -737,25 +737,51 @@ export default function ScansPage() {
   const [running, setRunning] = useState(false);
   const [currentScanId, setCurrentScanId] = useState<string | null>(null);
   const [showSourceSelector, setShowSourceSelector] = useState(false);
+  const [streamCompleted, setStreamCompleted] = useState(false);
 
   const scans = historyData?.scans || [];
 
-  // Sync with scan status
+  // Listen to scan stream for immediate completion detection
+  useEffect(() => {
+    if (!currentScanId || !running) return;
+
+    const es = new EventSource(`/api/scanner/stream?scan_id=${currentScanId}`);
+    
+    es.onmessage = (e) => {
+      try {
+        const event = JSON.parse(e.data);
+        if (event.type === "done") {
+          // Mark as completed immediately when we get the done event
+          setStreamCompleted(true);
+          setRunning(false);
+          refetch();
+          refetchStatus();
+          es.close();
+        }
+      } catch {}
+    };
+
+    return () => es.close();
+  }, [currentScanId, running, refetch, refetchStatus]);
+
+  // Sync with scan status (fallback)
   useEffect(() => {
     if (scanStatus?.running && scanStatus.scan_id) {
       setCurrentScanId(scanStatus.scan_id);
       setRunning(true);
-    } else if (!scanStatus?.running && running) {
+      setStreamCompleted(false);
+    } else if (!scanStatus?.running && running && !streamCompleted) {
       setRunning(false);
       refetch();
     }
-  }, [scanStatus, running, refetch]);
+  }, [scanStatus, running, refetch, streamCompleted]);
 
   const handleStartScan = async (sources: string[]) => {
     try {
       const result = await runScan(sources);
       setCurrentScanId(result.scan_id);
       setRunning(true);
+      setStreamCompleted(false);
       toast.success("Scan started successfully");
     } catch {
       toast.error("Failed to start scan");
@@ -773,6 +799,8 @@ export default function ScansPage() {
   };
 
   const handleScanComplete = () => {
+    setStreamCompleted(true);
+    setRunning(false);
     refetch();
     refetchStatus();
   };
