@@ -197,28 +197,26 @@ export default function AlertsPage() {
     source !== "ALL" ? source : undefined
   );
 
-  const [localAlerts, setLocalAlerts] = useState<Alert[] | null>(null);
-  const alerts: Alert[] = localAlerts ?? data?.alerts ?? [];
+  // Optimistic status overrides — only patch status, don't replace the full list
+  const [optimisticStatuses, setOptimisticStatuses] = useState<Record<string, string>>({});
 
-  if (data?.alerts && localAlerts === null) {
-    setLocalAlerts(data.alerts);
-  }
+  const alerts: Alert[] = (data?.alerts ?? []).map((a) =>
+    optimisticStatuses[a.alert_hash]
+      ? { ...a, status: optimisticStatuses[a.alert_hash] as Alert["status"] }
+      : a
+  );
 
   const handleUpdate = useCallback((hash: string, newStatus: string) => {
-    setLocalAlerts((prev) =>
-      (prev ?? []).map((a) =>
-        a.alert_hash === hash ? { ...a, status: newStatus as Alert["status"] } : a
-      )
-    );
+    setOptimisticStatuses((prev) => ({ ...prev, [hash]: newStatus }));
   }, []);
 
   const handleRefetch = () => {
-    setLocalAlerts(null);
+    setOptimisticStatuses({});
     refetch();
   };
 
   function resetFilters() {
-    setSeverity("ALL"); setStatus("ALL"); setSource("ALL"); setLocalAlerts(null);
+    setSeverity("ALL"); setStatus("ALL"); setSource("ALL");
   }
 
   return (
@@ -241,7 +239,7 @@ export default function AlertsPage() {
               <Filter className="h-4 w-4 text-muted-foreground" />
               <span className="text-sm font-medium">Filter by:</span>
             </div>
-            <Select value={severity} onValueChange={(v) => { setSeverity(v); setLocalAlerts(null); }}>
+            <Select value={severity} onValueChange={(v) => { setSeverity(v); setOptimisticStatuses({}); }}>
               <SelectTrigger className="w-[140px]">
                 <SelectValue placeholder="Severity" />
               </SelectTrigger>
@@ -251,7 +249,7 @@ export default function AlertsPage() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={status} onValueChange={(v) => { setStatus(v); setLocalAlerts(null); }}>
+            <Select value={status} onValueChange={(v) => { setStatus(v); setOptimisticStatuses({}); }}>
               <SelectTrigger className="w-[160px]">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
@@ -262,7 +260,7 @@ export default function AlertsPage() {
               </SelectContent>
             </Select>
             {sourceTypes.length > 0 && (
-              <Select value={source} onValueChange={(v) => { setSource(v); setLocalAlerts(null); }}>
+              <Select value={source} onValueChange={(v) => { setSource(v); setOptimisticStatuses({}); }}>
                 <SelectTrigger className="w-[140px]">
                   <SelectValue placeholder="Source" />
                 </SelectTrigger>
