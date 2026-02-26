@@ -46,7 +46,40 @@ const SEVERITY_LABELS: Record<number, string> = {
   4: "CRITICAL",
 };
 
-// Extraer fuente y nombre limpio del título "[MYSQL] Credit Card - Visa"
+const SEVERITIES = [
+  { value: "ALL",      label: "All severities" },
+  { value: "CRITICAL", label: "Critical" },
+  { value: "HIGH",     label: "High" },
+  { value: "MEDIUM",   label: "Medium" },
+  { value: "LOW",      label: "Low" },
+];
+
+const STATUSES = [
+  { value: "ALL",           label: "All statuses" },
+  { value: "New",           label: "New" },
+  { value: "InProgress",    label: "In Progress" },
+  { value: "FalsePositive", label: "False Positive" },
+  { value: "TruePositive",  label: "True Positive" },
+];
+
+const STATUS_META: Record<string, { label: string; variant: "status_new" | "status_inprogress" | "status_false_positive" | "status_resolved" | "status_open" }> = {
+  New:           { label: "New",           variant: "status_new" },
+  InProgress:    { label: "In Progress",   variant: "status_inprogress" },
+  FalsePositive: { label: "False Positive",variant: "status_false_positive" },
+  TruePositive:  { label: "True Positive", variant: "status_resolved" },
+  Open:          { label: "Open",          variant: "status_open" },
+};
+
+function severityVariant(severity: number) {
+  switch (severity) {
+    case 4: return "critical" as const;
+    case 3: return "high" as const;
+    case 2: return "medium" as const;
+    default: return "low" as const;
+  }
+}
+
+// Extract source and clean name from title "[MYSQL] Credit Card - Visa"
 function parseTitle(title: string): { source: string; name: string } {
   const match = title.match(/^\[([^\]]+)\]\s*(.+)$/);
   if (match) {
@@ -57,7 +90,6 @@ function parseTitle(title: string): { source: string; name: string } {
 
 function formatDate(ts: number | string | undefined): string {
   if (!ts) return "N/A";
-  // TheHive puede enviar timestamps en milisegundos o ISO strings
   const date = typeof ts === "string" ? new Date(ts) : new Date(ts);
   return date.toLocaleDateString("en-US", {
     day: "2-digit",
@@ -66,15 +98,12 @@ function formatDate(ts: number | string | undefined): string {
   });
 }
 
-const SEVERITY_FILTERS = ["ALL", "CRITICAL", "HIGH", "MEDIUM", "LOW"];
-const STATUS_FILTERS = ["ALL", "Open", "InProgress", "Resolved", "Closed"];
-
 // ─── Case Action Menu ─────────────────────────────────────────────────────────
 
 interface CaseActionMenuProps {
   caseId: string;
   currentStatus: string;
-  onUpdate: (caseId: string, newThStatus: string, newLocalStatus: string) => void;
+  onUpdate: (caseId: string, newStatus: string) => void;
 }
 
 function CaseActionMenu({ caseId, currentStatus, onUpdate }: CaseActionMenuProps) {
@@ -90,15 +119,17 @@ function CaseActionMenu({ caseId, currentStatus, onUpdate }: CaseActionMenuProps
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed");
-      const localStatus: string = data.local_status ?? thStatus;
-      onUpdate(caseId, thStatus, localStatus);
-      toast.success(`Case set to ${thStatus} · alert updated to ${localStatus}`);
+      onUpdate(caseId, thStatus);
+      const label = STATUS_META[thStatus]?.label ?? thStatus;
+      toast.success(`Case set to ${label}`);
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "Action failed");
     } finally {
       setBusy(false);
     }
   }
+
+  const isFinal = currentStatus === "FalsePositive" || currentStatus === "TruePositive";
 
   return (
     <DropdownMenu>
@@ -120,59 +151,59 @@ function CaseActionMenu({ caseId, currentStatus, onUpdate }: CaseActionMenuProps
         </DropdownMenuItem>
         <DropdownMenuItem
           className="gap-2 text-purple-600"
-          onClick={() => act("Resolved", "FalsePositive")}
+          disabled={currentStatus === "FalsePositive"}
+          onClick={() => act("FalsePositive")}
         >
           <XCircle className="h-3.5 w-3.5" />
           False Positive
         </DropdownMenuItem>
         <DropdownMenuItem
           className="gap-2 text-muted-foreground"
-          disabled={currentStatus === "Resolved"}
-          onClick={() => act("Resolved", "TruePositive")}
+          disabled={currentStatus === "TruePositive"}
+          onClick={() => act("TruePositive")}
         >
           <EyeOff className="h-3.5 w-3.5" />
-          Close (Resolved)
+          Close (True Positive)
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
+// ─── Page ─────────────────────────────────────────────────────────────────────
+
 export default function CasesPage() {
   const { data: features, loading: featuresLoading, refetch: refetchFeatures } = useFeatures();
   const { data: notificationsData, loading: notificationsLoading, refetch: refetchNotifications } = useNotifications();
-  
-  // Verificar si The Hive está habilitado en notificaciones
+
   const thehiveChannel = notificationsData?.channels?.thehive;
   const isTheHiveEnabled = thehiveChannel?.enabled ?? false;
-  
-  // Solo llamar a los hooks de TheHive si está habilitado a nivel sistema y notificaciones
+
   const shouldFetchTheHive = !!features?.thehive_enabled && isTheHiveEnabled;
   const { data: casesData, loading: casesLoading, refetch } = useTheHiveCases(shouldFetchTheHive);
   const { data: statusData, loading: statusLoading } = useTheHiveStatus(shouldFetchTheHive);
-  
+
   const [syncing, setSyncing] = useState(false);
-  const [severityFilter, setSeverityFilter] = useState("ALL");
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [severity, setSeverity] = useState("ALL");
+  const [status, setStatus] = useState("ALL");
   const [localStatuses, setLocalStatuses] = useState<Record<string, string>>({});
 
-  const handleCaseUpdate = (caseId: string, newThStatus: string) => {
-    setLocalStatuses((prev) => ({ ...prev, [caseId]: newThStatus }));
+  const handleCaseUpdate = (caseId: string, newStatus: string) => {
+    setLocalStatuses((prev) => ({ ...prev, [caseId]: newStatus }));
   };
-  
-  // Polling: verificar periódicamente si TheHive se habilitó desde otra pestaña/settings
+
+  // Poll while TheHive is disabled to detect when it gets enabled
   useEffect(() => {
-    // Solo hacer polling cuando TheHive está deshabilitado para detectar cuando se habilite
     if (!shouldFetchTheHive) {
       const interval = setInterval(() => {
         refetchFeatures();
         refetchNotifications();
-      }, 3000); // Cada 3 segundos
+      }, 3000);
       return () => clearInterval(interval);
     }
   }, [shouldFetchTheHive, refetchFeatures, refetchNotifications]);
 
-  // Nivel sistema: TheHive no está configurado
+  // TheHive not configured at system level
   if (!featuresLoading && !features?.thehive_enabled) {
     return (
       <div className="space-y-6">
@@ -195,8 +226,8 @@ export default function CasesPage() {
       </div>
     );
   }
-  
-  // Nivel notificaciones: TheHive está deshabilitado en configuración
+
+  // TheHive disabled in notification settings
   if (!featuresLoading && !notificationsLoading && features?.thehive_enabled && !isTheHiveEnabled) {
     return (
       <div className="space-y-6">
@@ -208,11 +239,9 @@ export default function CasesPage() {
               The TheHive integration is disabled in notification settings.
               Cases will not sync until you enable it.
             </CardDescription>
-            <div className="flex items-center gap-4">
-              <Button variant="outline" onClick={() => window.location.href = '/settings'}>
-                Go to Settings
-              </Button>
-            </div>
+            <Button variant="outline" onClick={() => window.location.href = '/settings'}>
+              Go to Settings
+            </Button>
             <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
               Checking status...
@@ -229,60 +258,53 @@ export default function CasesPage() {
       const result = await syncTheHive();
       toast.success(result.message);
       refetch();
-    } catch (error) {
+    } catch {
       toast.error("Error syncing with TheHive");
     } finally {
       setSyncing(false);
     }
   };
 
-  // Filtrar casos
   const filteredCases = casesData?.cases?.filter((caseItem) => {
-    const matchSeverity = severityFilter === "ALL" || SEVERITY_LABELS[caseItem.severity] === severityFilter;
-    const matchStatus = statusFilter === "ALL" || caseItem.status === statusFilter;
+    const matchSeverity = severity === "ALL" || SEVERITY_LABELS[caseItem.severity] === severity;
+    const currentStatus = localStatuses[caseItem._id] ?? caseItem.status;
+    const matchStatus = status === "ALL" || currentStatus === status;
     return matchSeverity && matchStatus;
   }) || [];
 
   const isConnected = statusData?.status === "connected";
-  
-  // Helper para renderizar el estado de conexion
+
   const renderStatusBadge = () => {
-    if (statusLoading) {
-      return <Skeleton className="h-5 w-24" />;
-    }
-    
-    const status = statusData?.status;
-    
-    switch (status) {
-      case 'connected':
+    if (statusLoading) return <Skeleton className="h-5 w-24" />;
+    switch (statusData?.status) {
+      case "connected":
         return (
           <Badge variant="outline" className="text-green-600 border-green-600">
             <CheckCircle className="mr-1 h-3 w-3" />
             Connected
           </Badge>
         );
-      case 'missing_credentials':
+      case "missing_credentials":
         return (
           <Badge variant="outline" className="text-amber-600 border-amber-600" title={statusData?.message}>
             <AlertCircle className="mr-1 h-3 w-3" />
-            Sin API Key
+            No API Key
           </Badge>
         );
-      case 'unauthorized':
+      case "unauthorized":
         return (
           <Badge variant="outline" className="text-orange-600 border-orange-600" title={statusData?.message}>
             <XCircle className="mr-1 h-3 w-3" />
-            API Key Invalida
+            Invalid API Key
           </Badge>
         );
-      case 'unreachable':
+      case "unreachable":
         return (
           <Badge variant="outline" className="text-red-600 border-red-600" title={statusData?.message}>
             <XCircle className="mr-1 h-3 w-3" />
-            No Responde
+            Unreachable
           </Badge>
         );
-      case 'error':
       default:
         return (
           <Badge variant="outline" className="text-red-600 border-red-600" title={statusData?.message}>
@@ -295,8 +317,12 @@ export default function CasesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-end">
-        <Button onClick={handleSync} disabled={syncing || !isConnected}>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Cases</h1>
+          <p className="text-muted-foreground text-sm">Security cases managed in TheHive</p>
+        </div>
+        <Button onClick={handleSync} disabled={syncing || !isConnected} size="sm">
           <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
           Sync Alerts
         </Button>
@@ -305,11 +331,9 @@ export default function CasesPage() {
       {/* Connection Status */}
       <Card>
         <CardContent className="p-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-medium">TheHive Status:</span>
-              {renderStatusBadge()}
-            </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium">TheHive Status:</span>
+            {renderStatusBadge()}
           </div>
         </CardContent>
       </Card>
@@ -322,32 +346,28 @@ export default function CasesPage() {
               <Filter className="h-4 w-4 text-muted-foreground" />
               <span className="text-sm font-medium">Filter by:</span>
             </div>
-            <Select value={severityFilter} onValueChange={setSeverityFilter}>
+            <Select value={severity} onValueChange={setSeverity}>
               <SelectTrigger className="w-[140px]">
                 <SelectValue placeholder="Severity" />
               </SelectTrigger>
               <SelectContent>
-                {SEVERITY_FILTERS.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {s === "ALL" ? "All severities" : s}
-                  </SelectItem>
+                {SEVERITIES.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-[140px]">
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger className="w-[160px]">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
-                {STATUS_FILTERS.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {s === "ALL" ? "All statuses" : s}
-                  </SelectItem>
+                {STATUSES.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <span className="text-sm text-muted-foreground ml-auto">
-              Showing {filteredCases.length} of {casesData?.cases?.length || 0} cases
+              {filteredCases.length} case{filteredCases.length !== 1 ? "s" : ""}
             </span>
           </div>
         </CardContent>
@@ -356,24 +376,26 @@ export default function CasesPage() {
       {/* Cases Table */}
       <Card>
         <CardHeader>
-          <div className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-2">
             <Briefcase className="h-5 w-5" />
-            <CardTitle>Cases in TheHive</CardTitle>
-          </div>
-          <CardDescription>
-            {casesData?.cases?.length || 0} total cases
-          </CardDescription>
+            Cases
+          </CardTitle>
+          <CardDescription>{casesData?.cases?.length || 0} total cases</CardDescription>
         </CardHeader>
         <CardContent>
           {casesLoading ? (
             <Skeleton className="h-64" />
-          ) : filteredCases.length > 0 ? (
+          ) : filteredCases.length === 0 ? (
+            <div className="flex h-32 items-center justify-center text-muted-foreground text-sm">
+              No cases found
+            </div>
+          ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Source</TableHead>
-                  <TableHead>Finding</TableHead>
                   <TableHead>Severity</TableHead>
+                  <TableHead>Finding</TableHead>
+                  <TableHead>Source</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Created</TableHead>
                   <TableHead className="w-10" />
@@ -383,10 +405,18 @@ export default function CasesPage() {
                 {filteredCases.map((caseItem) => {
                   const { source, name } = parseTitle(caseItem.title);
                   const currentStatus = localStatuses[caseItem._id] ?? caseItem.status;
-                  const isResolved = currentStatus === "Resolved" || currentStatus === "Closed"
-                    || currentStatus === "FalsePositive" || currentStatus === "TruePositive";
+                  const statusMeta = STATUS_META[currentStatus] ?? { label: currentStatus, variant: "status_open" as const };
+                  const isFinal = currentStatus === "FalsePositive" || currentStatus === "TruePositive";
                   return (
-                    <TableRow key={caseItem._id} className={isResolved ? "opacity-60" : ""}>
+                    <TableRow key={caseItem._id} className={isFinal ? "opacity-60" : ""}>
+                      <TableCell>
+                        <Badge variant={severityVariant(caseItem.severity)}>
+                          {SEVERITY_LABELS[caseItem.severity] || "UNKNOWN"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-medium max-w-[180px] truncate" title={name}>
+                        {name}
+                      </TableCell>
                       <TableCell>
                         <Badge variant="outline" className="gap-1 font-mono text-xs">
                           {source.toUpperCase().includes("S3") ? (
@@ -397,34 +427,14 @@ export default function CasesPage() {
                           {source.toUpperCase()}
                         </Badge>
                       </TableCell>
-                      <TableCell className="font-medium max-w-[300px] truncate" title={caseItem.title}>
-                        {name}
-                      </TableCell>
                       <TableCell>
-                        <Badge
-                          variant={
-                            caseItem.severity === 4 ? "critical"
-                            : caseItem.severity === 3 ? "high"
-                            : caseItem.severity === 2 ? "medium"
-                            : "low"
-                          }
-                        >
-                          {SEVERITY_LABELS[caseItem.severity] || "UNKNOWN"}
+                        <Badge variant={statusMeta.variant}>
+                          {statusMeta.label}
                         </Badge>
                       </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            currentStatus === "InProgress" ? "status_inprogress"
-                            : currentStatus === "FalsePositive" ? "status_false_positive"
-                            : currentStatus === "TruePositive" || currentStatus === "Resolved" || currentStatus === "Closed" ? "status_resolved"
-                            : "status_open"
-                          }
-                        >
-                          {currentStatus}
-                        </Badge>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {formatDate(caseItem.createdAt)}
                       </TableCell>
-                      <TableCell className="text-sm">{formatDate(caseItem.createdAt)}</TableCell>
                       <TableCell>
                         <CaseActionMenu
                           caseId={caseItem._id}
@@ -437,10 +447,6 @@ export default function CasesPage() {
                 })}
               </TableBody>
             </Table>
-          ) : (
-            <div className="flex h-32 items-center justify-center text-muted-foreground">
-              No cases match the current filters
-            </div>
           )}
         </CardContent>
       </Card>
