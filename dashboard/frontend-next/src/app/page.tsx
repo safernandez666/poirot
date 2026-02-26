@@ -1,7 +1,7 @@
 "use client";
 
 import { useStats } from "@/hooks/use-api";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SeverityDonutChart } from "@/components/severity-donut-chart";
 import { SourcesBarChart } from "@/components/sources-bar-chart";
@@ -115,7 +115,14 @@ export default function DashboardPage() {
 
         {/* Risk gauge card */}
         <div className="lg:col-span-3">
-          <Card className="flex flex-col items-center justify-center py-6 h-full border-cyber-border">
+          <Card className="flex flex-col h-full border-cyber-border">
+            <CardHeader className="p-4 pb-2">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-cyber-cyan" />
+                Risk Score
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col items-center justify-center flex-1 px-4 pb-6">
             {loading ? (
               <Skeleton className="h-[220px] w-full rounded-xl" />
             ) : (
@@ -137,6 +144,7 @@ export default function DashboardPage() {
                 </div>
               </>
             )}
+            </CardContent>
           </Card>
         </div>
 
