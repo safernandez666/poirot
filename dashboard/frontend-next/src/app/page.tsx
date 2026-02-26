@@ -4,7 +4,7 @@ import { useStats } from "@/hooks/use-api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SeverityDonut } from "@/components/severity-donut-improved";
-import { SourcesByAlertCard } from "@/components/sources-chart";
+import { SourcesRadialCard } from "@/components/sources-radial";
 import { StatCard } from "@/components/stat-card";
 import { RiskGauge } from "@/components/risk-gauge";
 import {
@@ -184,7 +184,7 @@ export default function DashboardPage() {
 
         {/* Sources by alert card */}
         <div className="lg:col-span-4">
-          <SourcesByAlertCard bySource={data?.by_source} loading={loading} />
+          <SourcesRadialCard bySource={data?.by_source} loading={loading} />
         </div>
       </div>
 
