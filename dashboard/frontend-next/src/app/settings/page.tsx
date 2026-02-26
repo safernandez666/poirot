@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNotifications, updateNotificationChannel, testNotificationChannel, useOllamaConfig, updateOllamaConfig, fetchOllamaModels, useSchedulerJobs, createSchedulerJob, deleteSchedulerJob } from "@/hooks/use-api";
 import type { SchedulerJob } from "@/types";
 import type { NotificationChannel, OllamaConfig } from "@/types";
@@ -117,6 +117,7 @@ export default function SettingsPage() {
   const { data, loading, refetch } = useNotifications();
   const { data: ollamaData, loading: ollamaLoading, refetch: refetchOllama } = useOllamaConfig();
   
+  const hasLoaded = useRef(false);
   const [localChannels, setLocalChannels] = useState<Record<string, NotificationChannel>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
@@ -144,6 +145,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (data?.channels) {
+      hasLoaded.current = true;
       const merged: Record<string, NotificationChannel> = {};
       for (const name of ["thehive", "smtp", "slack", "teams", "webhook"]) {
         merged[name] = { ...getDefaultChannel(name), ...data.channels[name] };
@@ -311,7 +313,8 @@ export default function SettingsPage() {
     }
   };
 
-  if (loading || ollamaLoading || jobsLoading) {
+  // Only show skeleton on initial load, not on background refetches (avoids scroll-to-top)
+  if ((loading || ollamaLoading || jobsLoading) && !hasLoaded.current) {
     return (
       <div className="space-y-6">
         <Skeleton className="h-12 w-full" />
