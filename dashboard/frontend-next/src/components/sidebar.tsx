@@ -18,6 +18,7 @@ import {
   Scan,
   Radio,
   Timer,
+  FileText,
 } from "lucide-react";
 import { useFeatures, useNotifications, useScanStatus } from "@/hooks/use-api";
 import { motion, AnimatePresence } from "framer-motion";
@@ -50,6 +51,7 @@ const navSections: NavSection[] = [
       { title: "Patterns", href: "/patterns", icon: Fingerprint },
       { title: "Timeline", href: "/timeline", icon: Activity },
       { title: "Sources", href: "/sources", icon: Database },
+      { title: "Reports", href: "/reports", icon: FileText },
     ],
   },
   {

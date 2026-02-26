@@ -155,3 +155,19 @@ export interface ScanHistoryEntry {
   new_findings: number;
   duration_seconds?: number;
 }
+
+export interface Report {
+  id: string;
+  type: 'executive' | 'alerts' | 'trends' | 'compliance';
+  format: 'pdf' | 'excel' | 'json';
+  title: string;
+  created_at: string;
+  status: 'completed' | 'failed';
+  file_size: number;
+  date_range: string;
+  filters?: {
+    severities?: string[];
+    statuses?: string[];
+  };
+  download_url: string;
+}
