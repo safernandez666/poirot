@@ -28,14 +28,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   Mail,
   MessageSquare,
   Globe,
@@ -52,6 +44,8 @@ import {
   Edit3,
   Eye,
   EyeOff,
+  ChevronDown,
+  ChevronUp,
   XCircle,
   CheckCircle,
   AlertTriangle,
@@ -80,7 +74,7 @@ const CHANNEL_META: Record<string, { label: string; icon: React.ElementType; col
 };
 
 // Fields with secret flag
-const MODAL_FIELDS: Record<string, { name: string; label: string; placeholder: string; secret?: boolean; fullWidth?: boolean }[]> = {
+const CONFIG_FIELDS: Record<string, { name: string; label: string; placeholder: string; secret?: boolean; fullWidth?: boolean }[]> = {
   smtp: [
     { name: "host",         label: "SMTP Host",                    placeholder: "smtp.gmail.com" },
     { name: "port",         label: "Port",                         placeholder: "587" },
@@ -138,7 +132,7 @@ const BeeIcon = ({ className, style }: { className?: string; style?: React.CSSPr
 );
 
 // ============================================================================
-// SMALL UTILITIES
+// UTILITIES
 // ============================================================================
 
 function Toggle({ enabled, onChange }: { enabled: boolean; onChange: () => void }) {
@@ -191,43 +185,49 @@ function StatusLabel({ status }: { status: string }) {
   );
 }
 
+function getConfigPreview(channelKey: string, ch: NotificationChannel): string {
+  const c = ch as any;
+  if (channelKey === "smtp")    return c.host ? `${c.host}:${c.port || 587}` : "";
+  if (channelKey === "slack" || channelKey === "teams") return c.webhook_url ? c.webhook_url.replace("https://", "").slice(0, 36) + "…" : "";
+  if (channelKey === "webhook") return c.url ? c.url.replace("https://", "").slice(0, 36) + "…" : "";
+  return "";
+}
+
 // ============================================================================
-// CONFIG MODAL
+// EXPANDABLE NOTIFICATION CARD
 // ============================================================================
 
-function ConfigModal({
+function NotificationCard({
   channelKey,
-  initialChannel,
-  isOpen,
-  onClose,
-  onSaved,
+  channel,
+  onToggle,
+  onSave,
+  onTest,
+  saving,
+  testing,
 }: {
   channelKey: string;
-  initialChannel: NotificationChannel;
-  isOpen: boolean;
-  onClose: () => void;
-  onSaved: (key: string, updated: NotificationChannel) => void;
+  channel: NotificationChannel;
+  onToggle: () => void;
+  onSave: (key: string, data: NotificationChannel) => void;
+  onTest: (key: string, data: NotificationChannel) => void;
+  saving: boolean;
+  testing: boolean;
 }) {
-  const [draft, setDraft] = useState<NotificationChannel>(initialChannel);
+  const meta = CHANNEL_META[channelKey] ?? { label: channelKey, icon: Globe, color: "#6b7280", description: "" };
+  const Icon = meta.icon;
+  const fields = CONFIG_FIELDS[channelKey] ?? [];
+  const [expanded, setExpanded] = useState(false);
+  const [draft, setDraft] = useState<NotificationChannel>(channel);
   const [showSecrets, setShowSecrets] = useState<Record<string, boolean>>({});
-  const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
+  
+  // Sync draft when channel changes externally
+  useEffect(() => { setDraft(channel); }, [channel]);
 
-  // Reset draft whenever the modal opens
-  useEffect(() => {
-    if (isOpen) {
-      setDraft(initialChannel);
-      setShowSecrets({});
-    }
-  }, [isOpen, channelKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const preview = getConfigPreview(channelKey, channel);
+  const statusColor = channel.enabled && preview ? "#22c55e" : channel.enabled ? "#eab308" : "#6b7280";
 
-  if (!isOpen) return null;
-
-  const meta   = CHANNEL_META[channelKey] ?? { label: channelKey, icon: Globe, color: "#6b7280", description: "" };
-  const fields = MODAL_FIELDS[channelKey] ?? [];
-  const Icon   = meta.icon;
-
-  const updateDraftField = (field: string, value: unknown) => {
+  const updateField = (field: string, value: unknown) => {
     setDraft((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -237,216 +237,47 @@ function ConfigModal({
     setDraft((prev) => ({ ...prev, severity_filter: next }));
   };
 
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      const result = await updateNotificationChannel(channelKey, draft);
-      toast.success(`"${meta.label}" saved`);
-      if (result?.restart_required) toast.message("Restart required", { description: "Restart containers to apply changes." });
-      onSaved(channelKey, draft);
-      onClose();
-    } catch (err: any) {
-      toast.error(err.message || "Error saving");
-    } finally {
-      setSaving(false);
-    }
+  const handleSave = () => {
+    onSave(channelKey, draft);
+    setExpanded(false);
   };
-
-  const handleTest = async () => {
-    setTesting(true);
-    try {
-      const result = await testNotificationChannel(channelKey, draft);
-      if (result.status === "sent") {
-        toast.success(`Test sent via "${meta.label}"`);
-      } else {
-        toast.error(`Error: ${result.error || "Connection failed"}`);
-      }
-    } catch (err: any) {
-      toast.error(err.message || "Connection error");
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 10 }}
-        transition={{ duration: 0.15 }}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-cyber-panel border border-cyber-border rounded-xl shadow-2xl"
-      >
-        {/* Modal Header */}
-        <div className="flex items-center justify-between p-5 border-b border-cyber-border sticky top-0 bg-cyber-panel z-10">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl" style={{ backgroundColor: `${meta.color}20` }}>
-              <Icon className="h-5 w-5" style={{ color: meta.color }} />
-            </div>
-            <div>
-              <h2 className="font-bold">Configure {meta.label}</h2>
-              <p className="text-xs text-muted-foreground">{meta.description}</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-cyber-dark transition-colors">
-            <XCircle className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="p-5 space-y-5">
-          {/* Enabled row + Test */}
-          <div className="flex items-center justify-between p-3 rounded-lg bg-cyber-dark border border-cyber-border">
-            <div className="flex items-center gap-3">
-              <span className="text-sm text-muted-foreground">Status:</span>
-              <StatusLabel status={draft.enabled ? "connected" : "not_configured"} />
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={handleTest}
-                disabled={testing || !draft.enabled}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm text-cyber-cyan hover:bg-cyber-cyan/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                Test
-              </button>
-              <Toggle enabled={draft.enabled} onChange={() => updateDraftField("enabled", !draft.enabled)} />
-            </div>
-          </div>
-
-          {/* Config fields */}
-          <div className="space-y-1">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Configuration</p>
-            <div className="grid grid-cols-2 gap-3">
-              {fields.map((field) => (
-                <div key={field.name} className={field.fullWidth ? "col-span-2" : ""}>
-                  <label className="text-xs text-muted-foreground block mb-1">{field.label}</label>
-                  <div className="relative">
-                    <input
-                      type={field.secret && !showSecrets[field.name] ? "password" : "text"}
-                      value={(draft as any)[field.name] ?? ""}
-                      onChange={(e) => updateDraftField(field.name, e.target.value)}
-                      placeholder={field.placeholder}
-                      className="w-full px-3 py-2 pr-9 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50 transition-colors placeholder:text-muted-foreground/50"
-                    />
-                    {field.secret && (
-                      <button
-                        type="button"
-                        onClick={() => setShowSecrets((prev) => ({ ...prev, [field.name]: !prev[field.name] }))}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                      >
-                        {showSecrets[field.name] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Severity filter */}
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Severity filter</p>
-            <div className="flex flex-wrap gap-2">
-              {SEVERITIES.map((sev) => {
-                const active = draft.severity_filter?.includes(sev) ?? false;
-                return (
-                  <button
-                    key={sev}
-                    onClick={() => toggleSeverity(sev)}
-                    className={`px-3 py-1 rounded-lg text-xs font-medium border transition-all ${
-                      active ? SEVERITY_BADGE_CLASS[sev] : "border-cyber-border text-muted-foreground hover:border-cyber-border/80"
-                    }`}
-                  >
-                    {sev}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Modal Footer */}
-        <div className="flex justify-end gap-2 p-5 border-t border-cyber-border sticky bottom-0 bg-cyber-panel">
-          <Button size="sm" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button
-            size="sm"
-            onClick={handleSave}
-            disabled={saving}
-            leftIcon={saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-          >
-            Save
-          </Button>
-        </div>
-      </motion.div>
-    </div>
-  );
-}
-
-// ============================================================================
-// NOTIFICATION CARD (compact)
-// ============================================================================
-
-function getConfigPreview(channelKey: string, ch: NotificationChannel): string {
-  const c = ch as any;
-  if (channelKey === "smtp")    return c.host ? `${c.host}:${c.port || 587}` : "";
-  if (channelKey === "slack" || channelKey === "teams") return c.webhook_url ? c.webhook_url.replace("https://", "").slice(0, 36) + "…" : "";
-  if (channelKey === "webhook") return c.url ? c.url.replace("https://", "").slice(0, 36) + "…" : "";
-  return "";
-}
-
-function NotificationCard({
-  channelKey,
-  channel,
-  onToggle,
-  onConfigure,
-}: {
-  channelKey: string;
-  channel: NotificationChannel;
-  onToggle: () => void;
-  onConfigure: () => void;
-}) {
-  const meta    = CHANNEL_META[channelKey] ?? { label: channelKey, icon: Globe, color: "#6b7280" };
-  const Icon    = meta.icon;
-  const preview = getConfigPreview(channelKey, channel);
-  const statusColor =
-    channel.enabled && preview ? "#22c55e" :
-    channel.enabled            ? "#eab308" :
-                                 "#6b7280";
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className={`relative rounded-xl border bg-cyber-dark overflow-hidden transition-all hover:border-cyber-cyan/20 ${
-        channel.enabled ? "border-cyber-border" : "border-cyber-border/50"
+      className={`relative rounded-xl border bg-cyber-dark overflow-hidden transition-all ${
+        expanded ? "border-cyber-cyan/40 shadow-[0_0_20px_rgba(0,240,255,0.1)]" : "border-cyber-border hover:border-cyber-cyan/20"
       }`}
     >
       {/* Left status bar */}
-      <div className="absolute left-0 top-0 bottom-0 w-1 rounded-l-xl" style={{ backgroundColor: statusColor }} />
+      <div className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: statusColor }} />
 
+      {/* Header - Always visible */}
       <div className="pl-5 pr-4 py-4">
-        {/* Header row */}
-        <div className="flex items-start justify-between mb-3">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-start justify-between">
+          <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg" style={{ backgroundColor: `${meta.color}15` }}>
-              <Icon className="h-4 w-4" style={{ color: meta.color }} />
+              <Icon className="h-5 w-5" style={{ color: meta.color }} />
             </div>
             <div>
-              <h3 className="font-medium text-sm leading-tight">{meta.label}</h3>
-              <StatusLabel status={channel.enabled && preview ? "connected" : channel.enabled ? "warning" : "not_configured"} />
+              <h3 className="font-semibold text-sm">{meta.label}</h3>
+              <p className="text-xs text-muted-foreground">{meta.description}</p>
             </div>
           </div>
           <Toggle enabled={channel.enabled} onChange={onToggle} />
         </div>
 
         {/* Config preview */}
-        {preview && (
-          <p className="text-xs font-mono text-cyber-cyan/70 truncate mb-3 px-1">{preview}</p>
+        {preview && !expanded && (
+          <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-2 text-xs font-mono text-cyber-cyan/70 truncate">
+            {preview}
+          </motion.p>
         )}
 
-        {/* Severity chips */}
-        {(channel.severity_filter?.length ?? 0) > 0 && (
-          <div className="flex flex-wrap gap-1 mb-3">
+        {/* Severity badges (compact) */}
+        {!expanded && (channel.severity_filter?.length ?? 0) > 0 && (
+          <div className="flex flex-wrap gap-1 mt-2">
             {channel.severity_filter!.map((sev) => (
               <span key={sev} className={`px-1.5 py-0.5 rounded text-[10px] border ${SEVERITY_BADGE_CLASS[sev]}`}>
                 {sev}
@@ -455,19 +286,197 @@ function NotificationCard({
           </div>
         )}
 
-        {/* Actions */}
-        <div className="flex items-center justify-between pt-2 border-t border-cyber-border">
+        {/* Expand/Collapse button */}
+        <div className="flex items-center justify-between mt-3 pt-3 border-t border-cyber-border">
+          <StatusLabel status={channel.enabled && preview ? "connected" : channel.enabled ? "warning" : "not_configured"} />
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
-            onClick={onConfigure}
-            leftIcon={<Edit3 className="h-3 w-3" />}
-            className="text-xs h-7"
+            onClick={() => setExpanded(!expanded)}
+            className="h-7 text-xs"
+            leftIcon={expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           >
-            Configure
+            {expanded ? "Collapse" : "Configure"}
           </Button>
         </div>
       </div>
+
+      {/* Expandable Config Section */}
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25, ease: "easeInOut" }}
+            className="overflow-hidden border-t border-cyber-border"
+          >
+            <div className="p-5 space-y-5 bg-cyber-panel/50">
+              {/* Config fields */}
+              <div className="space-y-3">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Configuration</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {fields.map((field) => (
+                    <div key={field.name} className={field.fullWidth ? "sm:col-span-2" : ""}>
+                      <label className="text-xs text-muted-foreground block mb-1.5">{field.label}</label>
+                      <div className="relative">
+                        <input
+                          type={field.secret && !showSecrets[field.name] ? "password" : "text"}
+                          value={(draft as any)[field.name] ?? ""}
+                          onChange={(e) => updateField(field.name, e.target.value)}
+                          placeholder={field.placeholder}
+                          className="w-full px-3 py-2 pr-9 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50 transition-colors placeholder:text-muted-foreground/50"
+                        />
+                        {field.secret && (
+                          <button
+                            type="button"
+                            onClick={() => setShowSecrets((prev) => ({ ...prev, [field.name]: !prev[field.name] }))}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                          >
+                            {showSecrets[field.name] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Severity filter */}
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Severity filter</p>
+                <div className="flex flex-wrap gap-2">
+                  {SEVERITIES.map((sev) => {
+                    const active = draft.severity_filter?.includes(sev) ?? false;
+                    return (
+                      <button
+                        key={sev}
+                        onClick={() => toggleSeverity(sev)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                          active ? SEVERITY_BADGE_CLASS[sev] : "border-cyber-border text-muted-foreground hover:border-cyber-border/80"
+                        }`}
+                      >
+                        {sev}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div className="flex items-center justify-between pt-3 border-t border-cyber-border">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onTest(channelKey, draft)}
+                  disabled={testing || !channel.enabled}
+                  leftIcon={testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                >
+                  Test
+                </Button>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => setExpanded(false)}>Cancel</Button>
+                  <Button
+                    size="sm"
+                    onClick={handleSave}
+                    disabled={saving}
+                    leftIcon={saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  >
+                    Save
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
+// ============================================================================
+// EXPANDABLE INTEGRATION CARD (TheHive & Ollama)
+// ============================================================================
+
+function IntegrationCard({
+  title,
+  icon: Icon,
+  iconColor,
+  description,
+  enabled,
+  onToggle,
+  children,
+}: {
+  title: string;
+  icon: React.ElementType;
+  iconColor: string;
+  description: string;
+  enabled: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      className={`relative rounded-xl border bg-cyber-dark overflow-hidden transition-all ${
+        expanded ? "border-cyber-cyan/40 shadow-[0_0_20px_rgba(0,240,255,0.1)]" : "border-cyber-border hover:border-cyber-cyan/20"
+      }`}
+    >
+      {/* Left status bar */}
+      <div 
+        className="absolute left-0 top-0 bottom-0 w-1" 
+        style={{ backgroundColor: enabled ? "#22c55e" : "#6b7280" }} 
+      />
+
+      {/* Header */}
+      <div className="pl-5 pr-4 py-4">
+        <div className="flex items-start justify-between">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg" style={{ backgroundColor: `${iconColor}15` }}>
+              <Icon className="h-5 w-5" style={{ color: iconColor }} />
+            </div>
+            <div>
+              <h3 className="font-semibold text-sm">{title}</h3>
+              <p className="text-xs text-muted-foreground">{description}</p>
+            </div>
+          </div>
+          <Toggle enabled={enabled} onChange={onToggle} />
+        </div>
+
+        {/* Expand/Collapse button */}
+        <div className="flex items-center justify-between mt-3 pt-3 border-t border-cyber-border">
+          <StatusLabel status={enabled ? "connected" : "not_configured"} />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setExpanded(!expanded)}
+            className="h-7 text-xs"
+            leftIcon={expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          >
+            {expanded ? "Collapse" : "Configure"}
+          </Button>
+        </div>
+      </div>
+
+      {/* Expandable Content */}
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25, ease: "easeInOut" }}
+            className="overflow-hidden border-t border-cyber-border"
+          >
+            <div className="p-5 space-y-5 bg-cyber-panel/50">
+              {children}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }
@@ -524,13 +533,9 @@ export default function SettingsPage() {
 
   const hasLoaded = useRef(false);
   const [localChannels, setLocalChannels] = useState<Record<string, NotificationChannel>>({});
-  const [savingIntegration, setSavingIntegration] = useState<string | null>(null);
-  const [testingIntegration, setTestingIntegration] = useState<string | null>(null);
+  const [savingChannel, setSavingChannel] = useState<string | null>(null);
+  const [testingChannel, setTestingChannel] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("integrations");
-
-  // Config modal state
-  const [modalKey, setModalKey]     = useState<string | null>(null);
-  const [modalOpen, setModalOpen]   = useState(false);
 
   // Ollama
   const [ollamaConfig, setOllamaConfig]   = useState<OllamaConfig>({ enabled: false, url: "http://ollama:11434", model: "llama3.2:3b" });
@@ -569,69 +574,85 @@ export default function SettingsPage() {
     }
   }, [ollamaData]);
 
-  // ── Integrations handlers ──────────────────────────────────────────────────
-
-  const updateIntegrationField = (channel: string, field: string, value: unknown) => {
-    setLocalChannels((prev) => ({ ...prev, [channel]: { ...prev[channel], [field]: value } }));
-  };
-
-  const toggleIntegrationSeverity = (channel: string, sev: string) => {
-    setLocalChannels((prev) => {
-      const current = prev[channel]?.severity_filter ?? [];
-      const next = current.includes(sev) ? current.filter((s) => s !== sev) : [...current, sev];
-      return { ...prev, [channel]: { ...prev[channel], severity_filter: next } };
-    });
-  };
-
-  const handleSaveIntegration = async (channel: string) => {
-    setSavingIntegration(channel);
-    try {
-      const result = await updateNotificationChannel(channel, localChannels[channel]);
-      toast.success(`"${channel === "thehive" ? "TheHive" : "Ollama"}" saved`);
-      if (result?.restart_required) toast.message("Restart required", { description: "Restart containers to apply changes." });
-    } catch (err: any) {
-      toast.error(err.message || "Error saving");
-    } finally {
-      setSavingIntegration(null);
-    }
-  };
-
-  const handleTestIntegration = async (channel: string) => {
-    setTestingIntegration(channel);
-    try {
-      const result = await testNotificationChannel(channel, localChannels[channel]);
-      if (result.status === "sent") toast.success(`Connected to TheHive`);
-      else toast.error(`Error: ${result.error || "Connection failed"}`);
-    } catch (err: any) {
-      toast.error(err.message || "Connection error");
-    } finally {
-      setTestingIntegration(null);
-    }
-  };
-
-  // ── Notification channel modal handlers ───────────────────────────────────
-
-  const openModal = (key: string) => { setModalKey(key); setModalOpen(true); };
-  const closeModal = () => { setModalOpen(false); setModalKey(null); };
-
-  const handleModalSaved = (key: string, updated: NotificationChannel) => {
-    setLocalChannels((prev) => ({ ...prev, [key]: updated }));
-  };
-
+  // ── Notifications handlers ─────────────────────────────────────────────────
   const handleToggleNotification = async (key: string) => {
     const updated = { ...localChannels[key], enabled: !localChannels[key]?.enabled };
     setLocalChannels((prev) => ({ ...prev, [key]: updated }));
     try {
       await updateNotificationChannel(key, updated);
     } catch {
-      // revert on error
       setLocalChannels((prev) => ({ ...prev, [key]: localChannels[key] }));
       toast.error("Failed to toggle channel");
     }
   };
 
-  // ── Ollama handlers ────────────────────────────────────────────────────────
+  const handleSaveNotification = async (key: string, data: NotificationChannel) => {
+    setSavingChannel(key);
+    try {
+      const result = await updateNotificationChannel(key, data);
+      toast.success(`"${CHANNEL_META[key]?.label || key}" saved`);
+      if (result?.restart_required) toast.message("Restart required", { description: "Restart containers to apply changes." });
+      setLocalChannels((prev) => ({ ...prev, [key]: data }));
+    } catch (err: any) {
+      toast.error(err.message || "Error saving");
+    } finally {
+      setSavingChannel(null);
+    }
+  };
 
+  const handleTestNotification = async (key: string, data: NotificationChannel) => {
+    setTestingChannel(key);
+    try {
+      const result = await testNotificationChannel(key, data);
+      if (result.status === "sent") toast.success(`Test sent via "${CHANNEL_META[key]?.label || key}"`);
+      else toast.error(`Error: ${result.error || "Connection failed"}`);
+    } catch (err: any) {
+      toast.error(err.message || "Connection error");
+    } finally {
+      setTestingChannel(null);
+    }
+  };
+
+  // ── TheHive handler ────────────────────────────────────────────────────────
+  const updateTheHiveField = (field: string, value: unknown) => {
+    setLocalChannels((prev) => ({ ...prev, thehive: { ...prev.thehive, [field]: value } }));
+  };
+
+  const toggleTheHiveSeverity = (sev: string) => {
+    setLocalChannels((prev) => {
+      const current = prev.thehive?.severity_filter ?? [];
+      const next = current.includes(sev) ? current.filter((s) => s !== sev) : [...current, sev];
+      return { ...prev, thehive: { ...prev.thehive, severity_filter: next } };
+    });
+  };
+
+  const handleSaveTheHive = async () => {
+    setSavingChannel("thehive");
+    try {
+      const result = await updateNotificationChannel("thehive", localChannels.thehive);
+      toast.success("TheHive configuration saved");
+      if (result?.restart_required) toast.message("Restart required");
+    } catch (err: any) {
+      toast.error(err.message || "Error saving");
+    } finally {
+      setSavingChannel(null);
+    }
+  };
+
+  const handleTestTheHive = async () => {
+    setTestingChannel("thehive");
+    try {
+      const result = await testNotificationChannel("thehive", localChannels.thehive);
+      if (result.status === "sent") toast.success("Connected to TheHive");
+      else toast.error(`Error: ${result.error || "Connection failed"}`);
+    } catch (err: any) {
+      toast.error(err.message || "Connection error");
+    } finally {
+      setTestingChannel(null);
+    }
+  };
+
+  // ── Ollama handlers ────────────────────────────────────────────────────────
   const handleLoadModels = async () => {
     setLoadingModels(true);
     try {
@@ -652,7 +673,7 @@ export default function SettingsPage() {
     try {
       const result = await updateOllamaConfig(ollamaConfig);
       toast.success("Ollama configuration saved");
-      if (result?.restart_required) toast.message("Restart required", { description: "Restart containers to apply changes." });
+      if (result?.restart_required) toast.message("Restart required");
     } catch (err: any) {
       toast.error(err.message || "Error saving");
     } finally {
@@ -661,7 +682,6 @@ export default function SettingsPage() {
   };
 
   // ── Scheduler handlers ─────────────────────────────────────────────────────
-
   const handleCreateJob = async () => {
     if (!newJobName.trim()) { toast.error("Name is required"); return; }
     setSavingJob(true);
@@ -699,7 +719,6 @@ export default function SettingsPage() {
   };
 
   // ── Skeleton ───────────────────────────────────────────────────────────────
-
   if ((loading || ollamaLoading || jobsLoading) && !hasLoaded.current) {
     return (
       <div className="space-y-6 max-w-[900px] mx-auto">
@@ -712,7 +731,6 @@ export default function SettingsPage() {
   }
 
   // ── Render ─────────────────────────────────────────────────────────────────
-
   return (
     <div className="space-y-6 max-w-[900px] mx-auto">
       <motion.div initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }}>
@@ -738,38 +756,31 @@ export default function SettingsPage() {
 
       <AnimatePresence mode="wait">
 
-        {/* ── INTEGRATIONS ── */}
+        {/* ── INTEGRATIONS (with expand/collapse) ── */}
         {activeTab === "integrations" && (
           <motion.div key="integrations" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-4">
-
+            
             {/* TheHive */}
-            <Card className="border-cyber-border">
-              <CardHeader
-                icon={<BeeIcon className="h-4 w-4" style={{ color: "#f97316" }} />}
-                action={
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">{localChannels.thehive?.enabled ? "Enabled" : "Disabled"}</span>
-                    <Toggle enabled={localChannels.thehive?.enabled ?? false} onChange={() => updateIntegrationField("thehive", "enabled", !localChannels.thehive?.enabled)} />
-                  </div>
-                }
-              >
-                <CardTitle className="text-sm">TheHive</CardTitle>
-              </CardHeader>
-              <CardContent className="px-4 pb-4 space-y-4">
-                <p className="text-xs text-muted-foreground -mt-2">SOAR integration — automatic case creation</p>
+            <IntegrationCard
+              title="TheHive"
+              icon={BeeIcon}
+              iconColor="#f97316"
+              description="SOAR integration — automatic case creation"
+              enabled={localChannels.thehive?.enabled ?? false}
+              onToggle={() => updateTheHiveField("enabled", !localChannels.thehive?.enabled)}
+            >
+              <div className="space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                   {THEHIVE_FIELDS.map((field) => (
                     <div key={field.name} className="space-y-1">
                       <label className="text-xs text-muted-foreground">{field.label}</label>
-                      <div className="relative">
-                        <Input
-                          type={field.secret ? "password" : "text"}
-                          placeholder={field.placeholder}
-                          value={(localChannels.thehive as any)?.[field.name] ?? ""}
-                          onChange={(e) => updateIntegrationField("thehive", field.name, e.target.value)}
-                          className="bg-cyber-dark border-cyber-border text-sm h-8"
-                        />
-                      </div>
+                      <Input
+                        type={field.secret ? "password" : "text"}
+                        placeholder={field.placeholder}
+                        value={(localChannels.thehive as any)?.[field.name] ?? ""}
+                        onChange={(e) => updateTheHiveField(field.name, e.target.value)}
+                        className="bg-cyber-dark border-cyber-border text-sm h-8"
+                      />
                     </div>
                   ))}
                 </div>
@@ -779,7 +790,7 @@ export default function SettingsPage() {
                     {SEVERITIES.map((sev) => {
                       const active = localChannels.thehive?.severity_filter?.includes(sev) ?? false;
                       return (
-                        <button key={sev} onClick={() => toggleIntegrationSeverity("thehive", sev)}
+                        <button key={sev} onClick={() => toggleTheHiveSeverity(sev)}
                           className={`px-2 py-0.5 rounded text-xs border transition-colors ${active ? SEVERITY_BADGE_CLASS[sev] : "border-cyber-border text-muted-foreground"}`}>
                           {sev}
                         </button>
@@ -787,30 +798,25 @@ export default function SettingsPage() {
                     })}
                   </div>
                 </div>
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={() => handleSaveIntegration("thehive")} disabled={savingIntegration === "thehive"}
-                    leftIcon={savingIntegration === "thehive" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}>Save</Button>
-                  <Button size="sm" variant="secondary" onClick={() => handleTestIntegration("thehive")} disabled={testingIntegration === "thehive" || !localChannels.thehive?.enabled}
-                    leftIcon={testingIntegration === "thehive" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plug className="h-3.5 w-3.5" />}>Connect</Button>
+                <div className="flex items-center justify-between pt-3 border-t border-cyber-border">
+                  <Button size="sm" variant="secondary" onClick={handleTestTheHive} disabled={testingChannel === "thehive" || !localChannels.thehive?.enabled}
+                    leftIcon={testingChannel === "thehive" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plug className="h-3.5 w-3.5" />}>Test Connection</Button>
+                  <Button size="sm" onClick={handleSaveTheHive} disabled={savingChannel === "thehive"}
+                    leftIcon={savingChannel === "thehive" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}>Save</Button>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </IntegrationCard>
 
             {/* Ollama */}
-            <Card className="border-cyber-border">
-              <CardHeader
-                icon={<Bot className="h-4 w-4 text-cyber-cyan" />}
-                action={
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">{ollamaConfig.enabled ? "Enabled" : "Disabled"}</span>
-                    <Toggle enabled={ollamaConfig.enabled} onChange={() => setOllamaConfig((p) => ({ ...p, enabled: !p.enabled }))} />
-                  </div>
-                }
-              >
-                <CardTitle className="text-sm">AI (Ollama)</CardTitle>
-              </CardHeader>
-              <CardContent className="px-4 pb-4 space-y-4">
-                <p className="text-xs text-muted-foreground -mt-2">Generates professional HTML emails with contextual analysis using AI</p>
+            <IntegrationCard
+              title="AI (Ollama)"
+              icon={Bot}
+              iconColor="#00f0ff"
+              description="Generates professional HTML emails with contextual analysis using AI"
+              enabled={ollamaConfig.enabled}
+              onToggle={() => setOllamaConfig((p) => ({ ...p, enabled: !p.enabled }))}
+            >
+              <div className="space-y-4">
                 <div className="space-y-1">
                   <label className="text-xs text-muted-foreground">Ollama server URL</label>
                   <div className="flex gap-2">
@@ -834,14 +840,16 @@ export default function SettingsPage() {
                       className="bg-cyber-dark border-cyber-border text-sm h-8" />
                   )}
                 </div>
-                <Button size="sm" onClick={handleSaveOllama} disabled={savingOllama}
-                  leftIcon={savingOllama ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}>Save</Button>
-              </CardContent>
-            </Card>
+                <div className="flex justify-end pt-3 border-t border-cyber-border">
+                  <Button size="sm" onClick={handleSaveOllama} disabled={savingOllama}
+                    leftIcon={savingOllama ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}>Save</Button>
+                </div>
+              </div>
+            </IntegrationCard>
           </motion.div>
         )}
 
-        {/* ── NOTIFICATIONS ── */}
+        {/* ── NOTIFICATIONS (with expand/collapse) ── */}
         {activeTab === "notifications" && (
           <motion.div key="notifications" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -851,7 +859,10 @@ export default function SettingsPage() {
                   channelKey={key}
                   channel={localChannels[key] ?? getDefaultChannel(key)}
                   onToggle={() => handleToggleNotification(key)}
-                  onConfigure={() => openModal(key)}
+                  onSave={handleSaveNotification}
+                  onTest={handleTestNotification}
+                  saving={savingChannel === key}
+                  testing={testingChannel === key}
                 />
               ))}
             </div>
@@ -962,34 +973,41 @@ export default function SettingsPage() {
 
       </AnimatePresence>
 
-      {/* ── Config Modal (Notifications) ── */}
+      {/* ── Delete Job Confirmation (simplified) ── */}
       <AnimatePresence>
-        {modalOpen && modalKey && localChannels[modalKey] && (
-          <ConfigModal
-            key={modalKey}
-            channelKey={modalKey}
-            initialChannel={localChannels[modalKey]}
-            isOpen={modalOpen}
-            onClose={closeModal}
-            onSaved={handleModalSaved}
-          />
+        {showDeleteModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+            onClick={() => setShowDeleteModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="w-full max-w-sm bg-cyber-panel border border-cyber-border rounded-xl p-6 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="p-2 rounded-lg bg-red-500/10">
+                  <AlertTriangle className="h-5 w-5 text-red-400" />
+                </div>
+                <h2 className="text-lg font-bold">Confirm deletion</h2>
+              </div>
+              <p className="text-sm text-muted-foreground mb-6">
+                Are you sure you want to delete task &quot;{jobToDelete?.name}&quot;? This action cannot be undone.
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setShowDeleteModal(false)}>Cancel</Button>
+                <Button variant="destructive" size="sm" onClick={handleDeleteJob} disabled={deletingJobId !== null}
+                  leftIcon={deletingJobId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}>Delete</Button>
+              </div>
+            </motion.div>
+          </motion.div>
         )}
       </AnimatePresence>
-
-      {/* ── Delete Job Confirmation ── */}
-      <Dialog open={showDeleteModal} onOpenChange={setShowDeleteModal}>
-        <DialogContent className="bg-cyber-panel border-cyber-border">
-          <DialogHeader>
-            <DialogTitle>Confirm deletion</DialogTitle>
-            <DialogDescription>Are you sure you want to delete task &quot;{jobToDelete?.name}&quot;? This action cannot be undone.</DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setShowDeleteModal(false)}>Cancel</Button>
-            <Button variant="destructive" size="sm" onClick={handleDeleteJob} disabled={deletingJobId !== null}
-              leftIcon={deletingJobId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}>Delete</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

@@ -272,7 +272,7 @@ function PatternStats({ patterns, loading }: { patterns: PatternData[]; loading?
 }
 
 // ============================================================================
-// ADD PATTERN MODAL (with regex validation + test string)
+// ADD PATTERN MODAL - Cyber Style (matches scans modal)
 // ============================================================================
 
 function AddPatternModal({
@@ -333,138 +333,169 @@ function AddPatternModal({
 
   const canSave = name.trim().length > 0 && regex.trim().length > 0 && !regexError;
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="w-full max-w-lg bg-cyber-panel border border-cyber-border rounded-xl overflow-hidden shadow-2xl"
-      >
-        {/* Header */}
-        <div className="p-6 border-b border-cyber-border">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-cyber-cyan/10">
-              <Plus className="h-5 w-5 text-cyber-cyan" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold">Add Pattern</h2>
-              <p className="text-sm text-muted-foreground">Create a new detection pattern</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Form */}
-        <div className="p-6 space-y-4 max-h-[60vh] overflow-y-auto">
-          {/* Name */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium text-muted-foreground">Pattern Name</Label>
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Credit Card - Visa"
-              className="bg-cyber-dark border-cyber-border"
-            />
-          </div>
-
-          {/* Regex */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium text-muted-foreground">Regex Pattern</Label>
-            <div className="relative">
-              <Regex className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                value={regex}
-                onChange={(e) => setRegex(e.target.value)}
-                placeholder={`e.g. \\b4[0-9]{12}(?:[0-9]{3})?\\b`}
-                className={`pl-10 bg-cyber-dark border-cyber-border font-mono text-sm ${
-                  regexError ? "border-red-500" : regex && !regexError ? "border-green-500" : ""
-                }`}
-                spellCheck={false}
-              />
-            </div>
-            {regexError ? (
-              <p className="text-xs text-red-400 flex items-center gap-1">
-                <XCircle className="h-3 w-3 shrink-0" />{regexError}
-              </p>
-            ) : regex ? (
-              <p className="text-xs text-green-400 flex items-center gap-1">
-                <CheckCircle2 className="h-3 w-3 shrink-0" />Valid regex
-              </p>
-            ) : null}
-          </div>
-
-          {/* Test string */}
-          <div className="space-y-1.5">
-            <Label className="text-sm font-medium text-muted-foreground">
-              Test String <span className="font-normal text-muted-foreground/60">(optional)</span>
-            </Label>
-            <Input
-              value={testStr}
-              onChange={(e) => setTestStr(e.target.value)}
-              placeholder="Paste a sample value to test the regex"
-              className="bg-cyber-dark border-cyber-border"
-              spellCheck={false}
-            />
-            {testStr && testResult === "match" && (
-              <p className="text-xs text-green-400 flex items-center gap-1">
-                <CheckCircle2 className="h-3 w-3 shrink-0" />Match found
-              </p>
-            )}
-            {testStr && testResult === "no-match" && (
-              <p className="text-xs text-amber-400 flex items-center gap-1">
-                <XCircle className="h-3 w-3 shrink-0" />No match
-              </p>
-            )}
-          </div>
-
-          {/* Category & Severity */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium text-muted-foreground">Severity</Label>
-              <Select value={severity} onValueChange={setSeverity}>
-                <SelectTrigger className="bg-cyber-dark border-cyber-border">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SEVERITIES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium text-muted-foreground">Category</Label>
-              <Select value={category} onValueChange={setCategory}>
-                <SelectTrigger className="bg-cyber-dark border-cyber-border">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CATEGORY_ORDER.map((c) => (
-                    <SelectItem key={c} value={c}>{CATEGORIES[c]?.label ?? c}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="p-6 border-t border-cyber-border flex gap-3">
-          <Button variant="secondary" className="flex-1" onClick={handleClose}>
-            <X className="h-4 w-4 mr-2" />
-            Cancel
-          </Button>
-          <Button
-            className="flex-1"
-            onClick={handleSave}
-            disabled={!canSave || saving}
-            leftIcon={saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+    <AnimatePresence>
+      {open && (
+        <>
+          {/* Backdrop */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm"
+            onClick={handleClose}
+          />
+          
+          {/* Modal */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 20 }}
+            transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
           >
-            Add Pattern
-          </Button>
-        </div>
-      </motion.div>
-    </div>
+            <div className="w-full max-w-lg bg-cyber-panel border border-cyber-border rounded-2xl overflow-hidden shadow-2xl shadow-cyber-cyan/10 pointer-events-auto">
+              {/* Animated border gradient */}
+              <div className="absolute inset-0 rounded-2xl p-[1px] pointer-events-none">
+                <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-cyber-cyan/20 via-purple-500/20 to-cyber-cyan/20 animate-pulse" />
+              </div>
+
+              {/* Header */}
+              <div className="relative p-6 border-b border-cyber-border bg-gradient-to-r from-cyber-dark via-cyber-panel to-cyber-dark">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className="relative">
+                      <div className="absolute inset-0 bg-cyber-cyan/30 blur-xl rounded-full" />
+                      <div className="relative p-3 rounded-xl bg-cyber-cyan/10 border border-cyber-cyan/30">
+                        <Fingerprint className="h-6 w-6 text-cyber-cyan" />
+                      </div>
+                    </div>
+                    <div>
+                      <h2 className="text-xl font-bold">Add Pattern</h2>
+                      <p className="text-sm text-muted-foreground">Create a new detection pattern</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={handleClose}
+                    className="p-2 rounded-lg hover:bg-cyber-dark text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Form */}
+              <div className="p-6 space-y-4 max-h-[60vh] overflow-y-auto">
+                {/* Name */}
+                <div className="space-y-1.5">
+                  <Label className="text-sm font-medium text-muted-foreground">Pattern Name</Label>
+                  <Input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Credit Card - Visa"
+                    className="bg-cyber-dark border-cyber-border focus:border-cyber-cyan/50"
+                  />
+                </div>
+
+                {/* Regex */}
+                <div className="space-y-1.5">
+                  <Label className="text-sm font-medium text-muted-foreground">Regex Pattern</Label>
+                  <div className="relative">
+                    <Regex className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      value={regex}
+                      onChange={(e) => setRegex(e.target.value)}
+                      placeholder={`e.g. \\b4[0-9]{12}(?:[0-9]{3})?\\b`}
+                      className={`pl-10 bg-cyber-dark border-cyber-border font-mono text-sm focus:border-cyber-cyan/50 ${
+                        regexError ? "border-red-500" : regex && !regexError ? "border-green-500" : ""
+                      }`}
+                      spellCheck={false}
+                    />
+                  </div>
+                  {regexError ? (
+                    <p className="text-xs text-red-400 flex items-center gap-1">
+                      <XCircle className="h-3 w-3 shrink-0" />{regexError}
+                    </p>
+                  ) : regex ? (
+                    <p className="text-xs text-green-400 flex items-center gap-1">
+                      <CheckCircle2 className="h-3 w-3 shrink-0" />Valid regex
+                    </p>
+                  ) : null}
+                </div>
+
+                {/* Test string */}
+                <div className="space-y-1.5">
+                  <Label className="text-sm font-medium text-muted-foreground">
+                    Test String <span className="font-normal text-muted-foreground/60">(optional)</span>
+                  </Label>
+                  <Input
+                    value={testStr}
+                    onChange={(e) => setTestStr(e.target.value)}
+                    placeholder="Paste a sample value to test the regex"
+                    className="bg-cyber-dark border-cyber-border focus:border-cyber-cyan/50"
+                    spellCheck={false}
+                  />
+                  {testStr && testResult === "match" && (
+                    <p className="text-xs text-green-400 flex items-center gap-1">
+                      <CheckCircle2 className="h-3 w-3 shrink-0" />Match found
+                    </p>
+                  )}
+                  {testStr && testResult === "no-match" && (
+                    <p className="text-xs text-amber-400 flex items-center gap-1">
+                      <XCircle className="h-3 w-3 shrink-0" />No match
+                    </p>
+                  )}
+                </div>
+
+                {/* Category & Severity */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-sm font-medium text-muted-foreground">Severity</Label>
+                    <Select value={severity} onValueChange={setSeverity}>
+                      <SelectTrigger className="bg-cyber-dark border-cyber-border focus:border-cyber-cyan/50">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SEVERITIES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-sm font-medium text-muted-foreground">Category</Label>
+                    <Select value={category} onValueChange={setCategory}>
+                      <SelectTrigger className="bg-cyber-dark border-cyber-border focus:border-cyber-cyan/50">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CATEGORY_ORDER.map((c) => (
+                          <SelectItem key={c} value={c}>{CATEGORIES[c]?.label ?? c}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="p-6 border-t border-cyber-border bg-cyber-dark/50 flex gap-3">
+                <Button variant="secondary" className="flex-1" onClick={handleClose}>
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1"
+                  onClick={handleSave}
+                  disabled={!canSave || saving}
+                  leftIcon={saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                >
+                  Add Pattern
+                </Button>
+              </div>
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -694,15 +725,11 @@ export default function PatternsPage() {
       </div>
 
       {/* Add Modal */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <AddPatternModal
-            open={isModalOpen}
-            onClose={() => setIsModalOpen(false)}
-            onAdded={handleAdded}
-          />
-        )}
-      </AnimatePresence>
+      <AddPatternModal
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onAdded={handleAdded}
+      />
 
       {/* Delete Confirmation */}
       <Dialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
