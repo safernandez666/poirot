@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useAlerts, useFeatures } from "@/hooks/use-api";
+import { useAlerts, useFeatures, useSources } from "@/hooks/use-api";
 import type { Alert } from "@/types";
 import {
   Card,
@@ -184,12 +184,17 @@ function ActionMenu({ alert, thehiveEnabled, onUpdate }: ActionMenuProps) {
 export default function AlertsPage() {
   const [severity, setSeverity] = useState("ALL");
   const [status, setStatus]     = useState("ALL");
+  const [source, setSource]     = useState("ALL");
   const { data: features } = useFeatures();
+  const { data: sourcesData } = useSources();
   const thehiveEnabled = features?.thehive_enabled ?? false;
+
+  const sourceTypes = Array.from(new Set((sourcesData?.sources ?? []).map((s) => s.type)));
 
   const { data, loading, refetch } = useAlerts(
     severity !== "ALL" ? severity : undefined,
-    status !== "ALL" ? status : undefined
+    status !== "ALL" ? status : undefined,
+    source !== "ALL" ? source : undefined
   );
 
   const [localAlerts, setLocalAlerts] = useState<Alert[] | null>(null);
@@ -211,6 +216,10 @@ export default function AlertsPage() {
     setLocalAlerts(null);
     refetch();
   };
+
+  function resetFilters() {
+    setSeverity("ALL"); setStatus("ALL"); setSource("ALL"); setLocalAlerts(null);
+  }
 
   return (
     <div className="space-y-6">
@@ -252,6 +261,24 @@ export default function AlertsPage() {
                 ))}
               </SelectContent>
             </Select>
+            {sourceTypes.length > 0 && (
+              <Select value={source} onValueChange={(v) => { setSource(v); setLocalAlerts(null); }}>
+                <SelectTrigger className="w-[140px]">
+                  <SelectValue placeholder="Source" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All sources</SelectItem>
+                  {sourceTypes.map((t) => (
+                    <SelectItem key={t} value={t}>{t.toUpperCase()}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {(severity !== "ALL" || status !== "ALL" || source !== "ALL") && (
+              <Button variant="ghost" size="sm" onClick={resetFilters} className="text-muted-foreground">
+                <RotateCcw className="h-3.5 w-3.5 mr-1" /> Reset
+              </Button>
+            )}
             <span className="text-sm text-muted-foreground ml-auto">
               {alerts.length} alert{alerts.length !== 1 ? "s" : ""}
             </span>

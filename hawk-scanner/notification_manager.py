@@ -12,6 +12,7 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from urllib.request import Request, urlopen
 from urllib.error import URLError
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 import yaml
@@ -32,6 +33,57 @@ class NotificationManager:
             self.ollama_config = notify_config.get('ollama', {})
         except Exception as e:
             print(f"[notifications] Could not read config: {e}")
+
+    def send_fast_channels(self, summary, stats, new_alerts):
+        """Send to all enabled channels EXCEPT TheHive (fast path, called before 'done' event)."""
+        results = {}
+        if not self.channels:
+            return results
+        text = self._build_text(summary, stats, new_alerts)
+        for name, cfg in self.channels.items():
+            if name == 'thehive':
+                continue  # handled separately in background
+            if not cfg.get('enabled'):
+                continue
+            severity_filter = cfg.get('severity_filter', [])
+            if severity_filter and not self._has_matching_severity(summary, severity_filter):
+                results[name] = {'status': 'skipped', 'reason': 'no matching severity'}
+                continue
+            if not new_alerts:
+                results[name] = {'status': 'skipped', 'reason': 'no new alerts'}
+                continue
+            try:
+                if name == 'smtp':
+                    self._send_smtp(cfg, text, summary)
+                elif name == 'slack':
+                    self._send_slack(cfg, text, summary)
+                elif name == 'teams':
+                    self._send_teams(cfg, text, summary)
+                elif name == 'webhook':
+                    self._send_webhook(cfg, summary, stats, new_alerts)
+                results[name] = {'status': 'sent'}
+                print(f"[notifications] {name}: sent OK")
+            except Exception as e:
+                results[name] = {'status': 'error', 'error': str(e)}
+                print(f"[notifications] {name}: error - {e}")
+        return results
+
+    def send_thehive_channel(self, summary, stats, new_alerts, alert_mgr=None):
+        """Send to TheHive only (called in background after 'done' event)."""
+        cfg = self.channels.get('thehive', {})
+        if not cfg.get('enabled'):
+            return 0
+        severity_filter = cfg.get('severity_filter', [])
+        if severity_filter and not self._has_matching_severity(summary, severity_filter):
+            print("[thehive] Skipped: no matching severity")
+            return 0
+        try:
+            cases = self._send_thehive(cfg, new_alerts, alert_mgr)
+            print(f"[notifications] thehive: {cases} cases created")
+            return cases
+        except Exception as e:
+            print(f"[notifications] thehive: error - {e}")
+            return 0
 
     def send_all(self, summary, stats, new_alerts, alert_mgr=None):
         """Send notifications through all enabled channels."""
@@ -825,18 +877,23 @@ RECOMMENDATIONS:
             print("[thehive] No new cases created")
             return 0
 
-        print(f"[thehive] Creating {total} cases in TheHive...")
+        print(f"[thehive] Creating {total} cases in TheHive (parallel)...")
+
+        def _create_one(alert):
+            finding   = alert['finding']
+            is_reopen = alert.get('is_reopen', False)
+            a_hash    = alert['alert_hash']
+            case_id   = thehive.create_case(finding, a_hash, is_reopen)
+            if case_id and alert_mgr:
+                alert_mgr.update_thehive_case(a_hash, case_id, 'New')
+                return 1
+            return 0
 
         cases_created = 0
-        for i, alert in enumerate(eligible, 1):
-            finding = alert['finding']
-            is_reopen = alert.get('is_reopen', False)
-            alert_hash = alert['alert_hash']
-
-            case_id = thehive.create_case(finding, alert_hash, is_reopen)
-            if case_id and alert_mgr:
-                alert_mgr.update_thehive_case(alert_hash, case_id, 'New')
-                cases_created += 1
-            print(f"[thehive] Case {i}/{total}")
+        with ThreadPoolExecutor(max_workers=min(5, total)) as pool:
+            futures = [pool.submit(_create_one, a) for a in eligible]
+            for i, fut in enumerate(as_completed(futures), 1):
+                cases_created += fut.result()
+                print(f"[thehive] Case {i}/{total}")
 
         return cases_created

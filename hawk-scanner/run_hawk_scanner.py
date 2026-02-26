@@ -7,8 +7,10 @@ import sys
 import yaml
 import re as regex_module
 import argparse
+import threading
 from datetime import datetime
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from severity_classifier import reclassify_findings, get_critical_findings
 from alert_manager import AlertManager
 from notification_manager import NotificationManager
@@ -391,14 +393,22 @@ if __name__ == "__main__":
         "timestamp": datetime.now().isoformat()
     })
 
-    # 1. SCAN - run hawk_scanner per source
+    # 1. SCAN - run hawk_scanner per source (in parallel)
     scan_results = {}
     any_success = False
-    for source_type in sources_to_scan:
+
+    def _scan_one(source_type):
         output_file = f"{RESULTS_DIR}/{source_type}_{timestamp}.json"
-        if run_scan(source_type, output_file, expanded_config=expanded_config):
-            scan_results[source_type] = output_file
-            any_success = True
+        ok = run_scan(source_type, output_file, expanded_config=expanded_config)
+        return source_type, output_file, ok
+
+    with ThreadPoolExecutor(max_workers=len(sources_to_scan)) as pool:
+        futures = [pool.submit(_scan_one, s) for s in sources_to_scan]
+        for fut in as_completed(futures):
+            src, out, ok = fut.result()
+            if ok:
+                scan_results[src] = out
+                any_success = True
 
     if any_success:
         results = consolidate_results(scan_results, consolidated_output)
@@ -477,48 +487,32 @@ if __name__ == "__main__":
             "by_source": dict(Counter([r.get('data_source', 'unknown') for r in unique_findings])),
         }
 
-        # 4. NOTIFICATIONS
+        # 4. NOTIFICATIONS — fast channels first (SMTP, Slack, Teams, Webhook)
         print(f"\n{'='*70}")
         print("📨 Sending notifications...")
         print(f"{'='*70}")
 
-        # Use expanded config so notification_manager gets actual values (not ${VAR} placeholders)
         expanded_conn_file = prepare_expanded_connection(config=expanded_config)
         notifier = NotificationManager(config_path=expanded_conn_file)
-        notif_results = notifier.send_all(summary_data, stats, new_alerts, alert_mgr=alert_mgr)
-        if notif_results:
-            for ch, res in notif_results.items():
-                ch_status = res.get('status', 'unknown')
-                ch_reason = res.get('reason')
-                print(f"   • {ch}: {ch_status}" + (f" ({ch_reason})" if ch_reason else ""))
-                ev = {
-                    "type": "notify",
-                    "channel": ch,
-                    "status": ch_status,
-                    "reason": ch_reason,
-                    "timestamp": datetime.now().isoformat()
-                }
-                if ch == 'thehive':
-                    ev["cases_created"] = res.get('cases_created', 0)
-                emit_event(ev)
-        else:
-            print("   No enabled channels")
-
-        # Refresh stats after notifications
-        stats = alert_mgr.get_stats()
-
-        # Derive TheHive info
-        thehive_result = notif_results.get('thehive', {})
-        thehive_available = thehive_result.get('status') == 'sent'
-        cases_created = thehive_result.get('cases_created', 0)
-
-        # 5. FINAL SUMMARY
-        summary = generate_final_summary(results, summary_output, stats, cases_created, thehive_available)
+        notif_results = notifier.send_fast_channels(summary_data, stats, new_alerts)
+        for ch, res in notif_results.items():
+            ch_status = res.get('status', 'unknown')
+            ch_reason = res.get('reason')
+            print(f"   • {ch}: {ch_status}" + (f" ({ch_reason})" if ch_reason else ""))
+            emit_event({
+                "type": "notify",
+                "channel": ch,
+                "status": ch_status,
+                "reason": ch_reason,
+                "timestamp": datetime.now().isoformat()
+            })
 
         with open(latest_output, 'w') as f:
             json.dump(results, f, indent=2)
 
         duration = (datetime.now() - _scan_start_time).total_seconds()
+
+        # 5. EMIT DONE — scan is complete; TheHive runs in background
         emit_event({
             "type": "summary",
             "total": len(unique_findings),
@@ -526,6 +520,20 @@ if __name__ == "__main__":
             "duration": round(duration, 1)
         })
         emit_event({"type": "done", "status": "completed"})
+
+        # 6. FINAL SUMMARY (written to file)
+        stats_final = alert_mgr.get_stats()
+        generate_final_summary(results, summary_output, stats_final, 0, False)
+
+        # 7. THEHIVE — runs in background thread after 'done' is emitted
+        def _run_thehive_background():
+            try:
+                cases = notifier.send_thehive_channel(summary_data, stats, new_alerts, alert_mgr=alert_mgr)
+                print(f"[thehive] Background: {cases} case(s) created/synced")
+            except Exception as e:
+                print(f"[thehive] Background error: {e}")
+
+        threading.Thread(target=_run_thehive_background, daemon=True).start()
 
         print(f"\n{'='*70}")
         print(f"✅ Scan completed successfully")

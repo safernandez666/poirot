@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Briefcase, CheckCircle, XCircle, RefreshCw, Filter, Database, Cloud, Loader2, AlertCircle, MoreHorizontal, CheckCircle2, EyeOff } from "lucide-react";
+import { Briefcase, CheckCircle, XCircle, RefreshCw, Filter, Database, Cloud, Loader2, AlertCircle, MoreHorizontal, CheckCircle2, EyeOff, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { syncTheHive } from "@/hooks/use-api";
 import {
@@ -186,6 +186,7 @@ export default function CasesPage() {
   const [syncing, setSyncing] = useState(false);
   const [severity, setSeverity] = useState("ALL");
   const [status, setStatus] = useState("ALL");
+  const [source, setSource] = useState("ALL");
   const [localStatuses, setLocalStatuses] = useState<Record<string, string>>({});
 
   const handleCaseUpdate = (caseId: string, newStatus: string) => {
@@ -265,11 +266,18 @@ export default function CasesPage() {
     }
   };
 
+  // Derive unique sources from case titles
+  const allSources = Array.from(new Set(
+    (casesData?.cases ?? []).map((c) => parseTitle(c.title).source.toUpperCase()).filter(Boolean)
+  ));
+
   const filteredCases = casesData?.cases?.filter((caseItem) => {
     const matchSeverity = severity === "ALL" || SEVERITY_LABELS[caseItem.severity] === severity;
     const currentStatus = localStatuses[caseItem._id] ?? caseItem.status;
     const matchStatus = status === "ALL" || currentStatus === status;
-    return matchSeverity && matchStatus;
+    const caseSource = parseTitle(caseItem.title).source.toUpperCase();
+    const matchSource = source === "ALL" || caseSource === source;
+    return matchSeverity && matchStatus && matchSource;
   }) || [];
 
   const isConnected = statusData?.status === "connected";
@@ -366,6 +374,24 @@ export default function CasesPage() {
                 ))}
               </SelectContent>
             </Select>
+            {allSources.length > 0 && (
+              <Select value={source} onValueChange={setSource}>
+                <SelectTrigger className="w-[140px]">
+                  <SelectValue placeholder="Source" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All sources</SelectItem>
+                  {allSources.map((s) => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {(severity !== "ALL" || status !== "ALL" || source !== "ALL") && (
+              <Button variant="ghost" size="sm" onClick={() => { setSeverity("ALL"); setStatus("ALL"); setSource("ALL"); }} className="text-muted-foreground">
+                <RotateCcw className="h-3.5 w-3.5 mr-1" /> Reset
+              </Button>
+            )}
             <span className="text-sm text-muted-foreground ml-auto">
               {filteredCases.length} case{filteredCases.length !== 1 ? "s" : ""}
             </span>
