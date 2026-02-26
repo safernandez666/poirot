@@ -20,6 +20,42 @@ import {
   RotateCcw,
 } from "lucide-react";
 
+const STATUS_META: Record<string, { label: string; color: string }> = {
+  NEW:            { label: "New",            color: "bg-blue-500" },
+  SENT:           { label: "Sent",           color: "bg-indigo-400" },
+  ACKNOWLEDGED:   { label: "Acknowledged",   color: "bg-green-500" },
+  REOPENED:       { label: "Reopened",       color: "bg-orange-500" },
+  CLOSED:         { label: "Closed",         color: "bg-gray-400" },
+  FALSE_POSITIVE: { label: "False Positive", color: "bg-purple-400" },
+};
+
+function AlertStatusBars({ byStatus, total }: { byStatus: Record<string, number>; total: number }) {
+  if (total === 0) return <p className="text-sm text-muted-foreground">No alerts</p>;
+  const order = ["NEW", "REOPENED", "SENT", "ACKNOWLEDGED", "CLOSED", "FALSE_POSITIVE"];
+  const entries = order
+    .filter((s) => byStatus[s] > 0)
+    .map((s) => ({ key: s, count: byStatus[s], pct: Math.round((byStatus[s] / total) * 100) }));
+
+  return (
+    <div className="space-y-2.5">
+      {entries.map(({ key, count, pct }) => {
+        const meta = STATUS_META[key] ?? { label: key, color: "bg-gray-400" };
+        return (
+          <div key={key}>
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs text-muted-foreground">{meta.label}</span>
+              <span className="text-xs font-medium tabular-nums">{count} <span className="text-muted-foreground font-normal">({pct}%)</span></span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+              <div className={`h-full rounded-full ${meta.color}`} style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const { data, loading } = useStats();
 
@@ -62,13 +98,15 @@ export default function DashboardPage() {
                 <span className="text-3xl font-bold tabular-nums">{totalAlerts}</span>
                 <Badge variant="destructive" className="mb-1 flex items-center gap-1">
                   <TrendingUp className="h-3 w-3" />
-                  {criticalPending} critical
+                  {criticalPending} high risk
                 </Badge>
               </div>
             )}
           </CardContent>
           <CardFooter className="px-4 pb-4 pt-0">
-            <span className="text-xs text-muted-foreground">active findings across all sources</span>
+            <span className="text-xs text-muted-foreground">
+              active findings · <span className="text-red-500 font-medium">{criticalPending} critical+high pending</span>
+            </span>
           </CardFooter>
         </Card>
 
@@ -95,7 +133,9 @@ export default function DashboardPage() {
             )}
           </CardContent>
           <CardFooter className="px-4 pb-4 pt-0">
-            <span className="text-xs text-muted-foreground">0 = safe · 100 = critical</span>
+            <span className="text-xs text-muted-foreground" title="critical×10 + high×5 + medium×2 + low×1, capped at 100">
+              critical×10 · high×5 · medium×2 · low×1
+            </span>
           </CardFooter>
         </Card>
 
@@ -245,17 +285,7 @@ export default function DashboardPage() {
             {loading ? (
               <Skeleton className="h-32 w-full" />
             ) : (
-              <ul className="space-y-2">
-                {Object.entries(data?.by_status ?? {}).map(([status, count]) => (
-                  <li
-                    key={status}
-                    className="flex items-center justify-between text-sm"
-                  >
-                    <span className="capitalize text-muted-foreground">{status.toLowerCase()}</span>
-                    <Badge variant="outline">{count}</Badge>
-                  </li>
-                ))}
-              </ul>
+              <AlertStatusBars byStatus={data?.by_status ?? {}} total={totalAlerts} />
             )}
           </CardContent>
         </Card>

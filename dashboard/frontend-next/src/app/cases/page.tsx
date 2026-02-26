@@ -27,9 +27,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Briefcase, CheckCircle, XCircle, RefreshCw, Filter, Database, Cloud, Loader2, AlertCircle } from "lucide-react";
+import { Briefcase, CheckCircle, XCircle, RefreshCw, Filter, Database, Cloud, Loader2, AlertCircle, MoreHorizontal, CheckCircle2, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { syncTheHive } from "@/hooks/use-api";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const SEVERITY_LABELS: Record<number, string> = {
   1: "LOW",
@@ -61,6 +69,75 @@ function formatDate(ts: number | string | undefined): string {
 const SEVERITY_FILTERS = ["ALL", "CRITICAL", "HIGH", "MEDIUM", "LOW"];
 const STATUS_FILTERS = ["ALL", "Open", "InProgress", "Resolved", "Closed"];
 
+// ─── Case Action Menu ─────────────────────────────────────────────────────────
+
+interface CaseActionMenuProps {
+  caseId: string;
+  currentStatus: string;
+  onUpdate: (caseId: string, newThStatus: string, newLocalStatus: string) => void;
+}
+
+function CaseActionMenu({ caseId, currentStatus, onUpdate }: CaseActionMenuProps) {
+  const [busy, setBusy] = useState(false);
+
+  async function act(thStatus: string, resolution?: string) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/thehive/cases/${caseId}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: thStatus, resolution }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed");
+      const localStatus: string = data.local_status ?? thStatus;
+      onUpdate(caseId, thStatus, localStatus);
+      toast.success(`Case set to ${thStatus} · alert updated to ${localStatus}`);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Action failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="h-7 w-7" disabled={busy}>
+          <MoreHorizontal className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel className="text-xs">Update case</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          className="gap-2 text-green-600"
+          disabled={currentStatus === "InProgress"}
+          onClick={() => act("InProgress")}
+        >
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          Accept (In Progress)
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="gap-2 text-purple-600"
+          onClick={() => act("Resolved", "FalsePositive")}
+        >
+          <XCircle className="h-3.5 w-3.5" />
+          False Positive
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="gap-2 text-muted-foreground"
+          disabled={currentStatus === "Resolved"}
+          onClick={() => act("Resolved", "TruePositive")}
+        >
+          <EyeOff className="h-3.5 w-3.5" />
+          Close (Resolved)
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export default function CasesPage() {
   const { data: features, loading: featuresLoading, refetch: refetchFeatures } = useFeatures();
   const { data: notificationsData, loading: notificationsLoading, refetch: refetchNotifications } = useNotifications();
@@ -77,6 +154,11 @@ export default function CasesPage() {
   const [syncing, setSyncing] = useState(false);
   const [severityFilter, setSeverityFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [localStatuses, setLocalStatuses] = useState<Record<string, string>>({});
+
+  const handleCaseUpdate = (caseId: string, newThStatus: string) => {
+    setLocalStatuses((prev) => ({ ...prev, [caseId]: newThStatus }));
+  };
   
   // Polling: verificar periódicamente si TheHive se habilitó desde otra pestaña/settings
   useEffect(() => {
@@ -294,13 +376,16 @@ export default function CasesPage() {
                   <TableHead>Severity</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Created</TableHead>
+                  <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredCases.map((caseItem) => {
                   const { source, name } = parseTitle(caseItem.title);
+                  const currentStatus = localStatuses[caseItem._id] ?? caseItem.status;
+                  const isResolved = currentStatus === "Resolved" || currentStatus === "Closed";
                   return (
-                    <TableRow key={caseItem._id}>
+                    <TableRow key={caseItem._id} className={isResolved ? "opacity-60" : ""}>
                       <TableCell>
                         <Badge variant="outline" className="gap-1 font-mono text-xs">
                           {source.toUpperCase().includes("S3") ? (
@@ -317,25 +402,33 @@ export default function CasesPage() {
                       <TableCell>
                         <Badge
                           variant={
-                            caseItem.severity === 4
-                              ? "critical"
-                              : caseItem.severity === 3
-                              ? "high"
-                              : caseItem.severity === 2
-                              ? "medium"
-                              : "low"
+                            caseItem.severity === 4 ? "critical"
+                            : caseItem.severity === 3 ? "high"
+                            : caseItem.severity === 2 ? "medium"
+                            : "low"
                           }
                         >
                           {SEVERITY_LABELS[caseItem.severity] || "UNKNOWN"}
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline">
-                          {caseItem.status}
+                        <Badge
+                          variant={
+                            currentStatus === "InProgress" ? "status_inprogress"
+                            : currentStatus === "Resolved" || currentStatus === "Closed" ? "status_resolved"
+                            : "status_open"
+                          }
+                        >
+                          {currentStatus}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-sm">
-                        {formatDate(caseItem.createdAt)}
+                      <TableCell className="text-sm">{formatDate(caseItem.createdAt)}</TableCell>
+                      <TableCell>
+                        <CaseActionMenu
+                          caseId={caseItem._id}
+                          currentStatus={currentStatus}
+                          onUpdate={handleCaseUpdate}
+                        />
                       </TableCell>
                     </TableRow>
                   );

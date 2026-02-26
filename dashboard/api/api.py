@@ -377,13 +377,14 @@ def get_stats():
         ''')
         thehive_stats = {row['thehive_status'] or 'Unknown': row['count'] for row in cursor.fetchall()}
         
-        # Calcular Data Risk Score
-        risk_score = (
+        # Calcular Data Risk Score (CRITICAL×10 + HIGH×5 + MEDIUM×2 + LOW×1, capped at 100)
+        raw_risk = (
             by_severity.get('CRITICAL', 0) * 10 +
             by_severity.get('HIGH', 0) * 5 +
             by_severity.get('MEDIUM', 0) * 2 +
             by_severity.get('LOW', 0) * 1
         )
+        risk_score = min(100, raw_risk)
         
         # Calcular Remediation Rate (cerrados / total)
         closed_count = by_status.get('CLOSED', 0)
@@ -545,6 +546,123 @@ def get_alert_detail(alert_hash):
         
         return jsonify(alert)
         
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/alerts/<alert_hash>/status', methods=['PATCH'])
+def update_alert_status(alert_hash):
+    """Update alert status (Accept / False Positive / Ignore) and sync to TheHive if connected."""
+    try:
+        data = request.get_json() or {}
+        new_status = data.get('status', '').upper()
+        valid_statuses = ['ACKNOWLEDGED', 'FALSE_POSITIVE', 'CLOSED', 'NEW', 'REOPENED']
+        if new_status not in valid_statuses:
+            return jsonify({'error': f'Invalid status: {new_status}. Valid: {valid_statuses}'}), 400
+
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute('SELECT * FROM alerts WHERE alert_hash = ?', (alert_hash,))
+        row = cursor.fetchone()
+        if not row:
+            conn.close()
+            return jsonify({'error': 'Alert not found'}), 404
+
+        cursor.execute(
+            'UPDATE alerts SET status = ?, last_seen = CURRENT_TIMESTAMP WHERE alert_hash = ?',
+            (new_status, alert_hash)
+        )
+        conn.commit()
+
+        # Sync to TheHive if case exists and integration is enabled
+        thehive_updated = False
+        case_id = row['thehive_case_id']
+        if case_id and _is_thehive_enabled():
+            th_map = {
+                'ACKNOWLEDGED': ('InProgress', None),
+                'FALSE_POSITIVE': ('Resolved', 'FalsePositive'),
+                'CLOSED': ('Resolved', 'TruePositive'),
+            }
+            if new_status in th_map:
+                th_status, th_resolution = th_map[new_status]
+                try:
+                    url, _ = _get_thehive_config()
+                    payload = {'status': th_status}
+                    if th_resolution:
+                        payload['resolutionStatus'] = th_resolution
+                    if new_status == 'FALSE_POSITIVE':
+                        payload['addTags'] = ['false_positive']
+                    r = requests.patch(
+                        f'{url}/api/v1/case/{case_id}',
+                        headers=thehive_headers(),
+                        json=payload,
+                        timeout=5
+                    )
+                    if r.status_code in (200, 201):
+                        cursor.execute(
+                            'UPDATE alerts SET thehive_status = ? WHERE alert_hash = ?',
+                            (th_status, alert_hash)
+                        )
+                        conn.commit()
+                        thehive_updated = True
+                except Exception:
+                    pass
+
+        conn.close()
+        return jsonify({'message': f'Status updated to {new_status}', 'thehive_updated': thehive_updated})
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/thehive/cases/<case_id>/status', methods=['PATCH'])
+def update_thehive_case_status(case_id):
+    """Update TheHive case status and sync back to local alert."""
+    if not _is_thehive_enabled():
+        return jsonify({'error': 'TheHive not enabled'}), 400
+    try:
+        data = request.get_json() or {}
+        th_status = data.get('status')        # InProgress | Resolved
+        resolution = data.get('resolution')   # FalsePositive | TruePositive | None
+
+        if not th_status:
+            return jsonify({'error': 'status is required'}), 400
+
+        url, _ = _get_thehive_config()
+        payload = {'status': th_status}
+        if resolution:
+            payload['resolutionStatus'] = resolution
+        if resolution == 'FalsePositive':
+            payload['addTags'] = ['false_positive']
+
+        r = requests.patch(
+            f'{url}/api/v1/case/{case_id}',
+            headers=thehive_headers(),
+            json=payload,
+            timeout=5
+        )
+        if r.status_code not in (200, 201):
+            return jsonify({'error': f'TheHive error {r.status_code}: {r.text}'}), r.status_code
+
+        # Map TheHive status back to local status
+        if resolution == 'FalsePositive':
+            local_status = 'FALSE_POSITIVE'
+        elif th_status == 'Resolved':
+            local_status = 'CLOSED'
+        else:
+            local_status = 'ACKNOWLEDGED'
+
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            'UPDATE alerts SET status = ?, thehive_status = ?, last_seen = CURRENT_TIMESTAMP WHERE thehive_case_id = ?',
+            (local_status, th_status, case_id)
+        )
+        conn.commit()
+        conn.close()
+
+        return jsonify({'message': f'Case set to {th_status}', 'local_status': local_status})
+
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
