@@ -3,7 +3,7 @@
 import { useStats } from "@/hooks/use-api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SeverityDonutChart } from "@/components/severity-donut-chart";
+import { SeverityDonut } from "@/components/severity-donut-improved";
 import { SourcesBarChart } from "@/components/sources-bar-chart";
 import { StatCard } from "@/components/stat-card";
 import { RiskGauge } from "@/components/risk-gauge";
@@ -152,25 +152,30 @@ export default function DashboardPage() {
         <div className="lg:col-span-5">
           <Card className="h-full border-cyber-border">
             <CardHeader className="p-4 pb-2">
-              <h3 className="font-semibold text-sm flex items-center gap-2">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 text-cyber-cyan" />
                 Alerts by Severity
-              </h3>
+              </CardTitle>
             </CardHeader>
-            <CardContent className="px-4 pb-4 pt-0">
+            <CardContent className="px-4 pb-6 pt-0 flex items-center justify-center">
               {loading ? (
-                <Skeleton className="h-48 w-full" />
+                <div className="flex flex-col items-center gap-4 w-full">
+                  <Skeleton className="w-56 h-56 rounded-full" />
+                  <div className="grid grid-cols-2 gap-2 w-full">
+                    <Skeleton className="h-10 rounded-lg" />
+                    <Skeleton className="h-10 rounded-lg" />
+                    <Skeleton className="h-10 rounded-lg" />
+                    <Skeleton className="h-10 rounded-lg" />
+                  </div>
+                </div>
               ) : (
-                <SeverityDonutChart
-                  data={Object.entries(data?.by_severity ?? {}).map(([name, value]) => ({
-                    name,
-                    value,
-                    color:
-                      name === "CRITICAL" ? "#ef4444"
-                      : name === "HIGH"   ? "#f97316"
-                      : name === "MEDIUM" ? "#eab308"
-                      : "#22c55e",
-                  }))}
+                <SeverityDonut
+                  data={[
+                    { name: "CRITICAL", value: data?.by_severity?.CRITICAL ?? 0, color: "#ef4444" },
+                    { name: "HIGH",     value: data?.by_severity?.HIGH     ?? 0, color: "#f97316" },
+                    { name: "MEDIUM",   value: data?.by_severity?.MEDIUM   ?? 0, color: "#eab308" },
+                    { name: "LOW",      value: data?.by_severity?.LOW      ?? 0, color: "#22c55e" },
+                  ]}
                   total={totalAlerts}
                 />
               )}
