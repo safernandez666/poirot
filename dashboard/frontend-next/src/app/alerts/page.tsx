@@ -36,11 +36,26 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { AlertTriangle, Filter, RotateCcw, MoreHorizontal, CheckCircle2, XCircle, EyeOff, ExternalLink } from "lucide-react";
+import { AlertTriangle, Filter, RotateCcw, MoreHorizontal, CheckCircle2, XCircle, EyeOff, ExternalLink, Database, Cloud } from "lucide-react";
 import { toast } from "sonner";
 
-const SEVERITIES = ["ALL", "CRITICAL", "HIGH", "MEDIUM", "LOW"];
-const STATUSES   = ["ALL", "NEW", "SENT", "ACKNOWLEDGED", "REOPENED", "CLOSED", "FALSE_POSITIVE"];
+const SEVERITIES = [
+  { value: "ALL",      label: "All severities" },
+  { value: "CRITICAL", label: "Critical" },
+  { value: "HIGH",     label: "High" },
+  { value: "MEDIUM",   label: "Medium" },
+  { value: "LOW",      label: "Low" },
+];
+
+const STATUSES = [
+  { value: "ALL",            label: "All statuses" },
+  { value: "NEW",            label: "New" },
+  { value: "SENT",           label: "Sent" },
+  { value: "ACKNOWLEDGED",   label: "Acknowledged" },
+  { value: "REOPENED",       label: "Reopened" },
+  { value: "CLOSED",         label: "Closed" },
+  { value: "FALSE_POSITIVE", label: "False Positive" },
+];
 
 const STATUS_META: Record<string, { label: string; variant: "status_new" | "status_sent" | "status_acknowledged" | "status_reopened" | "status_closed" | "status_false_positive" }> = {
   NEW:            { label: "New",            variant: "status_new" },
@@ -180,7 +195,6 @@ export default function AlertsPage() {
   const [localAlerts, setLocalAlerts] = useState<Alert[] | null>(null);
   const alerts: Alert[] = localAlerts ?? data?.alerts ?? [];
 
-  // Sync remote data into local state (keep local overrides between refetches)
   if (data?.alerts && localAlerts === null) {
     setLocalAlerts(data.alerts);
   }
@@ -224,7 +238,7 @@ export default function AlertsPage() {
               </SelectTrigger>
               <SelectContent>
                 {SEVERITIES.map((s) => (
-                  <SelectItem key={s} value={s}>{s === "ALL" ? "All severities" : s}</SelectItem>
+                  <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -234,7 +248,7 @@ export default function AlertsPage() {
               </SelectTrigger>
               <SelectContent>
                 {STATUSES.map((s) => (
-                  <SelectItem key={s} value={s}>{s === "ALL" ? "All statuses" : s}</SelectItem>
+                  <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -284,7 +298,16 @@ export default function AlertsPage() {
                         <Badge variant={severityVariant(alert.severity)}>{alert.severity}</Badge>
                       </TableCell>
                       <TableCell className="font-medium max-w-[180px] truncate">{alert.pattern_name}</TableCell>
-                      <TableCell className="font-mono text-xs">{alert.data_source}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className="gap-1 font-mono text-xs">
+                          {alert.data_source?.toUpperCase().includes("S3") ? (
+                            <Cloud className="h-3 w-3" />
+                          ) : (
+                            <Database className="h-3 w-3" />
+                          )}
+                          {alert.data_source}
+                        </Badge>
+                      </TableCell>
                       <TableCell className="font-mono text-xs max-w-[180px] truncate" title={alert.location}>
                         {alert.location}
                       </TableCell>
