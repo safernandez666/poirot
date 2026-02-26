@@ -180,6 +180,7 @@ export default function ReportsPage() {
           severities: selectedSeverities.length > 0 ? selectedSeverities : undefined,
           statuses:   selectedStatuses.length   > 0 ? selectedStatuses   : undefined,
         },
+        aiAnalysis: aiAnalysis ?? undefined,
       });
       toast.success(`${format.toUpperCase()} report generated`);
       // Auto-download
