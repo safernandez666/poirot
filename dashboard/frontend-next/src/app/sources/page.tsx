@@ -71,9 +71,11 @@ const SOURCE_FIELDS: Record<string, { name: string; label: string; type: string;
     { name: "topics",            label: "Topics",               type: "text",     placeholder: "transactions,logs,app_events",required: true },
     { name: "max_messages",      label: "Max Messages per Scan",type: "text",     placeholder: "1000" },
     { name: "group_id",          label: "Consumer Group ID",    type: "text",     placeholder: "poirot-scanner" },
+    { name: "sasl_mechanism",    label: "Auth Method",          type: "text",     placeholder: "PLAINTEXT · SCRAM-SHA-512 · IAM" },
+    { name: "aws_region",        label: "AWS Region (IAM only)",type: "text",     placeholder: "us-east-1" },
     { name: "username",          label: "Username (SASL)",      type: "text",     placeholder: "" },
     { name: "password",          label: "Password (SASL)",      type: "password", placeholder: "••••••••" },
-    { name: "security_protocol", label: "Security Protocol",    type: "text",     placeholder: "PLAINTEXT" },
+    { name: "security_protocol", label: "Security Protocol",    type: "text",     placeholder: "PLAINTEXT · SASL_SSL · SASL_PLAINTEXT" },
   ],
 };
 

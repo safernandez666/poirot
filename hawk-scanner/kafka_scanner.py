@@ -86,12 +86,32 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
         'value_deserializer': lambda v: v,  # raw bytes
     }
 
+    sasl_mechanism = config.get('sasl_mechanism', '').upper()
     username = config.get('username')
     password = config.get('password')
-    if username and password:
+
+    if sasl_mechanism == 'IAM':
+        # AWS MSK IAM authentication via OAUTHBEARER + SigV4 token
+        from aws_msk_iam_sasl_signer import MSKAuthTokenProvider
+
+        aws_region = config.get('aws_region', 'us-east-1')
+
+        class _IAMTokenProvider:
+            def __init__(self, region):
+                self.region = region
+
+            def token(self):
+                tok, expiry_ms = MSKAuthTokenProvider.generate_auth_token(self.region)
+                return tok, expiry_ms / 1000.0
+
+        consumer_kwargs['security_protocol'] = 'SASL_SSL'
+        consumer_kwargs['sasl_mechanism'] = 'OAUTHBEARER'
+        consumer_kwargs['sasl_oauth_token_provider'] = _IAMTokenProvider(aws_region)
+
+    elif username and password:
         consumer_kwargs['sasl_plain_username'] = username
         consumer_kwargs['sasl_plain_password'] = password
-        consumer_kwargs['sasl_mechanism'] = config.get('sasl_mechanism', 'PLAIN')
+        consumer_kwargs['sasl_mechanism'] = sasl_mechanism or 'PLAIN'
         consumer_kwargs['security_protocol'] = config.get('security_protocol', 'SASL_PLAINTEXT')
 
     patterns = _load_fingerprint(fingerprint_path)
