@@ -69,7 +69,9 @@ function formatDateTime(iso: string): string {
 // EVENT LINE COMPONENT
 // ============================================================================
 
-function EventLine({ event, index }: { event: ScanEvent; index: number }) {
+function EventLine({ event, index, allEvents }: { event: ScanEvent; index: number; allEvents: ScanEvent[] }) {
+  const thehiveComplete = allEvents.some((e) => e.type === "thehive_done");
+
   const icons: Record<string, React.ReactNode> = {
     start:          <Play className="h-4 w-4 text-cyber-cyan" />,
     scan_source:    <Database className="h-4 w-4 text-purple-400" />,
@@ -78,8 +80,10 @@ function EventLine({ event, index }: { event: ScanEvent; index: number }) {
     summary:        <Shield className="h-4 w-4 text-green-400" />,
     done:           <CheckCircle className="h-4 w-4 text-green-400" />,
     error:          <XCircle className="h-4 w-4 text-red-400" />,
-    thehive_start:  <Loader2 className="h-4 w-4 text-purple-400 animate-spin" />,
-    thehive_done:   <Bug className="h-4 w-4 text-purple-400" />,
+    thehive_start:  thehiveComplete
+                      ? <CheckCircle className="h-4 w-4 text-purple-400" />
+                      : <Loader2 className="h-4 w-4 text-purple-400 animate-spin" />,
+    thehive_done:   <CheckCircle className="h-4 w-4 text-purple-400" />,
   };
 
   const getSeverityColor = (severity?: string) => {
@@ -346,7 +350,7 @@ function LiveScanPanel({
                 Waiting for events...
               </div>
             ) : (
-              events.map((event, i) => <EventLine key={i} event={event} index={i} />)
+              events.map((event, i) => <EventLine key={i} event={event} index={i} allEvents={events} />)
             )}
 
             {isRunning && !completed && (
