@@ -1,7 +1,94 @@
 services:
+
+  # ============================================================================
+  # CORE — always started (docker compose up -d)
+  # ============================================================================
+
+  hawk-scanner:
+    build: .
+    container_name: hawk-scanner
+    platform: linux/amd64
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - PYTHONIOENCODING=utf-8
+      - LANG=C.UTF-8
+      - LC_ALL=C.UTF-8
+      - THEHIVE_ENABLED=${THEHIVE_ENABLED:-false}
+    volumes:
+      - ./hawk-scanner/connection.yml:/app/connection.yml
+      - ./hawk-scanner/fingerprint.yml:/app/fingerprint.yml
+      - ./hawk-scanner/notification_manager.py:/app/notification_manager.py
+      - ./hawk-scanner/data:/app/data
+    command: tail -f /dev/null
+    networks:
+      - hawk-network
+
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: hawk-dashboard
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      hawk-scanner:
+        condition: service_started
+    ports:
+      - "8080:80"
+    environment:
+      - ALERTS_DB_PATH=/app/data/alerts.db
+      - FINGERPRINT_PATH=/app/config/fingerprint.yml
+      - CONNECTION_PATH=/app/config/connection.yml
+      - FLASK_DEBUG=false
+      - THEHIVE_ENABLED=${THEHIVE_ENABLED:-false}
+      - THEHIVE_URL=http://thehive:9000
+      - THEHIVE_API_KEY=${THEHIVE_API_KEY:-}
+    volumes:
+      - ./hawk-scanner/data:/app/data
+      - ./hawk-scanner/fingerprint.yml:/app/config/fingerprint.yml
+      - ./hawk-scanner/connection.yml:/app/config/connection.yml
+      - ./hawk-scanner/notification_manager.py:/app/notification_manager.py
+      - ./.env:/app/.env
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - hawk-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ============================================================================
+  # DEMO — started with: docker compose --profile demo up -d
+  # Includes sample data sources (MySQL, S3, Kafka) + automatic data seeding
+  # ============================================================================
+
+  hawk-mysql:
+    image: mysql:8.0
+    container_name: hawk-mysql
+    profiles: ["demo"]
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: pocdb
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hawk-network
+
   localstack:
     image: localstack/localstack:2.2
     container_name: localstack
+    profiles: ["demo"]
     environment:
       - SERVICES=s3
       - DEFAULT_REGION=us-east-1
@@ -18,23 +105,66 @@ services:
     networks:
       - hawk-network
 
-  hawk-mysql:
-    image: mysql:8.0
-    container_name: hawk-mysql 
-    environment:
-      MYSQL_ROOT_PASSWORD: rootpassword
-      MYSQL_DATABASE: pocdb
+  redpanda:
+    image: redpandadata/redpanda:v23.3.21
+    container_name: redpanda
+    profiles: ["demo"]
+    command:
+      - redpanda
+      - start
+      - --smp
+      - "1"
+      - --memory
+      - 512M
+      - --mode
+      - dev-container
+      - --default-log-level=warn
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://localhost:19092
     ports:
-      - "3306:3306"
-    volumes:
-      - mysql_data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      - "19092:19092"
     networks:
       - hawk-network
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster info --brokers localhost:9092 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  demo-setup:
+    build: .
+    container_name: demo-setup
+    profiles: ["demo"]
+    platform: linux/amd64
+    depends_on:
+      hawk-mysql:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    environment:
+      - MYSQL_HOST=hawk-mysql
+      - MYSQL_PORT=3306
+      - MYSQL_USER=root
+      - MYSQL_PASSWORD=rootpassword
+      - MYSQL_DATABASE=pocdb
+      - S3_ENDPOINT=http://localstack:4566
+      - S3_BUCKET=poc-bucket
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
+    volumes:
+      - ./hawk-scanner/demo_setup.py:/app/demo_setup.py
+    command: python /app/demo_setup.py
+    restart: "no"
+    networks:
+      - hawk-network
+
+  # ============================================================================
+  # OPTIONAL — TheHive (docker compose --profile thehive up -d)
+  # ============================================================================
 
   cassandra:
     image: cassandra:4.1
@@ -102,9 +232,14 @@ services:
       retries: 5
       start_period: 180s
 
+  # ============================================================================
+  # OPTIONAL — Ollama AI (docker compose --profile ollama up -d)
+  # ============================================================================
+
   ollama:
     image: ollama/ollama:latest
     container_name: ollama
+    profiles: ["ollama"]
     ports:
       - "11434:11434"
     volumes:
@@ -119,89 +254,15 @@ services:
       timeout: 10s
       retries: 10
       start_period: 60s
-    profiles: ["ollama"]
-    # Script para descargar modelo automáticamente
     entrypoint: >
       sh -c "
         /bin/ollama serve &
         sleep 5
-        echo '⬇️ Descargando llama3.2:3b (esto puede tomar unos minutos)...'
+        echo 'Downloading llama3.2:3b...'
         ollama pull llama3.2:3b
-        echo '✅ Modelo listo'
+        echo 'Model ready'
         wait
       "
-
-  hawk-scanner:
-    build: .
-    container_name: hawk-scanner
-    platform: linux/amd64
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    depends_on:
-      hawk-mysql:
-        condition: service_healthy
-      localstack:
-        condition: service_healthy
-    environment:
-      - AWS_ACCESS_KEY_ID=test
-      - AWS_SECRET_ACCESS_KEY=test
-      - AWS_ENDPOINT_URL=http://localstack:4566
-      - AWS_DEFAULT_REGION=us-east-1
-      - PYTHONIOENCODING=utf-8
-      - LANG=C.UTF-8
-      - LC_ALL=C.UTF-8
-      - THEHIVE_ENABLED=${THEHIVE_ENABLED:-false}
-    volumes:
-      #- ./alerts:/app/alerts
-      - ./hawk-scanner/connection.yml:/app/connection.yml
-      - ./hawk-scanner/fingerprint.yml:/app/fingerprint.yml
-      - ./hawk-scanner/notification_manager.py:/app/notification_manager.py
-      - ./hawk-scanner/data:/app/data
-    command: tail -f /dev/null
-    networks:
-      - hawk-network
-
-  dashboard:
-    build:
-      context: ./dashboard
-      dockerfile: Dockerfile
-    container_name: hawk-dashboard
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    depends_on:
-      hawk-scanner:
-        condition: service_started
-    ports:
-      - "8080:80"
-    environment:
-      - ALERTS_DB_PATH=/app/data/alerts.db
-      - FINGERPRINT_PATH=/app/config/fingerprint.yml
-      - CONNECTION_PATH=/app/config/connection.yml
-      - FLASK_DEBUG=false
-      - THEHIVE_ENABLED=${THEHIVE_ENABLED:-false}
-      - THEHIVE_URL=http://thehive:9000
-      - THEHIVE_API_KEY=${THEHIVE_API_KEY:-}
-    volumes:
-      # Compartir la base de datos SQLite del scanner
-      - ./hawk-scanner/data:/app/data
-      # Config files (read-write para CRUD desde la UI)
-      - ./hawk-scanner/fingerprint.yml:/app/config/fingerprint.yml
-      - ./hawk-scanner/connection.yml:/app/config/connection.yml
-      # Shared Python modules (single source of truth)
-      - ./hawk-scanner/notification_manager.py:/app/notification_manager.py
-      # .env as single source of truth for SOURCE_* and notification vars
-      - ./.env:/app/.env
-      # Docker socket para trigger de escaneo manual
-      - /var/run/docker.sock:/var/run/docker.sock
-    networks:
-      - hawk-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost/api/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
 
 networks:
   hawk-network:

@@ -741,28 +741,26 @@ export default function ScansPage() {
 
   const scans = historyData?.scans || [];
 
-  // Listen to scan stream for immediate completion detection
+  // Listen to scan stream for immediate state update (refetch handled by handleScanComplete)
   useEffect(() => {
     if (!currentScanId || !running) return;
 
     const es = new EventSource(`/api/scanner/stream?scan_id=${currentScanId}`);
-    
+
     es.onmessage = (e) => {
       try {
         const event = JSON.parse(e.data);
-        if (event.type === "done") {
-          // Mark as completed immediately when we get the done event
+        if (event.type === "done" || event.type === "error") {
+          // Update state immediately; history refetch happens in handleScanComplete
           setStreamCompleted(true);
           setRunning(false);
-          refetch();
-          refetchStatus();
           es.close();
         }
       } catch {}
     };
 
     return () => es.close();
-  }, [currentScanId, running, refetch, refetchStatus]);
+  }, [currentScanId, running]);
 
   // Sync with scan status (fallback)
   useEffect(() => {
@@ -878,7 +876,7 @@ export default function ScansPage() {
           <CardContent>
             <ScanHistoryTable
               scans={scans}
-              loading={historyLoading}
+              loading={historyLoading && scans.length === 0}
               currentScanId={currentScanId}
               onSelect={(id) => setCurrentScanId(id)}
               onDelete={handleDeleteScan}

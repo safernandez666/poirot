@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import type { Alert, Stats, Pattern, PatternConfig, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry, ScanEvent, Report } from "@/types";
 
 const API_BASE = "/api";
@@ -19,23 +19,30 @@ export function useApi<T>(url: string | null) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const urlRef = useRef(url);
+  const hasDataRef = useRef(false);
+  urlRef.current = url; // sync ref on every render
+
   const fetchData = useCallback(async () => {
-    if (!url) return;
-    setLoading(true);
+    const currentUrl = urlRef.current;
+    if (!currentUrl) { setLoading(false); return; }
+    if (!hasDataRef.current) setLoading(true); // only show skeleton on first load
     setError(null);
     try {
-      const result = await fetcher<T>(url);
+      const result = await fetcher<T>(currentUrl);
       setData(result);
+      hasDataRef.current = true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
       setLoading(false);
     }
-  }, [url]);
+  }, []); // stable — reads url from ref
 
   useEffect(() => {
+    hasDataRef.current = false; // reset on url change so new URL shows skeleton
     fetchData();
-  }, [fetchData]);
+  }, [url, fetchData]); // fetchData is stable, so only re-runs when url changes
 
   return { data, loading, error, refetch: fetchData };
 }
@@ -96,6 +103,7 @@ export function useScannerStatus() {
 
 export function useScanStatus(interval?: number) {
   const [data, setData] = useState<ScannerStatus | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
@@ -106,10 +114,20 @@ export function useScanStatus(interval?: number) {
 
   useEffect(() => {
     fetchData();
-    if (interval) {
-      const id = setInterval(fetchData, interval);
-      return () => clearInterval(id);
+    // Clear any previous interval before creating a new one
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
     }
+    if (interval) {
+      intervalRef.current = setInterval(fetchData, interval);
+    }
+    return () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+    };
   }, [fetchData, interval]);
 
   return { data, refetch: fetchData };

@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Kafka scanner for Poirot DSPM.
+Tails the last N messages from each topic/partition and applies fingerprint patterns.
+"""
+
+import json
+import re
+import yaml
+
+
+def _load_fingerprint(fingerprint_path):
+    """Load patterns from fingerprint YAML. Returns {name: {regex, severity}} dict."""
+    with open(fingerprint_path, 'r') as f:
+        data = yaml.safe_load(f) or {}
+    patterns = {}
+    for name, config in data.items():
+        if isinstance(config, dict) and 'regex' in config:
+            patterns[name] = {
+                'regex': config['regex'],
+                'severity': config.get('severity', 'MEDIUM'),
+            }
+        elif isinstance(config, str):
+            patterns[name] = {'regex': config, 'severity': 'MEDIUM'}
+    return patterns
+
+
+def _extract_strings(value):
+    """
+    Extract all scannable string values from a value.
+    If the value is valid JSON, walk all leaf strings.
+    Otherwise return the raw string.
+    """
+    strings = []
+    if isinstance(value, str):
+        # Try to parse as JSON first
+        try:
+            parsed = json.loads(value)
+            strings.extend(_walk_json(parsed))
+            return strings
+        except (json.JSONDecodeError, ValueError):
+            pass
+        strings.append(value)
+    elif isinstance(value, (dict, list)):
+        strings.extend(_walk_json(value))
+    return strings
+
+
+def _walk_json(obj):
+    """Recursively extract all leaf string values from a JSON object."""
+    strings = []
+    if isinstance(obj, str):
+        strings.append(obj)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            strings.extend(_walk_json(v))
+    elif isinstance(obj, list):
+        for item in obj:
+            strings.extend(_walk_json(item))
+    return strings
+
+
+def execute(config, fingerprint_path, output_file=None, source_name=None):
+    """
+    Scan Kafka topics for sensitive data patterns.
+
+    Tail mode: reads last max_messages from each topic/partition.
+    Returns list of finding dicts.
+    """
+    from kafka import KafkaConsumer, TopicPartition
+
+    bootstrap_servers = config.get('bootstrap_servers', 'localhost:9092')
+    topics_raw = config.get('topics') or config.get('topic', '')
+    topics = [t.strip() for t in topics_raw.split(',') if t.strip()]
+    max_messages = int(config.get('max_messages', 1000))
+    group_id = config.get('group_id', 'poirot-scanner')
+
+    # SASL auth (optional)
+    consumer_kwargs = {
+        'bootstrap_servers': bootstrap_servers,
+        'consumer_timeout_ms': 10000,
+        'auto_offset_reset': 'earliest',
+        'enable_auto_commit': False,
+        'group_id': group_id,
+        'value_deserializer': lambda v: v,  # raw bytes
+    }
+
+    username = config.get('username')
+    password = config.get('password')
+    if username and password:
+        consumer_kwargs['sasl_plain_username'] = username
+        consumer_kwargs['sasl_plain_password'] = password
+        consumer_kwargs['sasl_mechanism'] = config.get('sasl_mechanism', 'PLAIN')
+        consumer_kwargs['security_protocol'] = config.get('security_protocol', 'SASL_PLAINTEXT')
+
+    patterns = _load_fingerprint(fingerprint_path)
+
+    findings = []
+
+    try:
+        consumer = KafkaConsumer(**consumer_kwargs)
+
+        for topic in topics:
+            try:
+                # Get partitions for this topic
+                partitions = consumer.partitions_for_topic(topic)
+                if not partitions:
+                    print(f"  [kafka] Topic '{topic}' has no partitions or doesn't exist, skipping")
+                    continue
+
+                # Calculate per-partition message limit
+                per_partition_limit = max(1, max_messages // len(partitions))
+
+                topic_findings = {}  # (topic, pattern_name) → finding
+
+                for partition in partitions:
+                    tp = TopicPartition(topic, partition)
+                    consumer.assign([tp])
+
+                    # Get end offset
+                    end_offsets = consumer.end_offsets([tp])
+                    end_offset = end_offsets.get(tp, 0)
+
+                    # Seek to tail
+                    start_offset = max(0, end_offset - per_partition_limit)
+                    consumer.seek(tp, start_offset)
+
+                    for msg in consumer:
+                        if msg.offset >= end_offset:
+                            break
+
+                        # Decode value
+                        try:
+                            raw_value = msg.value.decode('utf-8', errors='replace')
+                        except Exception:
+                            continue
+
+                        # Extract all scannable strings
+                        scan_strings = _extract_strings(raw_value)
+
+                        for pattern_name, pinfo in patterns.items():
+                            try:
+                                compiled = re.compile(pinfo['regex'], re.IGNORECASE)
+                            except re.error:
+                                continue
+
+                            for s in scan_strings:
+                                matches = compiled.findall(s)
+                                if not matches:
+                                    continue
+
+                                # Deduplicate per (topic, pattern_name)
+                                key = (topic, pattern_name)
+                                if key not in topic_findings:
+                                    topic_findings[key] = {
+                                        'data_source': 'kafka',
+                                        'pattern_name': pattern_name,
+                                        'severity': pinfo['severity'],
+                                        'topic': topic,
+                                        'partition': msg.partition,
+                                        'offset': msg.offset,
+                                        'location': topic,
+                                        'matches': [],
+                                        'sample_text': raw_value[:200],
+                                        'source_name': source_name or 'kafka',
+                                    }
+
+                                existing = topic_findings[key]
+                                # Accumulate up to 5 unique sample matches
+                                for m in matches:
+                                    if m not in existing['matches'] and len(existing['matches']) < 5:
+                                        existing['matches'].append(m)
+
+                findings.extend(topic_findings.values())
+
+            except Exception as e:
+                print(f"  [kafka] Error scanning topic '{topic}': {e}")
+
+        consumer.close()
+
+    except Exception as e:
+        print(f"  [kafka] Consumer error: {e}")
+        raise
+
+    if output_file:
+        with open(output_file, 'w') as f:
+            json.dump(findings, f, indent=2)
+
+    print(f"  [kafka] Found {len(findings)} findings across {len(topics)} topic(s)")
+    return findings

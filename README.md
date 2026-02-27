@@ -27,382 +27,182 @@
 
 Poirot scans data sources looking for **sensitive information** (credit cards, credentials, PII) using configurable regex patterns. It classifies findings by severity, deduplicates by location, and can automatically create cases in **TheHive** for case management.
 
-The project includes a MySQL database and an S3 bucket (via LocalStack) as **demo sources** to showcase the functionality. It also supports **Google Drive** and **OneDrive** as real data sources.
-
 ### Pipeline
 
-![Architecture](screenshots/arquitectura.png)
-
 ```
-Data Sources --> Hawk-Eye Scanner (regex) --> Severity Classification --> Deduplication (hash/SQLite) --> TheHive (cases)
+Data Sources → Hawk-Eye Scanner (regex) → Severity Classification → Deduplication (SQLite) → Alerts + Notifications
 ```
 
 ### Features
 
-- Scan data sources with configurable regex patterns (MySQL, S3, Google Drive, OneDrive)
-- Classify findings by severity (CRITICAL, HIGH, MEDIUM, LOW)
-- Deduplicate by location hash (same table+column+pattern = 1 alert)
-- Detect re-occurrences: if a resolved finding reappears, it gets reopened
-- Web dashboard with KPIs, charts, filters and export
-- CRUD for patterns and sources from the UI
-- Automatic case creation in TheHive
-- Notifications via SMTP, Slack, Teams or Webhook
-- AI-powered HTML email reports via Ollama (optional)
+- Scan **MySQL, S3, Apache Kafka, Google Drive, OneDrive** for sensitive data
+- Configurable regex patterns (credit cards, SSNs, AWS keys, passwords, JWTs…)
+- Severity classification: CRITICAL / HIGH / MEDIUM / LOW
+- Deduplication by location hash — same finding reopens instead of duplicating
+- Web dashboard: KPIs, timeline, alerts table, source management, pattern CRUD
+- Notifications: SMTP, Slack, Microsoft Teams, Webhook
+- Case management integration with **TheHive 5**
+- AI-powered email reports via **Ollama** (optional)
+- Scheduled scans
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- Docker Engine 20.10+
+- Docker Compose v2+
+
+### Mode 1 — App only (no demo data)
+
+Starts just the scanner and dashboard. Connect your own data sources via the UI.
+
+```bash
+git clone https://github.com/safernandez666/poirot.git
+cd poirot
+
+cp .env.example .env          # optional: configure notifications
+
+docker compose up -d
+```
+
+Dashboard: **http://localhost:8080**
+
+Add your data sources at **Sources** and run your first scan.
+
+---
+
+### Mode 2 — Full demo (with sample data)
+
+Starts everything: scanner, dashboard + MySQL, S3 (LocalStack) and Apache Kafka pre-loaded with synthetic PII/credential data. The `demo-setup` service seeds all three automatically on first run.
+
+```bash
+git clone https://github.com/safernandez666/poirot.git
+cd poirot
+
+cp .env.example .env          # includes demo SOURCE_* vars
+
+docker compose --profile demo up -d
+```
+
+Wait ~30 seconds for `demo-setup` to finish seeding data (check with `docker logs demo-setup -f`), then open **http://localhost:8080** and run a scan — findings will appear immediately.
+
+**What gets created automatically:**
+
+| Source | Contents |
+|---|---|
+| MySQL `pocdb` | 4 tables (customers, payments, users, servers) × 20 rows each with credit cards, SSNs, AWS keys, private keys |
+| S3 `poc-bucket` | 5 files: customers.json, config/secrets.json, logs/app.json, finance/transactions.json, crypto/wallets.json |
+| Kafka | 3 topics (transactions, employee_data, app_logs) × 50 messages with credit cards, SSNs, credentials |
+
+---
+
+## Compose Profiles
+
+| Command | What starts |
+|---|---|
+| `docker compose up -d` | scanner + dashboard |
+| `docker compose --profile demo up -d` | + MySQL + LocalStack S3 + Redpanda (Kafka) + auto data seeding |
+| `docker compose --profile thehive up -d` | + TheHive + Cassandra + Elasticsearch |
+| `docker compose --profile ollama up -d` | + Ollama AI |
+
+Profiles can be combined:
+
+```bash
+# Full demo + TheHive + Ollama
+docker compose --profile demo --profile thehive --profile ollama up -d
+```
 
 ---
 
 ## Stack
 
-| Component | Technology | Port |
-|---|---|---|
-| Scanner | Python 3.11 + [hawk_scanner](https://github.com/rohitcoder/hawk-eye) | - |
-| Dashboard | Next.js + shadcn/ui + Tailwind | `:8080` |
-| API | Flask | Internal |
-| Case Management | TheHive 5.0 (optional) | `:9000` |
-| Tracking | SQLite | - |
-| AI Reports | Ollama (optional) | `:11434` |
-| *Demo:* Database | MySQL 8.0 | `:3306` |
-| *Demo:* Object Storage | LocalStack S3 | `:4566` |
+| Component | Technology | Profile | Port |
+|---|---|---|---|
+| Scanner | Python 3.11 + hawk-eye | core | — |
+| Dashboard | Next.js + Flask | core | `:8080` |
+| Demo DB | MySQL 8.0 | demo | `:3306` |
+| Demo Object Storage | LocalStack S3 | demo | `:4566` |
+| Demo Event Streaming | Redpanda (Kafka) | demo | `:19092` |
+| Case Management | TheHive 5.0 | thehive | `:9000` |
+| AI Reports | Ollama | ollama | `:11434` |
 
 ---
 
-## Installation
+## TheHive Setup
 
-### Prerequisites
+After starting with `--profile thehive`:
 
-- Docker Engine 20.10+
-- Docker Compose 2.0+
-- Python 3.11+ (to generate test data)
-
-### Standalone Mode (without TheHive)
-
-```bash
-git clone https://github.com/safernandez666/poirot.git
-cd poirot
-
-# Start services
-docker compose up -d
-
-# Generate test data in MySQL and S3
-pip3 install pymysql boto3
-python3 generar_datos.py
-
-# Run the first scan
-docker exec hawk-scanner python3 run_hawk_scanner.py
-```
-
-Dashboard: **http://localhost:8080**
-
-### With TheHive
-
-Includes Cassandra + Elasticsearch + TheHive for case management:
-
-```bash
-# Enable TheHive in docker-compose.yml:
-#   THEHIVE_ENABLED=true (for hawk-scanner and dashboard)
-
-# Start with the thehive profile
-docker compose --profile thehive up -d
-
-# Generate data and scan
-pip3 install pymysql boto3
-python3 generar_datos.py
-docker exec hawk-scanner python3 run_hawk_scanner.py
-```
-
-Dashboard: **http://localhost:8080** | TheHive: **http://localhost:9000**
-
-#### Configure TheHive API Key
-
-TheHive requires an API key for the scanner to create cases. After TheHive is healthy:
-
-1. Go to http://localhost:9000 (user: `admin@thehive.local` / pass: `secret`)
-2. Create organization "poirot"
+1. Go to **http://localhost:9000** (user: `admin@thehive.local` / pass: `secret`)
+2. Create organisation `poirot`
 3. Create user `poirot@thehive.local` with **org-admin** profile
 4. Generate an API Key for that user
-5. In the dashboard go to **Settings** > **TheHive**, enable it and paste the API Key
-6. Test with the **Connect** button
-
-You can also configure via env vars in `docker-compose.yml`:
-```yaml
-THEHIVE_ENABLED=true
-THEHIVE_API_KEY=your-api-key
-```
+5. In Poirot dashboard go to **Settings → TheHive**, enable it, paste the API Key and click **Connect**
 
 ---
 
-## Notifications Configuration
+## Notifications
 
-Poirot supports notifications via **SMTP (Email)**, **Slack**, **Microsoft Teams**, and **Webhook**. Configure them in the dashboard at **Settings → Notifications**.
+Configure in the dashboard at **Settings → Notifications**.
 
 ### SMTP (Email)
 
-Send scan reports via email with AI-powered HTML analysis (requires Ollama).
+| Field | Example |
+|---|---|
+| Host | `smtp.gmail.com` |
+| Port | `587` |
+| Username | `your-email@gmail.com` |
+| Password | Gmail [App Password](https://support.google.com/accounts/answer/185833) |
+| To Addresses | `security@yourcompany.com` |
 
-**Setup:**
-1. Go to **Settings → Notifications → SMTP**
-2. Enable the channel and configure:
-   - **Host**: Your SMTP server (e.g., `smtp.gmail.com`)
-   - **Port**: Usually `587` (TLS) or `465` (SSL)
-   - **Username**: Your email address
-   - **Password**: Your email password or app-specific password
-   - **From Address**: Sender email
-   - **From Name**: Display name (e.g., "Poirot Security")
-   - **To Addresses**: Comma-separated recipient emails
-   - **Severity Filter**: Which severities trigger notifications
+#### Email Theme
 
-> **Tip:** For Gmail, use an [App Password](https://support.google.com/accounts/answer/185833) instead of your regular password.
+When Ollama is enabled, scan reports are sent as rich HTML emails. Two themes are available:
+
+| Theme | Background | Style |
+|---|---|---|
+| `light` | White | Professional, clean (default) |
+| `dark_cyber` | Black `#0a0a0f` | Neon cyan, matches the dashboard |
+
+Configure in `hawk-scanner/connection.yml` under the SMTP block:
+
+```yaml
+notifications:
+  smtp:
+    email_theme: "dark_cyber"   # or "light" (default)
+```
 
 ### Slack
 
-Send alerts to a Slack channel with rich formatting and AI analysis.
-
-**Setup:**
-1. Go to [api.slack.com/apps](https://api.slack.com/apps) → **Create New App**
-2. Select **From scratch**, name it "Poirot DSPM"
-3. Go to **Incoming Webhooks** → Toggle **On** → **Add New Webhook to Workspace**
-4. Select the channel for notifications
-5. Copy the Webhook URL
-6. In Poirot dashboard, go to **Settings → Notifications → Slack**
-7. Enable and paste the Webhook URL
+1. [api.slack.com/apps](https://api.slack.com/apps) → Create App → Incoming Webhooks → Add Webhook
+2. Paste the Webhook URL in **Settings → Notifications → Slack**
 
 ### Microsoft Teams
 
-Send alerts to a Teams channel with cards and AI analysis.
-
-**Setup:**
-1. In Teams, go to the channel → **...** (more options) → **Connectors**
-2. Search for **"Incoming Webhook"** → **Configure**
-3. Name: `Poirot DSPM`, optionally upload a logo
-4. Click **Create** and copy the Webhook URL
-5. In Poirot dashboard, go to **Settings → Notifications → Teams**
-6. Enable and paste the Webhook URL
+1. Channel → **...** → Connectors → Incoming Webhook → Configure
+2. Paste the Webhook URL in **Settings → Notifications → Teams**
 
 ### Webhook (Generic)
 
-Send scan results to any custom endpoint.
-
-**Setup:**
-1. Go to **Settings → Notifications → Webhook**
-2. Enable and configure:
-   - **URL**: Your endpoint URL
-   - **Method**: HTTP method (POST, PUT, etc.)
-   - **Headers**: Custom headers (e.g., `Authorization`, `X-API-Key`)
-
-**Payload example:**
-```json
-{
-  "source": "poirot-dspm",
-  "event": "scan_complete",
-  "summary": {
-    "total_findings": 20,
-    "by_severity": {"CRITICAL": 2, "HIGH": 6, ...},
-    "by_source": {"mysql": 9, "s3": 11}
-  },
-  "new_alerts_count": 5
-}
-```
+Any HTTP endpoint — configure URL, method and custom headers.
 
 ---
 
 ## AI-Powered Reports (Ollama)
 
-Enable AI-generated analysis and recommendations in email and chat notifications.
+When enabled, scan notifications include a professional HTML email with severity cards, source breakdown and an AI-generated analysis paragraph.
 
-**Setup:**
-1. Ensure Ollama is running (included in `docker-compose.yml`)
-2. Go to **Settings → Ollama**
-3. Enable and configure:
-   - **URL**: `http://host.docker.internal:11434` (default)
-   - **Model**: `llama3.2:3b` or any installed model
-4. Test the connection with the **Test** button
-
-**Features:**
-- 📧 HTML email reports with professional formatting
-- 🔍 Security analysis of findings (3-4 sentences)
-- 💡 Actionable recommendations (bullet points)
-- 💬 Rich Slack/Teams messages with emojis
-
----
-
-## Reset & Fresh Install
-
-To completely reset the environment and start fresh:
-
+**Option A — Host Ollama (recommended)**
 ```bash
-# 1. Stop and remove all containers, volumes, and networks
-docker compose down -v --remove-orphans
-
-# 2. Clean local data (optional)
-rm -rf hawk-scanner/data/alerts.db
-rm -rf hawk-scanner/data/*.json
-rm -rf localstack_data/*
-
-# 3. Or use the reset script (keeps Docker volumes, cleans DB and TheHive)
-./scripts/reset.sh --all
+ollama pull llama3.1
+# In Settings → AI (Ollama): URL = http://host.docker.internal:11434
 ```
 
-### Fresh Install Steps
-
+**Option B — Docker**
 ```bash
-# 1. Clone the repository
-git clone https://github.com/safernandez666/poirot.git
-cd poirot
-
-# 2. Configure environment (optional - defaults work out of the box)
-cp .env.example .env
-# Edit .env with your settings (Slack webhook, SMTP, TheHive, etc.)
-
-# 3. Start services
-docker compose up -d
-# Or with TheHive: docker compose --profile thehive up -d
-
-# 4. Generate test data
-pip3 install pymysql boto3
-python3 data/generar_datos.py
-
-# 5. Access the dashboard
-echo "Dashboard: http://localhost:8080"
-```
-
-### Configuration Flow
-
-Settings are stored in **`.env`** (single source of truth):
-
-| Component | Reads From | Notes |
-|---|---|---|
-| Docker Compose | `.env` | At startup |
-| Dashboard API | `.env` | Via python-dotenv |
-| Scanner | `.env` | Environment variables |
-| `connection.yml` | Placeholders `${VAR}` | Never contains real secrets |
-
-**After changing settings in the UI:**
-1. Changes are saved to `.env` immediately
-2. **Restart containers** to apply: `docker compose restart`
-
----
-
-## Dashboard
-
-The dashboard has 7 sections:
-
-| Page | Description |
-|---|---|
-| **Dashboard** | KPIs, severity and source charts, recent alerts, "Scan Now" button |
-| **Alerts** | Table with severity/status filters, search, CSV/JSON export |
-| **Patterns** | Regex pattern CRUD, regex visualizer and validator |
-| **Timeline** | Detection chart by day |
-| **Sources** | Data source CRUD, connectivity health check |
-| **Cases** | TheHive cases, alert sync |
-| **Settings** | Notification channels (SMTP, Slack, Teams, Webhook, TheHive), AI (Ollama) config |
-
----
-
-## Patterns
-
-Patterns are defined in `hawk-scanner/fingerprint.yml` or from the UI:
-
-```yaml
-"Credit Card - Visa":
-  regex: '\b4[0-9]{12}(?:[0-9]{3})?\b'
-  category: PCI
-  severity: CRITICAL
-
-"AWS Access Key":
-  regex: '\b(AKIA|A3T|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}\b'
-  category: CREDENTIALS
-  severity: HIGH
-```
-
-Included patterns:
-
-| Category | Patterns | Severity |
-|---|---|---|
-| **Payment Cards** | Visa, Mastercard, Amex, Discover | CRITICAL |
-| **Credentials** | AWS Secret Key, Private Keys | CRITICAL |
-| **PII/Access** | SSN, AWS Access Key, Passwords, API Keys, JWT, URLs with credentials | HIGH |
-| **Contact** | Email, US/International Phone, Private IP, IBAN | MEDIUM |
-| **Crypto** | Bitcoin Address | LOW |
-
----
-
-## API
-
-| Endpoint | Method | Description |
-|---|---|---|
-| `/api/health` | GET | Health check |
-| `/api/stats` | GET | Dashboard KPIs |
-| `/api/alerts` | GET | Alerts with filters (`severity`, `status`, `source`) |
-| `/api/alerts/export` | GET | Export alerts (`format=csv\|json`) |
-| `/api/config/patterns` | GET/POST | List/add patterns |
-| `/api/config/patterns/<name>` | PUT/DELETE | Edit/delete pattern |
-| `/api/config/sources` | GET/POST | List/add sources |
-| `/api/config/sources/<type>/<name>` | DELETE | Delete source |
-| `/api/config/sources/health` | GET | Source connectivity check |
-| `/api/config/notifications` | GET | Notification channels |
-| `/api/config/notifications/<channel>` | PUT | Update channel |
-| `/api/config/notifications/<channel>/test` | POST | Send test notification |
-| `/api/validate-regex` | POST | Validate regex against text |
-| `/api/scanner/run` | POST | Trigger scan |
-| `/api/scanner/status` | GET | Scan status |
-| `/api/config/ollama` | GET/PUT | Ollama AI config |
-| `/api/ollama/models` | POST | List available Ollama models |
-| `/api/thehive/status` | GET | TheHive connection |
-| `/api/thehive/cases` | GET | List cases |
-| `/api/thehive/sync` | POST | Sync pending alerts |
-
----
-
-## Local Development
-
-To iterate on the dashboard without Docker rebuild:
-
-```bash
-# Terminal 1: Flask API
-pip3 install flask flask-cors pyyaml requests
-python3 dashboard/dev.py
-
-# Terminal 2: Next.js Frontend
-cd dashboard/frontend-next
-npm install
-npm run dev
-```
-
-API at http://localhost:5001 | Frontend at http://localhost:3000
-
----
-
-## Project Structure
-
-```
-.
-├── docker-compose.yml              # Orchestration
-├── Dockerfile                      # Scanner image
-│
-├── data/                           # Test data & sample files
-│   └── generar_datos.py            # PCI/PII test data generator
-│
-├── hawk-scanner/                   # Scan engine
-│   ├── run_hawk_scanner.py         # Main script (dynamic source detection)
-│   ├── alert_manager.py            # Tracking & deduplication (SQLite)
-│   ├── severity_classifier.py      # Severity from fingerprint.yml
-│   ├── notification_manager.py     # SMTP, Slack, Teams, Webhook, TheHive
-│   ├── onedrive.py                 # OneDrive connector (Microsoft Graph API)
-│   ├── install_onedrive.py         # OneDrive connector installer
-│   ├── fingerprint.yml             # Regex patterns
-│   └── connection.yml              # Sources + notification config
-│
-├── dashboard/                      # Web dashboard
-│   ├── Dockerfile                  # Multi-stage: Next.js build + Nginx + Flask
-│   ├── api/
-│   │   └── api.py                  # Flask REST API
-│   └── frontend-next/              # Next.js + shadcn/ui
-│       └── src/app/                # Pages: dashboard, alerts, patterns, etc.
-│
-├── scripts/
-│   └── reset.sh                    # Cleans alerts DB and TheHive cases
-└── thehive-config/
-    └── application.conf
+docker compose --profile ollama up -d
+# In Settings → AI (Ollama): URL = http://ollama:11434
 ```
 
 ---
@@ -411,115 +211,148 @@ API at http://localhost:5001 | Frontend at http://localhost:3000
 
 ### Google Drive
 
-Poirot supports scanning Google Drive files using the `gdrive` connector (built into hawk-eye via `pydrive2`).
+1. [Google Cloud Console](https://console.cloud.google.com/) → APIs & Services → Credentials → OAuth 2.0 Client ID (Desktop)
+2. Download credentials JSON, mount it as a volume
+3. Add source via **Sources** with `credentials_file` path
 
-#### Setup
+### OneDrive
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/) > APIs & Services > Credentials
-2. Create an OAuth 2.0 Client ID (Desktop application)
-3. Download the credentials JSON file
-4. Place it at a path accessible by the container (e.g., mount as a volume)
+1. [Azure Portal](https://portal.azure.com/) → App Registrations → New registration
+2. API Permissions: `Files.Read.All` (delegated)
+3. Copy Client ID, Tenant ID, generate Client Secret
+4. Add source via **Sources** with those values
 
-#### Configuration
+---
 
-In `hawk-scanner/connection.yml`, add under `sources:`:
+## Patterns
 
-```yaml
-sources:
-  gdrive:
-    my_drive:
-      credentials_file: /app/credentials/gdrive_credentials.json
-      folder_name: ""          # empty = scan all, or specific folder name
-      exclude_patterns: []
-      cache: false
+Defined in `hawk-scanner/fingerprint.yml` or via the UI (Patterns page).
+
+| Category | Examples | Severity |
+|---|---|---|
+| Payment Cards | Visa, Mastercard, Amex | CRITICAL |
+| Credentials | AWS Secret Key, Private Keys | CRITICAL |
+| PII/Access | SSN, AWS Access Key, JWT, Passwords | HIGH |
+| Contact | Email, Phone, IBAN | MEDIUM |
+| Crypto | Bitcoin Address | LOW |
+
+---
+
+## Configuration
+
+Settings are stored in **`.env`** (single source of truth):
+
+```bash
+# Data sources
+SOURCE_MYSQL_POC_MYSQL={"host":"hawk-mysql","port":3306,"user":"root","password":"rootpassword","database":"pocdb"}
+SOURCE_S3_POC_BUCKET={"access_key":"test","secret_key":"test","bucket_name":"poc-bucket","endpoint_url":"http://localstack:4566"}
+SOURCE_KAFKA_DEMO={"bootstrap_servers":"redpanda:9092","topics":"transactions,employee_data,app_logs","max_messages":"500"}
+
+# Notifications (all disabled by default)
+SLACK_ENABLED=false
+SMTP_ENABLED=false
 ```
 
-Mount the credentials file in `docker-compose.yml`:
-```yaml
-hawk-scanner:
-  volumes:
-    - ./credentials:/app/credentials:ro
-```
+After changing settings in the UI, restart containers: `docker compose restart`
 
-### OneDrive (Microsoft 365)
+---
 
-Poirot supports scanning OneDrive files via the Microsoft Graph API.
+## Reset
 
-#### Azure App Registration
+```bash
+# Stop everything and remove volumes
+docker compose --profile demo --profile thehive down -v --remove-orphans
 
-1. Go to [Azure Portal](https://portal.azure.com/) > Azure Active Directory > App Registrations > New registration
-2. Name: `poirot-scanner`, Supported account types: choose as needed
-3. Go to **API Permissions** > Add permission > Microsoft Graph > Delegated permissions > `Files.Read.All`
-4. Go to **Certificates & Secrets** > New client secret, copy the value
-5. Note the **Application (client) ID** and **Directory (tenant) ID** from the Overview page
-6. To get a refresh token, use the [OAuth 2.0 authorization code flow](https://learn.microsoft.com/en-us/azure/active-directory/develop/v2-oauth2-auth-code-flow) or a tool like [Microsoft Graph Explorer](https://developer.microsoft.com/en-us/graph/graph-explorer)
+# Clean local data only
+rm -f hawk-scanner/data/alerts.db hawk-scanner/data/*.json
+rm -rf localstack_data/*
 
-#### Configuration
-
-In `hawk-scanner/connection.yml`, add under `sources:`:
-
-```yaml
-sources:
-  onedrive:
-    my_onedrive:
-      client_id: "your-azure-app-client-id"
-      client_secret: "your-azure-app-secret"
-      tenant_id: "common"              # or your specific tenant ID
-      refresh_token: "your-refresh-token"
-      folder_path: ""                  # empty = root, or "Documents/sensitive"
-      exclude_patterns:
-        - "*.exe"
-        - "*.zip"
-      cache: false
+# Or use the reset script
+./scripts/reset.sh --all
 ```
 
 ---
 
-## AI-Powered Reports (Ollama)
+## API Reference
 
-Poirot can use **Ollama** to generate professional HTML email reports with contextual security analysis. When enabled, SMTP notifications include severity cards, pattern tables, source breakdown, and an AI-written analysis paragraph. Falls back to plain text if Ollama is unavailable.
+| Endpoint | Method | Description |
+|---|---|---|
+| `/api/health` | GET | Health check |
+| `/api/stats` | GET | Dashboard KPIs |
+| `/api/alerts` | GET | Alerts with filters |
+| `/api/alerts/export` | GET | Export CSV/JSON |
+| `/api/config/patterns` | GET/POST | List/add patterns |
+| `/api/config/patterns/<name>` | PUT/DELETE | Edit/delete pattern |
+| `/api/config/sources` | GET/POST | List/add sources |
+| `/api/config/sources/<type>/<name>` | DELETE | Delete source |
+| `/api/config/sources/health` | GET | Connectivity check |
+| `/api/config/notifications` | GET | All channels |
+| `/api/config/notifications/<ch>` | PUT | Update channel |
+| `/api/config/notifications/<ch>/test` | POST | Send test alert |
+| `/api/scanner/run` | POST | Trigger scan |
+| `/api/scanner/status` | GET | Scan status |
+| `/api/scanner/history` | GET | Scan history |
+| `/api/reports/generate` | POST | Generate PDF/Excel/JSON report |
+| `/api/reports` | GET | Report history |
+| `/api/reports/<id>/download` | GET | Download report |
+| `/api/reports/analyze` | POST | AI analysis (Ollama) |
+| `/api/thehive/status` | GET | TheHive connection |
+| `/api/thehive/cases` | GET | List cases |
+| `/api/thehive/sync` | POST | Sync pending alerts |
 
-### Setup
+---
 
-You can use Ollama running on your host machine or as a Docker container.
-
-**Option A: Host Ollama (recommended)**
-
-Install [Ollama](https://ollama.com/) on your machine and pull a model:
+## Local Development
 
 ```bash
-ollama pull llama3.1
+# Terminal 1 — Flask API
+cd dashboard/api
+pip install -r requirements.txt
+python api.py
+
+# Terminal 2 — Next.js Frontend
+cd dashboard/frontend-next
+npm install
+npm run dev
 ```
 
-In the dashboard go to **Settings > AI (Ollama)**, set URL to `http://host.docker.internal:11434`, click **Load Models**, select a model, enable and save.
+API: `http://localhost:5001` | Frontend: `http://localhost:3000`
 
-**Option B: Docker container**
+---
 
-```bash
-docker compose --profile ollama up -d ollama
-```
-
-This starts an Ollama container that auto-downloads `llama3.2:3b`. In Settings, set URL to `http://ollama:11434`.
-
-### How it works
+## Project Structure
 
 ```
-Scan Data --> Python HTML Template (severity cards, tables, sources)
-                  |
-                  +--> Ollama (analysis paragraph only) --> Injected into template
-                  |
-              MIMEMultipart('alternative')
-                  ├── text/plain (fallback)
-                  └── text/html  (AI-enhanced)
+.
+├── docker-compose.yml          # Orchestration (profiles: demo, thehive, ollama)
+├── Dockerfile                  # Scanner + demo-setup image
+├── .env.example                # Environment template
+│
+├── hawk-scanner/
+│   ├── run_hawk_scanner.py     # Main scan entrypoint
+│   ├── kafka_scanner.py        # Kafka tail-mode scanner
+│   ├── demo_setup.py           # Demo data seeder (MySQL + S3 + Kafka)
+│   ├── alert_manager.py        # Deduplication + SQLite storage
+│   ├── notification_manager.py # SMTP, Slack, Teams, Webhook, TheHive
+│   ├── severity_classifier.py  # Severity from fingerprint.yml
+│   ├── fingerprint.yml         # Regex patterns
+│   └── connection.yml          # Source config template
+│
+├── dashboard/
+│   ├── Dockerfile              # Multi-stage: Next.js + Nginx + Flask
+│   ├── api/api.py              # Flask REST API (~2000 lines)
+│   └── frontend-next/          # Next.js 15 + shadcn/ui
+│
+├── data/                       # Legacy standalone data generator
+├── scripts/reset.sh            # Reset helper
+└── thehive-config/
 ```
-
-The HTML template is built deterministically in Python (always correct data). Ollama only generates the contextual analysis paragraph, keeping the email reliable even with smaller models.
 
 ---
 
 ## Disclaimer
 
-This project is for **educational and security research purposes**. The included data sources (MySQL and S3) contain entirely fictitious data and exist only to demonstrate the scanner's functionality.
+This project is for **educational and security research purposes**. All demo data is entirely synthetic and exists only to demonstrate scanner functionality.
 
 ---
 
@@ -533,4 +366,4 @@ The scan engine is powered by [Hawk Eye](https://github.com/rohitcoder/hawk-eye)
 
 ---
 
-**Santiago Fernandez** - [Blog](https://blog.santiagoagustinfernandez.com) | [GitHub](https://github.com/safernandez666) | [LinkedIn](https://linkedin.com/in/safernandez666)
+**Santiago Fernandez** — [Blog](https://blog.santiagoagustinfernandez.com) | [GitHub](https://github.com/safernandez666) | [LinkedIn](https://linkedin.com/in/safernandez666)

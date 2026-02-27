@@ -121,7 +121,7 @@ def _format_severity_filter(severity_list):
 # SOURCE ENV VAR HELPERS (.env-based sources)
 # ==========================================
 
-_KNOWN_SOURCE_TYPES = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE']
+_KNOWN_SOURCE_TYPES = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA']
 
 
 def _source_env_key(source_type, name):
@@ -970,6 +970,7 @@ def add_config_source():
             's3': ['access_key', 'secret_key', 'bucket_name', 'endpoint_url'],
             'gdrive': ['credentials_file'],
             'onedrive': ['client_id', 'client_secret', 'tenant_id', 'refresh_token'],
+            'kafka': ['bootstrap_servers', 'topics'],
         }
         if source_type in required:
             missing = [f for f in required[source_type] if not source_config.get(f)]
@@ -1680,6 +1681,21 @@ def sources_health():
                 elif source_type in ('gdrive', 'onedrive'):
                     entry['status'] = 'configured'
                     entry['message'] = 'Configured (verification requires authentication)'
+                elif source_type == 'kafka':
+                    try:
+                        from kafka import KafkaConsumer
+                        bootstrap_servers = cfg.get('bootstrap_servers', 'localhost:9092')
+                        c = KafkaConsumer(
+                            bootstrap_servers=bootstrap_servers,
+                            request_timeout_ms=5000,
+                            connections_max_idle_ms=6000,
+                        )
+                        c.topics()  # triggers connection; raises on failure
+                        c.close()
+                        entry['status'] = 'connected'
+                        entry['message'] = f'Broker reachable: {bootstrap_servers}'
+                    except Exception as kafka_err:
+                        entry['message'] = str(kafka_err)
                 else:
                     entry['message'] = 'Type not supported for health check'
             except Exception as e:
