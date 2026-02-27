@@ -169,6 +169,11 @@ def prepare_expanded_connection(config=None, output_file="/tmp/connection_expand
 def run_scan(source_type, output_file, expanded_config=None):
     print(f"🔍 Scanning {source_type}...")
 
+    # Native scanners (S3, Kafka) receive the ORIGINAL fingerprint.yml so they can
+    # read per-pattern severity. The compat file strips severity (hawk_scanner CLI
+    # doesn't support it), causing all native-scanner findings to default to MEDIUM.
+    ORIGINAL_FINGERPRINT = os.environ.get('FINGERPRINT_PATH', 'fingerprint.yml')
+
     # S3: handled natively in Python (hawk_scanner s3 doesn't support endpoint_url)
     if source_type == 's3':
         from s3_scanner import execute as s3_execute
@@ -177,7 +182,7 @@ def run_scan(source_type, output_file, expanded_config=None):
         for src_name, cfg in s3_sources.items():
             emit_event({'type': 'scan_source', 'source': f's3:{src_name}', 'timestamp': datetime.now().isoformat()})
             try:
-                findings = s3_execute(cfg, prepare_fingerprint_for_scanner(), None, source_name=src_name)
+                findings = s3_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
                 all_findings.extend(findings)
             except Exception as e:
                 print(f"  [s3] Error scanning {src_name}: {e}")
@@ -189,13 +194,12 @@ def run_scan(source_type, output_file, expanded_config=None):
     # Kafka: handled natively in Python (no hawk_scanner subprocess)
     if source_type == 'kafka':
         from kafka_scanner import execute as kafka_execute
-        compat_fingerprint = prepare_fingerprint_for_scanner()
         kafka_sources = (expanded_config or {}).get('sources', {}).get('kafka', {})
         all_findings = []
         for src_name, cfg in kafka_sources.items():
             emit_event({'type': 'scan_source', 'source': f'kafka:{src_name}', 'timestamp': datetime.now().isoformat()})
             try:
-                findings = kafka_execute(cfg, compat_fingerprint, None, source_name=src_name)
+                findings = kafka_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
                 all_findings.extend(findings)
             except Exception as e:
                 print(f"  [kafka] Error scanning {src_name}: {e}")
