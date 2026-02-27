@@ -42,7 +42,7 @@ function StatCard({
       className="relative p-4 rounded-xl bg-cyber-panel border border-cyber-border overflow-hidden group hover:border-cyber-cyan/30 transition-colors"
     >
       <div
-        className="absolute -right-4 -top-4 w-20 h-20 rounded-full blur-3xl opacity-20 group-hover:opacity-30 transition-opacity"
+        className="absolute -right-4 -top-4 w-20 h-20 rounded-full blur-3xl opacity-15 group-hover:opacity-25 transition-opacity"
         style={{ backgroundColor: color }}
       />
       <div className="relative">
