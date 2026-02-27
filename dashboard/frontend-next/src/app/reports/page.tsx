@@ -117,7 +117,6 @@ export default function ReportsPage() {
   const [selectedSeverities, setSelectedSeverities] = useState<string[]>([]);
   const [selectedStatuses, setSelectedStatuses]   = useState<string[]>([]);
   const [generatingFormat, setGeneratingFormat]   = useState<string | null>(null);
-  const [showPreview, setShowPreview]             = useState(false);
   const [aiAnalysis, setAiAnalysis]               = useState<string | null>(null);
   const [aiModel, setAiModel]                     = useState<string>("");
   const [aiDuration, setAiDuration]               = useState<number>(0);
@@ -295,7 +294,7 @@ export default function ReportsPage() {
                       initial={{ opacity: 0, x: -20 }}
                       animate={{ opacity: 1, x: 0 }}
                       transition={{ delay: index * 0.08 }}
-                      onClick={() => { setSelectedType(report.id); setShowPreview(false); }}
+                      onClick={() => setSelectedType(report.id)}
                       className={cn(
                         "w-full text-left p-3 rounded-xl border transition-all duration-200",
                         isSelected
@@ -446,79 +445,58 @@ export default function ReportsPage() {
             {/* Preview */}
             <Card>
               <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle className="flex items-center gap-2 text-sm">
-                    <Eye className="h-4 w-4 text-cyber-cyan" />
-                    Report Preview
-                  </CardTitle>
-                  <button
-                    onClick={() => setShowPreview(p => !p)}
-                    className="text-xs text-muted-foreground hover:text-cyber-cyan transition-colors"
-                  >
-                    {showPreview ? "Hide" : "Show"} preview
-                  </button>
-                </div>
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <Eye className="h-4 w-4 text-cyber-cyan" />
+                  Report Preview
+                </CardTitle>
               </CardHeader>
-              <CardContent className="p-4 pt-0">
-                {showPreview ? (
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className="space-y-3"
-                  >
-                    <div className="p-4 rounded-lg bg-cyber-dark border border-cyber-border space-y-2 text-sm">
-                      <div className="flex items-center gap-2 mb-3">
-                        {selectedReportType && (() => {
-                          const IconComp = selectedReportType.icon;
-                          return <IconComp className="h-4 w-4" style={{ color: selectedReportType.color }} />;
-                        })()}
-                        <span className="font-medium">{selectedReportType?.title}</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                        <span className="text-muted-foreground">Type</span>
-                        <span>{selectedReportType?.title}</span>
-                        <span className="text-muted-foreground">Date Range</span>
-                        <span>{DATE_RANGES.find(r => r.id === dateRange)?.label ?? dateRange}</span>
-                        <span className="text-muted-foreground">Severities</span>
-                        <span>{selectedSeverities.length > 0 ? selectedSeverities.join(", ") : "All"}</span>
-                        <span className="text-muted-foreground">Statuses</span>
-                        <span>{selectedStatuses.length > 0 ? selectedStatuses.join(", ") : "All"}</span>
-                        <span className="text-muted-foreground">Total Records</span>
-                        <span>{alerts.length} alerts</span>
-                      </div>
-                    </div>
+              <CardContent className="p-4 pt-0 space-y-3">
+                <div className="p-4 rounded-lg bg-cyber-dark border border-cyber-border space-y-2 text-sm">
+                  <div className="flex items-center gap-2 mb-3">
+                    {selectedReportType && (() => {
+                      const IconComp = selectedReportType.icon;
+                      return <IconComp className="h-4 w-4" style={{ color: selectedReportType.color }} />;
+                    })()}
+                    <span className="font-medium">{selectedReportType?.title}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                    <span className="text-muted-foreground">Type</span>
+                    <span>{selectedReportType?.title}</span>
+                    <span className="text-muted-foreground">Date Range</span>
+                    <span>{DATE_RANGES.find(r => r.id === dateRange)?.label ?? dateRange}</span>
+                    <span className="text-muted-foreground">Severities</span>
+                    <span>{selectedSeverities.length > 0 ? selectedSeverities.join(", ") : "All"}</span>
+                    <span className="text-muted-foreground">Statuses</span>
+                    <span>{selectedStatuses.length > 0 ? selectedStatuses.join(", ") : "All"}</span>
+                    <span className="text-muted-foreground">Total Records</span>
+                    <span>{alerts.length} alerts</span>
+                  </div>
+                </div>
 
-                    {stats && (
-                      <div className="p-4 rounded-lg bg-cyber-dark border border-cyber-border">
-                        <h4 className="text-xs font-medium mb-3 text-muted-foreground uppercase tracking-wider">Severity Distribution</h4>
-                        <div className="h-24 flex items-end gap-2">
-                          {["CRITICAL", "HIGH", "MEDIUM", "LOW"].map(sev => {
-                            const count = stats.by_severity?.[sev] ?? 0;
-                            const pct = stats.total_alerts > 0 ? (count / stats.total_alerts) * 100 : 0;
-                            const color = SEVERITY_COLOR[sev];
-                            return (
-                              <div key={sev} className="flex-1 flex flex-col items-center gap-1">
-                                <div
-                                  className="w-full rounded-t"
-                                  style={{
-                                    backgroundColor: color,
-                                    height: `${pct}%`,
-                                    minHeight: count > 0 ? "6px" : "0",
-                                    opacity: 0.7,
-                                  }}
-                                />
-                                <span className="text-[10px] text-muted-foreground">{sev.slice(0, 4)}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </motion.div>
-                ) : (
-                  <div className="text-center py-6 text-muted-foreground">
-                    <Eye className="h-10 w-10 mx-auto mb-2 opacity-20" />
-                    <p className="text-xs">Click "Show preview" to see report summary</p>
+                {stats && (
+                  <div className="p-4 rounded-lg bg-cyber-dark border border-cyber-border">
+                    <h4 className="text-xs font-medium mb-3 text-muted-foreground uppercase tracking-wider">Severity Distribution</h4>
+                    <div className="h-24 flex items-end gap-2">
+                      {["CRITICAL", "HIGH", "MEDIUM", "LOW"].map(sev => {
+                        const count = stats.by_severity?.[sev] ?? 0;
+                        const pct = stats.total_alerts > 0 ? (count / stats.total_alerts) * 100 : 0;
+                        const color = SEVERITY_COLOR[sev];
+                        return (
+                          <div key={sev} className="flex-1 flex flex-col items-center gap-1">
+                            <div
+                              className="w-full rounded-t"
+                              style={{
+                                backgroundColor: color,
+                                height: `${pct}%`,
+                                minHeight: count > 0 ? "6px" : "0",
+                                opacity: 0.7,
+                              }}
+                            />
+                            <span className="text-[10px] text-muted-foreground">{sev.slice(0, 4)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </CardContent>
