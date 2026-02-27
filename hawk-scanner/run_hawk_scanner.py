@@ -529,7 +529,7 @@ if __name__ == "__main__":
             "by_source": dict(Counter([r.get('data_source', 'unknown') for r in unique_findings])),
         }
 
-        # 4. EMIT SUMMARY/DONE immediately — UI can show completion right away
+        # 4. EMIT SUMMARY
         duration = (datetime.now() - _scan_start_time).total_seconds()
         emit_event({
             "type": "summary",
@@ -537,7 +537,6 @@ if __name__ == "__main__":
             "new": len(new_alerts),
             "duration": round(duration, 1)
         })
-        emit_event({"type": "done", "status": "completed"})
 
         with open(latest_output, 'w') as f:
             json.dump(results, f, indent=2)
@@ -546,8 +545,7 @@ if __name__ == "__main__":
         stats_final = alert_mgr.get_stats()
         generate_final_summary(results, summary_output, stats_final, 0, False)
 
-        # 6. NOTIFICATIONS — fast channels (SMTP, Slack, Teams, Webhook) + TheHive
-        #    Runs AFTER done is emitted so the UI shows completion without waiting
+        # 6. NOTIFICATIONS — fast channels (SMTP, Slack, Teams, Webhook)
         print(f"\n{'='*70}")
         print("📨 Sending notifications...")
         print(f"{'='*70}")
@@ -567,7 +565,7 @@ if __name__ == "__main__":
                 "timestamp": datetime.now().isoformat()
             })
 
-        # 7. THEHIVE — runs after fast channels; done event already emitted so UI is unblocked
+        # 7. THEHIVE — runs synchronously so "done" only emits after all cases are created
         def _run_thehive_background():
             emit_event({"type": "thehive_start", "timestamp": datetime.now().isoformat()})
             try:
@@ -580,7 +578,10 @@ if __name__ == "__main__":
 
         thehive_thread = threading.Thread(target=_run_thehive_background, daemon=False)
         thehive_thread.start()
-        thehive_thread.join(timeout=120)  # wait up to 2 min; process exits after regardless
+        thehive_thread.join(timeout=120)  # wait up to 2 min; done emitted after
+
+        # 8. DONE — emitted last so the UI marks completion after TheHive finishes
+        emit_event({"type": "done", "status": "completed"})
 
         print(f"\n{'='*70}")
         print(f"✅ Scan completed successfully")
