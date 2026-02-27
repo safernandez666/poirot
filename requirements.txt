@@ -1,4 +1,5 @@
 boto3
+pymysql
 pandas
 pyyaml
 requests
@@ -6,3 +7,4 @@ tqdm
 termcolor
 hawk_scanner
 pydrive2
+kafka-python>=2.0.0

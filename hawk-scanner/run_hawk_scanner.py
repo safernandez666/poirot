@@ -64,7 +64,7 @@ def load_sources_from_env():
     """
     sources = {}
     prefix = 'SOURCE_'
-    known_types = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE']
+    known_types = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA']
 
     for key, value in sorted(os.environ.items()):
         if not key.startswith(prefix):
@@ -168,6 +168,25 @@ def prepare_expanded_connection(config=None, output_file="/tmp/connection_expand
 
 def run_scan(source_type, output_file, expanded_config=None):
     print(f"🔍 Scanning {source_type}...")
+
+    # Kafka: handled natively in Python (no hawk_scanner subprocess)
+    if source_type == 'kafka':
+        from kafka_scanner import execute as kafka_execute
+        compat_fingerprint = prepare_fingerprint_for_scanner()
+        kafka_sources = (expanded_config or {}).get('sources', {}).get('kafka', {})
+        all_findings = []
+        for src_name, cfg in kafka_sources.items():
+            emit_event({'type': 'scan_source', 'source': f'kafka:{src_name}', 'timestamp': datetime.now().isoformat()})
+            try:
+                findings = kafka_execute(cfg, compat_fingerprint, None, source_name=src_name)
+                all_findings.extend(findings)
+            except Exception as e:
+                print(f"  [kafka] Error scanning {src_name}: {e}")
+        with open(output_file, 'w') as f:
+            json.dump(all_findings, f, indent=2)
+        print(f"✅ kafka completed: {output_file}")
+        return True
+
     emit_event({"type": "scan_source", "source": source_type, "timestamp": datetime.now().isoformat()})
 
     # Prepare compatible files for hawk_scanner
@@ -273,6 +292,8 @@ def display_findings(results):
             elif finding.get('data_source') in ('gdrive', 'onedrive'):
                 print(f"      File: {finding.get('file_name', 'N/A')}")
                 print(f"      Path: {finding.get('file_path', 'N/A')}")
+            elif finding.get('data_source') == 'kafka':
+                print(f"      Topic: {finding.get('topic')}  Partition: {finding.get('partition')}  Offset: {finding.get('offset')}")
 
             matches = finding.get('matches', [])
             if matches:

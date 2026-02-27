@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 import yaml
 from email_template_cyber import generate_cyber_email_html
+from email_template_dark_cyber import generate_dark_cyber_email_html
 
 CONFIG_PATH = os.environ.get('CONNECTION_PATH', 'connection.yml')
 
@@ -240,7 +241,8 @@ class NotificationManager:
         # If Ollama enabled, generate and attach HTML
         if self.ollama_config.get('enabled') and summary:
             try:
-                html = self._generate_html_with_ollama(text, summary)
+                email_theme = cfg.get('email_theme', 'light')
+                html = self._generate_html_with_ollama(text, summary, email_theme)
                 msg.attach(MIMEText(html, 'html'))
             except Exception as e:
                 print(f"[ollama] HTML generation failed, using plain text: {e}")
@@ -260,16 +262,19 @@ class NotificationManager:
         server.sendmail(msg['From'], to_list, msg.as_string())
         server.quit()
 
-    def _generate_html_with_ollama(self, plain_text, summary):
-        """Generate cyber-themed HTML email with Ollama analysis."""
+    def _generate_html_with_ollama(self, plain_text, summary, email_theme='light'):
+        """Generate HTML email with Ollama analysis. Theme: 'light' or 'dark_cyber'."""
         analysis_text = self._get_ollama_analysis(summary)
         analysis, recommendations = self._parse_ollama_response(analysis_text)
-        return generate_cyber_email_html(
+        kwargs = dict(
             summary=summary,
             analysis_text=analysis,
             recommendations_html=recommendations,
-            dashboard_url=os.environ.get('DASHBOARD_URL', 'http://localhost:8080')
+            dashboard_url=os.environ.get('DASHBOARD_URL', 'http://localhost:8080'),
         )
+        if email_theme == 'dark_cyber':
+            return generate_dark_cyber_email_html(**kwargs)
+        return generate_cyber_email_html(**kwargs)
 
     def _get_ollama_analysis(self, summary):
         """Ask Ollama to generate only the analysis paragraph."""

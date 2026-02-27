@@ -6,7 +6,7 @@ import {
   Database, Cloud, HardDrive, Server, Plus, Trash2,
   CheckCircle, XCircle, RefreshCw, ChevronRight, Activity,
   Shield, AlertTriangle, Settings, Terminal, Wifi, WifiOff,
-  TestTube, Loader2,
+  TestTube, Loader2, Radio,
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ const SOURCE_TYPES: Record<string, { icon: React.ElementType; color: string; lab
   s3:      { icon: Cloud,     color: "#f97316", label: "Amazon S3",    description: "Object storage" },
   gdrive:  { icon: HardDrive, color: "#22c55e", label: "Google Drive", description: "Cloud storage" },
   onedrive:{ icon: Cloud,     color: "#0ea5e9", label: "OneDrive",     description: "Microsoft storage" },
+  kafka:   { icon: Radio,     color: "#ff6b35", label: "Apache Kafka", description: "Event streaming platform" },
 };
 
 const STATUS_CONFIG = {
@@ -64,6 +65,15 @@ const SOURCE_FIELDS: Record<string, { name: string; label: string; type: string;
     { name: "tenant_id",     label: "Tenant ID",     type: "text",     placeholder: "common",              required: true },
     { name: "refresh_token", label: "Refresh Token", type: "password", placeholder: "your-refresh-token" },
     { name: "folder_path",   label: "Folder Path",   type: "text",     placeholder: "Documents/sensitive" },
+  ],
+  kafka: [
+    { name: "bootstrap_servers", label: "Bootstrap Servers",    type: "text",     placeholder: "redpanda:9092",              required: true },
+    { name: "topics",            label: "Topics",               type: "text",     placeholder: "transactions,logs,app_events",required: true },
+    { name: "max_messages",      label: "Max Messages per Scan",type: "text",     placeholder: "1000" },
+    { name: "group_id",          label: "Consumer Group ID",    type: "text",     placeholder: "poirot-scanner" },
+    { name: "username",          label: "Username (SASL)",      type: "text",     placeholder: "" },
+    { name: "password",          label: "Password (SASL)",      type: "password", placeholder: "••••••••" },
+    { name: "security_protocol", label: "Security Protocol",    type: "text",     placeholder: "PLAINTEXT" },
   ],
 };
 
