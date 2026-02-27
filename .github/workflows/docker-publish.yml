@@ -1,9 +1,7 @@
 name: Build & Push to GHCR
 
 on:
-  push:
-    branches: [main, theme-cyber]
-  workflow_dispatch:  # allow manual trigger from GitHub UI
+  workflow_dispatch:  # trigger manually from GitHub Actions UI when ready to publish
 
 env:
   REGISTRY: ghcr.io
