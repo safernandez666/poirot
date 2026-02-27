@@ -338,7 +338,6 @@ API: `http://localhost:5001` | Frontend: `http://localhost:3000`
 ├── hawk-scanner/
 │   ├── run_hawk_scanner.py     # Main scan entrypoint
 │   ├── kafka_scanner.py        # Kafka tail-mode scanner
-│   ├── demo_setup.py           # Demo data seeder (MySQL + S3 + Kafka)
 │   ├── alert_manager.py        # Deduplication + SQLite storage
 │   ├── notification_manager.py # SMTP, Slack, Teams, Webhook, TheHive
 │   ├── severity_classifier.py  # Severity from fingerprint.yml
@@ -351,7 +350,9 @@ API: `http://localhost:5001` | Frontend: `http://localhost:3000`
 │   └── frontend-next/          # Next.js 15 + shadcn/ui
 │
 ├── data/                       # Legacy standalone data generator
-├── scripts/reset.sh            # Reset helper
+├── scripts/
+│   ├── reset.sh                # Soft reset (clears alerts + TheHive cases)
+│   └── demo_setup.py           # Demo data seeder (MySQL + S3 + Kafka)
 └── thehive-config/
 ```
 

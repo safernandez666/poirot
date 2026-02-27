@@ -156,7 +156,7 @@ services:
       - S3_BUCKET=poc-bucket
       - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
     volumes:
-      - ./hawk-scanner/demo_setup.py:/app/demo_setup.py
+      - ./scripts/demo_setup.py:/app/demo_setup.py
     command: python /app/demo_setup.py
     restart: "no"
     networks:
