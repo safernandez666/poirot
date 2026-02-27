@@ -72,6 +72,14 @@ function formatDateTime(iso: string): string {
 function EventLine({ event, index, allEvents }: { event: ScanEvent; index: number; allEvents: ScanEvent[] }) {
   const thehiveComplete = allEvents.some((e) => e.type === "thehive_done");
 
+  // A scan_source row is done when a later scan_source, summary, or done event has arrived
+  const thisEventIndex = allEvents.indexOf(event);
+  const sourceComplete =
+    event.type === "scan_source" &&
+    allEvents.slice(thisEventIndex + 1).some(
+      (e) => e.type === "scan_source" || e.type === "summary" || e.type === "done"
+    );
+
   const icons: Record<string, React.ReactNode> = {
     start:          <Play className="h-4 w-4 text-cyber-cyan" />,
     scan_source:    <Database className="h-4 w-4 text-purple-400" />,
@@ -136,7 +144,10 @@ function EventLine({ event, index, allEvents }: { event: ScanEvent; index: numbe
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">Scanning</span>
             <span className="font-mono text-sm text-cyber-cyan">{event.source}</span>
-            <Loader2 className="h-3 w-3 animate-spin text-cyber-cyan" />
+            {sourceComplete
+              ? <CheckCircle className="h-3 w-3 text-green-400" />
+              : <Loader2 className="h-3 w-3 animate-spin text-cyber-cyan" />
+            }
           </div>
         )}
 
