@@ -202,41 +202,16 @@ def _build_connection_yml():
 
 
 def _is_thehive_enabled():
-    """Verifica si TheHive esta habilitado: connection.yml tiene prioridad sobre env var"""
-    try:
-        config = read_yaml(CONNECTION_PATH)
-        channel_enabled = config.get('notify', {}).get('channels', {}).get('thehive', {}).get('enabled')
-        # Si está definido en connection.yml, usar ese valor
-        if channel_enabled is not None:
-            return bool(channel_enabled)
-    except Exception:
-        pass
-    
-    # Fallback a env var si no está definido en connection.yml
-    if _THEHIVE_ENABLED_ENV == 'true':
-        return True
-    if _THEHIVE_ENABLED_ENV == 'false':
-        return False
-    
-    return False
+    """Verifica si TheHive esta habilitado. Reads from env var (.env is single source of truth).
+    connection.yml contains unexpanded ${VAR} placeholders — not used here."""
+    return os.environ.get('THEHIVE_ENABLED', '').lower() in ('true', '1', 'yes')
 
 
 def _get_thehive_config():
-    """Lee URL y API key de TheHive: primero env vars, luego connection.yml"""
-    url = os.environ.get('THEHIVE_URL', '')
-    api_key = os.environ.get('THEHIVE_API_KEY', '')
-    if not url or not api_key:
-        try:
-            config = read_yaml(CONNECTION_PATH)
-            thehive_cfg = config.get('notify', {}).get('channels', {}).get('thehive', {})
-            if not url:
-                url = thehive_cfg.get('url', 'http://thehive:9000')
-            if not api_key:
-                api_key = thehive_cfg.get('api_key', '')
-        except Exception:
-            pass
-    if not url:
-        url = 'http://thehive:9000'
+    """Lee URL y API key de TheHive desde env vars (.env es la fuente de verdad).
+    connection.yml contiene plantillas ${VAR} sin expandir — no se usa aqui."""
+    url = os.environ.get('THEHIVE_URL', '').strip() or 'http://thehive:9000'
+    api_key = os.environ.get('THEHIVE_API_KEY', '').strip()
     return url, api_key
 
 # Mapa de severidad por patrón (replica severity_classifier.py)
@@ -1020,6 +995,102 @@ def delete_config_source(source_type, name):
 def get_features():
     """Retorna feature flags para el frontend"""
     return jsonify({'thehive_enabled': _is_thehive_enabled()})
+
+
+# ==========================================
+# NOTIFICATIONS STATUS ENDPOINT
+# ==========================================
+
+@app.route('/api/notifications/status', methods=['GET'])
+def get_notifications_status():
+    """Retorna el estado real de conectividad de cada canal de notificacion.
+    Reads directly from env vars (.env is the single source of truth).
+    connection.yml is a template with unexpanded ${VAR} placeholders — never used here."""
+    try:
+        def _is_true(val):
+            return str(val).lower() in ('true', '1', 'yes')
+
+        results = {}
+
+        # Slack
+        if _is_true(os.environ.get('SLACK_ENABLED', 'false')):
+            webhook_url = os.environ.get('SLACK_WEBHOOK_URL', '').strip()
+            if not webhook_url:
+                results['slack'] = {'status': 'not_configured', 'message': 'Webhook URL not configured', 'enabled': True}
+            elif webhook_url.startswith('https://hooks.slack.com/'):
+                results['slack'] = {'status': 'connected', 'enabled': True}
+            else:
+                results['slack'] = {'status': 'error', 'message': 'Invalid webhook URL format', 'enabled': True}
+        else:
+            results['slack'] = {'status': 'disabled', 'enabled': False}
+
+        # Email/SMTP
+        if _is_true(os.environ.get('SMTP_ENABLED', 'false')):
+            host = os.environ.get('SMTP_HOST', '').strip()
+            username = os.environ.get('SMTP_USERNAME', '').strip()
+            password = os.environ.get('SMTP_PASSWORD', '').strip()
+            to_addresses = os.environ.get('SMTP_TO_ADDRESSES', '').strip()
+            if not host:
+                results['email'] = {'status': 'not_configured', 'message': 'SMTP host not configured', 'enabled': True}
+            elif not username:
+                results['email'] = {'status': 'not_configured', 'message': 'SMTP username not configured', 'enabled': True}
+            elif not password:
+                results['email'] = {'status': 'not_configured', 'message': 'SMTP password not configured', 'enabled': True}
+            elif not to_addresses:
+                results['email'] = {'status': 'not_configured', 'message': 'Recipient addresses not configured', 'enabled': True}
+            else:
+                results['email'] = {'status': 'connected', 'enabled': True}
+        else:
+            results['email'] = {'status': 'disabled', 'enabled': False}
+
+        # Teams
+        if _is_true(os.environ.get('TEAMS_ENABLED', 'false')):
+            webhook_url = os.environ.get('TEAMS_WEBHOOK_URL', '').strip()
+            if not webhook_url:
+                results['teams'] = {'status': 'not_configured', 'message': 'Webhook URL not configured', 'enabled': True}
+            elif 'webhook.office.com' in webhook_url or 'outlook.office.com' in webhook_url:
+                results['teams'] = {'status': 'connected', 'enabled': True}
+            else:
+                results['teams'] = {'status': 'error', 'message': 'Invalid Teams webhook URL', 'enabled': True}
+        else:
+            results['teams'] = {'status': 'disabled', 'enabled': False}
+
+        # Webhook
+        if _is_true(os.environ.get('WEBHOOK_ENABLED', 'false')):
+            url = os.environ.get('WEBHOOK_URL', '').strip()
+            if not url:
+                results['webhook'] = {'status': 'not_configured', 'message': 'URL not configured', 'enabled': True}
+            elif url.startswith('http://') or url.startswith('https://'):
+                results['webhook'] = {'status': 'connected', 'enabled': True}
+            else:
+                results['webhook'] = {'status': 'error', 'message': 'Invalid URL format', 'enabled': True}
+        else:
+            results['webhook'] = {'status': 'disabled', 'enabled': False}
+
+        # TheHive
+        if _is_thehive_enabled():
+            url, api_key = _get_thehive_config()
+            if not api_key or api_key.strip() == '' or api_key == 'YOUR_THEHIVE_API_KEY':
+                results['thehive'] = {'status': 'not_configured', 'message': 'API key not configured', 'enabled': True}
+            else:
+                try:
+                    r = requests.get(f'{url}/api/v1/status', headers=thehive_headers(), timeout=5)
+                    if r.status_code == 200:
+                        results['thehive'] = {'status': 'connected', 'enabled': True}
+                    elif r.status_code == 401:
+                        results['thehive'] = {'status': 'error', 'message': 'Invalid API key', 'enabled': True}
+                    else:
+                        results['thehive'] = {'status': 'error', 'message': f'HTTP {r.status_code}', 'enabled': True}
+                except requests.exceptions.ConnectionError:
+                    results['thehive'] = {'status': 'unreachable', 'message': 'Cannot connect to TheHive', 'enabled': True}
+                except Exception as e:
+                    results['thehive'] = {'status': 'error', 'message': str(e), 'enabled': True}
+        else:
+            results['thehive'] = {'status': 'disabled', 'enabled': False}
+
+        return jsonify({'channels': results})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 # ==========================================

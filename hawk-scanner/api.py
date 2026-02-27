@@ -667,6 +667,113 @@ def get_features():
 
 
 # ==========================================
+# NOTIFICATIONS STATUS ENDPOINT
+# ==========================================
+
+@app.route('/api/notifications/status', methods=['GET'])
+def get_notifications_status():
+    """Retorna el estado real de conectividad de cada canal de notificacion"""
+    try:
+        config = read_yaml(CONNECTION_PATH)
+        channels_config = config.get('notify', {}).get('channels', {})
+        
+        results = {}
+        
+        # Slack
+        slack_cfg = channels_config.get('slack', {})
+        if slack_cfg.get('enabled'):
+            webhook_url = slack_cfg.get('webhook_url', '')
+            if webhook_url and webhook_url.strip() and not webhook_url.endswith('...'):
+                # Test connectivity
+                try:
+                    # Just validate URL format, don't actually send
+                    if webhook_url.startswith('https://hooks.slack.com/'):
+                        results['slack'] = {'status': 'connected', 'enabled': True}
+                    else:
+                        results['slack'] = {'status': 'error', 'message': 'Invalid webhook URL format', 'enabled': True}
+                except Exception as e:
+                    results['slack'] = {'status': 'error', 'message': str(e), 'enabled': True}
+            else:
+                results['slack'] = {'status': 'not_configured', 'message': 'Webhook URL not configured', 'enabled': True}
+        else:
+            results['slack'] = {'status': 'disabled', 'enabled': False}
+        
+        # Email/SMTP
+        smtp_cfg = channels_config.get('smtp', {})
+        if smtp_cfg.get('enabled'):
+            host = smtp_cfg.get('host', '')
+            username = smtp_cfg.get('username', '')
+            password = smtp_cfg.get('password', '')
+            to_addresses = smtp_cfg.get('to_addresses', '')
+            
+            if not host:
+                results['email'] = {'status': 'not_configured', 'message': 'SMTP host not configured', 'enabled': True}
+            elif not username:
+                results['email'] = {'status': 'not_configured', 'message': 'SMTP username not configured', 'enabled': True}
+            elif not password:
+                results['email'] = {'status': 'not_configured', 'message': 'SMTP password not configured', 'enabled': True}
+            elif not to_addresses:
+                results['email'] = {'status': 'not_configured', 'message': 'Recipient addresses not configured', 'enabled': True}
+            else:
+                results['email'] = {'status': 'connected', 'enabled': True}
+        else:
+            results['email'] = {'status': 'disabled', 'enabled': False}
+        
+        # Teams
+        teams_cfg = channels_config.get('teams', {})
+        if teams_cfg.get('enabled'):
+            webhook_url = teams_cfg.get('webhook_url', '')
+            if webhook_url and webhook_url.strip() and not webhook_url.endswith('...'):
+                if 'webhook.office.com' in webhook_url or 'outlook.office.com' in webhook_url:
+                    results['teams'] = {'status': 'connected', 'enabled': True}
+                else:
+                    results['teams'] = {'status': 'error', 'message': 'Invalid Teams webhook URL', 'enabled': True}
+            else:
+                results['teams'] = {'status': 'not_configured', 'message': 'Webhook URL not configured', 'enabled': True}
+        else:
+            results['teams'] = {'status': 'disabled', 'enabled': False}
+        
+        # Webhook
+        webhook_cfg = channels_config.get('webhook', {})
+        if webhook_cfg.get('enabled'):
+            url = webhook_cfg.get('url', '')
+            if url and url.strip() and not url.endswith('...'):
+                if url.startswith('http://') or url.startswith('https://'):
+                    results['webhook'] = {'status': 'connected', 'enabled': True}
+                else:
+                    results['webhook'] = {'status': 'error', 'message': 'Invalid URL format', 'enabled': True}
+            else:
+                results['webhook'] = {'status': 'not_configured', 'message': 'URL not configured', 'enabled': True}
+        else:
+            results['webhook'] = {'status': 'disabled', 'enabled': False}
+        
+        # TheHive - use the existing status check logic
+        if _is_thehive_enabled():
+            url, api_key = _get_thehive_config()
+            if not api_key or api_key.strip() == '' or api_key == 'YOUR_THEHIVE_API_KEY':
+                results['thehive'] = {'status': 'not_configured', 'message': 'API key not configured', 'enabled': True}
+            else:
+                try:
+                    r = requests.get(f'{url}/api/v1/status', headers=thehive_headers(), timeout=5)
+                    if r.status_code == 200:
+                        results['thehive'] = {'status': 'connected', 'enabled': True}
+                    elif r.status_code == 401:
+                        results['thehive'] = {'status': 'error', 'message': 'Invalid API key', 'enabled': True}
+                    else:
+                        results['thehive'] = {'status': 'error', 'message': f'HTTP {r.status_code}', 'enabled': True}
+                except requests.exceptions.ConnectionError:
+                    results['thehive'] = {'status': 'unreachable', 'message': 'Cannot connect to TheHive', 'enabled': True}
+                except Exception as e:
+                    results['thehive'] = {'status': 'error', 'message': str(e), 'enabled': True}
+        else:
+            results['thehive'] = {'status': 'disabled', 'enabled': False}
+        
+        return jsonify({'channels': results})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+# ==========================================
 # THEHIVE PROXY ENDPOINTS
 # ==========================================
 

@@ -25,6 +25,9 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 # Copiar todo el directorio del scanner
 COPY hawk-scanner /app/
 
+# Demo data seeder (used by demo-setup service)
+COPY scripts/demo_setup.py /app/demo_setup.py
+
 # Install OneDrive connector into hawk_scanner package
 RUN python /app/install_onedrive.py
 
