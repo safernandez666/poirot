@@ -92,7 +92,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
 
     if sasl_mechanism == 'IAM':
         # AWS MSK IAM authentication via OAUTHBEARER + SigV4 token
-        from aws_msk_iam_sasl_signer import MSKAuthTokenProvider
+        from aws_msk_iam_sasl_signer.MSKAuthTokenProvider import generate_auth_token
 
         aws_region = config.get('aws_region', 'us-east-1')
 
@@ -101,7 +101,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
                 self.region = region
 
             def token(self):
-                tok, expiry_ms = MSKAuthTokenProvider.generate_auth_token(self.region)
+                tok, expiry_ms = generate_auth_token(self.region)
                 return tok, expiry_ms / 1000.0
 
         consumer_kwargs['security_protocol'] = 'SASL_SSL'

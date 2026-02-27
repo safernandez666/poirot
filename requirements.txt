@@ -8,4 +8,4 @@ termcolor
 hawk_scanner
 pydrive2
 kafka-python>=2.0.0
-aws-msk-iam-sasl-signer
+aws-msk-iam-sasl-signer-python
