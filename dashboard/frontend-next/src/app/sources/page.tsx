@@ -98,7 +98,7 @@ const SOURCE_FIELDS: Record<string, FieldDef[]> = {
     {
       name: "sasl_mechanism", label: "Auth Method", type: "select", placeholder: "",
       options: [
-        { value: "",             label: "None (Plaintext)" },
+        { value: "none",         label: "None (Plaintext)" },
         { value: "SCRAM-SHA-512",label: "SASL/SCRAM — SCRAM-SHA-512" },
         { value: "SCRAM-SHA-256",label: "SASL/SCRAM — SCRAM-SHA-256" },
         { value: "PLAIN",        label: "SASL/PLAIN" },
