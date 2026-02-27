@@ -80,7 +80,7 @@ export interface ScannerStatus {
 }
 
 export interface ScanEvent {
-  type: 'start' | 'scan_source' | 'finding' | 'notify' | 'summary' | 'done' | 'error';
+  type: 'start' | 'scan_source' | 'finding' | 'notify' | 'summary' | 'done' | 'error' | 'thehive_start' | 'thehive_done';
   timestamp?: string;
   // start
   scan_id?: string;
@@ -102,6 +102,9 @@ export interface ScanEvent {
   duration?: number;
   // error
   message?: string;
+  // thehive_done
+  cases?: number;
+  error?: string;
 }
 
 export interface OllamaConfig {

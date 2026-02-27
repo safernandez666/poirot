@@ -569,10 +569,13 @@ if __name__ == "__main__":
 
         # 7. THEHIVE — runs after fast channels; done event already emitted so UI is unblocked
         def _run_thehive_background():
+            emit_event({"type": "thehive_start", "timestamp": datetime.now().isoformat()})
             try:
                 cases = notifier.send_thehive_channel(summary_data, stats, new_alerts, alert_mgr=alert_mgr)
+                emit_event({"type": "thehive_done", "cases": cases, "timestamp": datetime.now().isoformat()})
                 print(f"[thehive] Background: {cases} case(s) created/synced")
             except Exception as e:
+                emit_event({"type": "thehive_done", "cases": 0, "error": str(e), "timestamp": datetime.now().isoformat()})
                 print(f"[thehive] Background error: {e}")
 
         thehive_thread = threading.Thread(target=_run_thehive_background, daemon=False)
