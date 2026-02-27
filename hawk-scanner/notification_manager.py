@@ -552,80 +552,98 @@ RECOMMENDATIONS:
         by_sev = summary.get('by_severity', {})
         by_src = summary.get('by_source', {})
         total = summary.get('total_findings', 0)
-        
-        # Get Ollama analysis for Slack format
+        dashboard_url = os.environ.get('DASHBOARD_URL', 'http://localhost:8080')
+
+        # Get Ollama analysis
         slack_analysis = self._get_ollama_analysis_for_slack(summary)
-        
-        # Determine alert emoji based on severity (using Unicode emojis)
-        critical_count = by_sev.get('CRITICAL', 0)
-        high_count = by_sev.get('HIGH', 0)
-        if critical_count > 0:
-            header_emoji = "🚨"
-        elif high_count > 0:
-            header_emoji = "⚠️"
+
+        critical = by_sev.get('CRITICAL', 0)
+        high     = by_sev.get('HIGH', 0)
+        medium   = by_sev.get('MEDIUM', 0)
+        low      = by_sev.get('LOW', 0)
+
+        # Dynamic header based on worst severity
+        if critical > 0:
+            header_emoji, header_text = "🚨", "CRITICAL SECURITY ALERT"
+        elif high > 0:
+            header_emoji, header_text = "⚠️", "HIGH SEVERITY ALERT"
+        elif medium > 0:
+            header_emoji, header_text = "🔶", "MEDIUM SEVERITY ALERT"
         else:
-            header_emoji = "✅"
-        
-        # Build source summary with Unicode emojis
-        source_lines = []
-        src_emojis = {'mysql': '🗄️', 's3': '☁️', 'gdrive': '📁', 'onedrive': '📁'}
-        for src, count in by_src.items():
-            emoji = src_emojis.get(src, '📂')
-            source_lines.append(f"{emoji} *{src.upper()}:* {count} findings")
+            header_emoji, header_text = "✅", "SCAN COMPLETED"
+
+        # Severity bar with emoji blocks
+        max_val = max(total, 1)
+        bar_len = 20
+        severity_bar = (
+            "🟥" * int((critical / max_val) * bar_len) +
+            "🟧" * int((high    / max_val) * bar_len) +
+            "🟨" * int((medium  / max_val) * bar_len) +
+            "🟩" * int((low     / max_val) * bar_len)
+        ) or "▪️ No findings"
+
+        # Source fields (pairs)
+        src_icons = {'mysql': '🗄️', 's3': '☁️', 'gdrive': '📁', 'onedrive': '📁', 'kafka': '📡'}
+        source_fields = [
+            {"type": "mrkdwn", "text": f"{src_icons.get(src.lower(), '📂')} *{src.upper()}:*\n`{count}` findings"}
+            for src, count in list(by_src.items())[:4]
+        ]
 
         blocks = [
-            {
-                "type": "header",
-                "text": {"type": "plain_text", "text": f"{header_emoji} Poirot DSPM - Security Alert"}
-            },
+            {"type": "header", "text": {"type": "plain_text", "text": f"{header_emoji} {header_text}", "emoji": True}},
             {
                 "type": "section",
                 "fields": [
-                    {"type": "mrkdwn", "text": f"🔴 *CRITICAL:* `{by_sev.get('CRITICAL', 0)}`"},
-                    {"type": "mrkdwn", "text": f"🟠 *HIGH:* `{by_sev.get('HIGH', 0)}`"},
-                    {"type": "mrkdwn", "text": f"🟡 *MEDIUM:* `{by_sev.get('MEDIUM', 0)}`"},
-                    {"type": "mrkdwn", "text": f"🔵 *LOW:* `{by_sev.get('LOW', 0)}`"},
+                    {"type": "mrkdwn", "text": f"*🔴 Critical:*\n`{critical}`"},
+                    {"type": "mrkdwn", "text": f"*🟠 High:*\n`{high}`"},
+                    {"type": "mrkdwn", "text": f"*🟡 Medium:*\n`{medium}`"},
+                    {"type": "mrkdwn", "text": f"*🟢 Low:*\n`{low}`"},
                 ]
             },
+            {"type": "section", "text": {"type": "mrkdwn", "text": f"*📊 Total Findings:* `{total}`"}},
+            {"type": "section", "text": {"type": "mrkdwn", "text": f"*Severity Distribution:*\n{severity_bar}"}},
             {"type": "divider"},
-            {
-                "type": "section",
-                "text": {"type": "mrkdwn", "text": f"📊 *Total findings:* `{total}`"}
-            }
         ]
 
-        # Add sources if any
-        if source_lines:
-            blocks.append({
-                "type": "section",
-                "text": {"type": "mrkdwn", "text": "📁 *Scanned sources:*\n" + "\n".join(source_lines)}
-            })
-
-        # Add Ollama analysis
-        if slack_analysis and slack_analysis.get('analysis'):
-            analysis_text = slack_analysis['analysis'].replace('*', '•')
+        # Sources
+        if source_fields:
+            blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": "*📁 Data Sources Scanned:*"}})
+            for i in range(0, len(source_fields), 2):
+                blocks.append({"type": "section", "fields": source_fields[i:i+2]})
             blocks.append({"type": "divider"})
+
+        # Ollama analysis
+        if slack_analysis and slack_analysis.get('analysis'):
+            analysis_text = slack_analysis['analysis'].replace('*', '•')[:300]
             blocks.append({
                 "type": "section",
-                "text": {"type": "mrkdwn", "text": f"🔍 *Security Analysis*\n{analysis_text}"}
+                "text": {"type": "mrkdwn", "text": f"*🔍 AI Security Analysis:*\n>{analysis_text}..."}
             })
-
             if slack_analysis.get('recommendations'):
-                recs_text = "\n".join([f"• {rec}" for rec in slack_analysis['recommendations']])
+                recs = "\n".join(f"• {r}" for r in slack_analysis['recommendations'][:3])
                 blocks.append({
                     "type": "section",
-                    "text": {"type": "mrkdwn", "text": f"💡 *Recommendations*\n{recs_text}"}
+                    "text": {"type": "mrkdwn", "text": f"*💡 Top Recommendations:*\n{recs}"}
                 })
+            blocks.append({"type": "divider"})
 
-        # Add context footer
-        blocks.append({"type": "divider"})
+        # Action buttons
         blocks.append({
-            "type": "context",
+            "type": "actions",
             "elements": [
-                {"type": "mrkdwn", "text": f"🤖 Generated by Poirot DSPM | {datetime.now().strftime('%m/%d/%Y %H:%M')}"}
+                {"type": "button", "text": {"type": "plain_text", "text": "🔍 View Full Report", "emoji": True},
+                 "url": dashboard_url, "style": "primary"},
+                {"type": "button", "text": {"type": "plain_text", "text": "⚙️ Settings", "emoji": True},
+                 "url": f"{dashboard_url}/settings"},
             ]
         })
-        
+
+        # Footer
+        blocks.append({
+            "type": "context",
+            "elements": [{"type": "mrkdwn", "text": f"🤖 Poirot DSPM • {datetime.now().strftime('%Y-%m-%d %H:%M UTC')}"}]
+        })
+
         payload = json.dumps({"blocks": blocks}).encode('utf-8')
         req = Request(cfg['webhook_url'], data=payload, headers={'Content-Type': 'application/json'})
         urlopen(req, timeout=10)
@@ -634,72 +652,67 @@ RECOMMENDATIONS:
         by_sev = summary.get('by_severity', {})
         by_src = summary.get('by_source', {})
         total = summary.get('total_findings', 0)
-        
-        # Get Ollama analysis for Teams format
+        dashboard_url = os.environ.get('DASHBOARD_URL', 'http://localhost:8080')
+
+        # Get Ollama analysis
         teams_analysis = self._get_ollama_analysis_for_teams(summary)
-        
-        # Determine theme color based on severity
-        critical_count = by_sev.get('CRITICAL', 0)
-        high_count = by_sev.get('HIGH', 0)
-        if critical_count > 0:
-            theme_color = "d63939"  # Red
-            header_emoji = "🚨"
-        elif high_count > 0:
-            theme_color = "f76707"  # Orange
-            header_emoji = "⚠️"
+
+        critical = by_sev.get('CRITICAL', 0)
+        high     = by_sev.get('HIGH', 0)
+        medium   = by_sev.get('MEDIUM', 0)
+        low      = by_sev.get('LOW', 0)
+
+        # Dynamic theme based on worst severity
+        if critical > 0:
+            theme_color, title, subtitle = "d63939", "🚨 CRITICAL SECURITY ALERT", "Immediate attention required"
+        elif high > 0:
+            theme_color, title, subtitle = "f76707", "⚠️ HIGH SEVERITY ALERT",     "Review recommended"
+        elif medium > 0:
+            theme_color, title, subtitle = "eab308", "🔶 MEDIUM SEVERITY ALERT",   "Standard review"
         else:
-            theme_color = "16a34a"  # Green
-            header_emoji = "✅"
-        
-        # Build source summary
-        source_facts = []
-        for src, count in by_src.items():
-            source_facts.append({"name": src.upper(), "value": f"{count} findings"})
+            theme_color, title, subtitle = "16a34a", "✅ SCAN COMPLETED",           "No critical issues found"
 
-        # Build main facts
+        # Facts: severity counts + separator + sources
         facts = [
-            {"name": "🔴 CRITICAL", "value": str(by_sev.get('CRITICAL', 0))},
-            {"name": "🟠 HIGH", "value": str(by_sev.get('HIGH', 0))},
-            {"name": "🟡 MEDIUM", "value": str(by_sev.get('MEDIUM', 0))},
-            {"name": "🔵 LOW", "value": str(by_sev.get('LOW', 0))},
-            {"name": "📊 Total", "value": str(total)},
+            {"name": "🔴 Critical", "value": str(critical)},
+            {"name": "🟠 High",     "value": str(high)},
+            {"name": "🟡 Medium",   "value": str(medium)},
+            {"name": "🟢 Low",      "value": str(low)},
+            {"name": "📊 Total",    "value": str(total)},
+            {"name": "─" * 15,      "value": "─" * 15},
         ]
+        for src, count in by_src.items():
+            facts.append({"name": f"📁 {src.upper()}", "value": f"{count} findings"})
 
-        # Add sources to facts
-        if source_facts:
-            facts.append({"name": "─" * 15, "value": "─" * 15})  # Separator
-            facts.extend(source_facts)
-
-        # Build sections
         sections = [{
-            "activityTitle": f"{header_emoji} Poirot DSPM - Security Alert",
-            "activitySubtitle": f"Scan completed - {datetime.now().strftime('%m/%d/%Y %H:%M')}",
-            "facts": facts,
+            "activityTitle": title,
+            "activitySubtitle": f"{subtitle} • {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+            "facts": facts[:12],
+            "markdown": True,
         }]
 
-        # Add Ollama analysis if available
+        # Ollama analysis
         if teams_analysis and teams_analysis.get('analysis'):
-            analysis_clean = teams_analysis['analysis'].replace('*', '').replace('_', '')
-            sections.append({
-                "title": "🔍 Security Analysis",
-                "text": analysis_clean
-            })
-
+            analysis_clean = teams_analysis['analysis'].replace('*', '').replace('_', '')[:400]
+            sections.append({"title": "🔍 AI Security Analysis", "text": analysis_clean})
             if teams_analysis.get('recommendations'):
-                recs_text = "\n\n".join([f"{i+1}. {rec}" for i, rec in enumerate(teams_analysis['recommendations'][:5])])
-                sections.append({
-                    "title": "💡 Recommendations",
-                    "text": recs_text
-                })
+                recs = "\n\n".join(f"{i+1}. {r}" for i, r in enumerate(teams_analysis['recommendations'][:5]))
+                sections.append({"title": "💡 Recommendations", "text": recs})
 
         card = {
             "@type": "MessageCard",
             "@context": "http://schema.org/extensions",
             "themeColor": theme_color,
             "summary": f"Poirot DSPM - {total} findings detected",
-            "sections": sections
+            "sections": sections,
+            "potentialAction": [
+                {"@type": "OpenUri", "name": "🔍 View Full Report",
+                 "targets": [{"os": "default", "uri": dashboard_url}]},
+                {"@type": "OpenUri", "name": "⚙️ Dashboard Settings",
+                 "targets": [{"os": "default", "uri": f"{dashboard_url}/settings"}]},
+            ]
         }
-        
+
         payload = json.dumps(card).encode('utf-8')
         req = Request(cfg['webhook_url'], data=payload, headers={'Content-Type': 'application/json'})
         urlopen(req, timeout=10)
