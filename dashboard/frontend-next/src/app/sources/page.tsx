@@ -14,6 +14,9 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
 import { useSources, useSourcesHealth, useStats, runScan } from "@/hooks/use-api";
@@ -38,8 +41,19 @@ const STATUS_CONFIG = {
   testing:    { icon: Activity,    color: "#00f0ff", label: "TESTING..." },
 };
 
+type FieldDef = {
+  name: string;
+  label: string;
+  type: string;
+  placeholder: string;
+  required?: boolean;
+  colSpan?: 2;
+  options?: { value: string; label: string }[];
+  showWhen?: { field: string; value?: string; notValue?: string };
+};
+
 // Fields per source type (matching API expectations)
-const SOURCE_FIELDS: Record<string, { name: string; label: string; type: string; placeholder: string; required?: boolean }[]> = {
+const SOURCE_FIELDS: Record<string, FieldDef[]> = {
   mysql: [
     { name: "host",        label: "Host",       type: "text",     placeholder: "localhost",   required: true },
     { name: "port",        label: "Port",       type: "number",   placeholder: "3306" },
@@ -67,15 +81,36 @@ const SOURCE_FIELDS: Record<string, { name: string; label: string; type: string;
     { name: "folder_path",   label: "Folder Path",   type: "text",     placeholder: "Documents/sensitive" },
   ],
   kafka: [
-    { name: "bootstrap_servers", label: "Bootstrap Servers",    type: "text",     placeholder: "redpanda:9092",              required: true },
-    { name: "topics",            label: "Topics",               type: "text",     placeholder: "transactions,logs,app_events",required: true },
-    { name: "max_messages",      label: "Max Messages per Scan",type: "text",     placeholder: "1000" },
-    { name: "group_id",          label: "Consumer Group ID",    type: "text",     placeholder: "poirot-scanner" },
-    { name: "sasl_mechanism",    label: "Auth Method",          type: "text",     placeholder: "PLAINTEXT · SCRAM-SHA-512 · IAM" },
-    { name: "aws_region",        label: "AWS Region (IAM only)",type: "text",     placeholder: "us-east-1" },
-    { name: "username",          label: "Username (SASL)",      type: "text",     placeholder: "" },
-    { name: "password",          label: "Password (SASL)",      type: "password", placeholder: "••••••••" },
-    { name: "security_protocol", label: "Security Protocol",    type: "text",     placeholder: "PLAINTEXT · SASL_SSL · SASL_PLAINTEXT" },
+    { name: "bootstrap_servers", label: "Bootstrap Servers",    type: "text", placeholder: "redpanda:9092",               required: true, colSpan: 2 },
+    { name: "topics",            label: "Topics",               type: "text", placeholder: "transactions,logs,app_events", required: true, colSpan: 2 },
+    { name: "max_messages",      label: "Max Messages per Scan",type: "text", placeholder: "1000" },
+    { name: "group_id",          label: "Consumer Group ID",    type: "text", placeholder: "poirot-scanner" },
+    {
+      name: "sasl_mechanism", label: "Auth Method", type: "select", placeholder: "",
+      options: [
+        { value: "",             label: "None (Plaintext)" },
+        { value: "SCRAM-SHA-512",label: "SASL/SCRAM — SCRAM-SHA-512" },
+        { value: "SCRAM-SHA-256",label: "SASL/SCRAM — SCRAM-SHA-256" },
+        { value: "PLAIN",        label: "SASL/PLAIN" },
+        { value: "IAM",          label: "AWS MSK IAM" },
+      ],
+    },
+    {
+      name: "security_protocol", label: "Security Protocol", type: "select", placeholder: "",
+      showWhen: { field: "sasl_mechanism", notValue: "IAM" },
+      options: [
+        { value: "PLAINTEXT",      label: "PLAINTEXT" },
+        { value: "SASL_PLAINTEXT", label: "SASL_PLAINTEXT" },
+        { value: "SASL_SSL",       label: "SASL_SSL" },
+        { value: "SSL",            label: "SSL" },
+      ],
+    },
+    { name: "aws_region", label: "AWS Region", type: "text", placeholder: "us-east-1",
+      showWhen: { field: "sasl_mechanism", value: "IAM" } },
+    { name: "username",   label: "Username (SASL)", type: "text",     placeholder: "",
+      showWhen: { field: "sasl_mechanism", notValue: "IAM" } },
+    { name: "password",   label: "Password (SASL)", type: "password", placeholder: "••••••••",
+      showWhen: { field: "sasl_mechanism", notValue: "IAM" } },
   ],
 };
 
@@ -402,18 +437,46 @@ function AddSourceModal({
                   <p className="text-xs text-muted-foreground mt-1">Unique identifier for this source</p>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  {(SOURCE_FIELDS[selectedType!] ?? []).map((field) => (
-                    <div key={field.name} className={field.type === "text" && field.label.toLowerCase().includes("url") ? "col-span-2" : ""}>
+                  {(SOURCE_FIELDS[selectedType!] ?? []).filter((field) => {
+                    if (!field.showWhen) return true;
+                    const current = formData[field.showWhen.field] ?? "";
+                    if (field.showWhen.value !== undefined)    return current === field.showWhen.value;
+                    if (field.showWhen.notValue !== undefined) return current !== field.showWhen.notValue;
+                    return true;
+                  }).map((field) => (
+                    <div key={field.name} className={
+                      field.colSpan === 2 || field.label.toLowerCase().includes("url")
+                        ? "col-span-2"
+                        : ""
+                    }>
                       <label className="block text-sm font-medium text-muted-foreground mb-1.5">
                         {field.label}{field.required && <span className="text-red-400 ml-0.5">*</span>}
                       </label>
-                      <Input
-                        type={field.type}
-                        placeholder={field.placeholder}
-                        value={formData[field.name] ?? ""}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, [field.name]: e.target.value }))}
-                        className="bg-cyber-dark border-cyber-border"
-                      />
+                      {field.type === "select" ? (
+                        <Select
+                          value={formData[field.name] ?? ""}
+                          onValueChange={(v) => setFormData((prev) => ({ ...prev, [field.name]: v }))}
+                        >
+                          <SelectTrigger className="bg-cyber-dark border-cyber-border">
+                            <SelectValue placeholder="Select…" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {field.options?.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Input
+                          type={field.type}
+                          placeholder={field.placeholder}
+                          value={formData[field.name] ?? ""}
+                          onChange={(e) => setFormData((prev) => ({ ...prev, [field.name]: e.target.value }))}
+                          className="bg-cyber-dark border-cyber-border"
+                        />
+                      )}
                     </div>
                   ))}
                 </div>
