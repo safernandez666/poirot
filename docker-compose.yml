@@ -10,11 +10,11 @@ services:
     platform: linux/amd64
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    env_file: .env
     environment:
       - PYTHONIOENCODING=utf-8
       - LANG=C.UTF-8
       - LC_ALL=C.UTF-8
-      - THEHIVE_ENABLED=${THEHIVE_ENABLED:-false}
     volumes:
       - ./hawk-scanner/connection.yml:/app/connection.yml
       - ./hawk-scanner/fingerprint.yml:/app/fingerprint.yml
