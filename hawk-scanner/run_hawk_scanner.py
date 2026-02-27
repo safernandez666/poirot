@@ -567,7 +567,7 @@ if __name__ == "__main__":
                 "timestamp": datetime.now().isoformat()
             })
 
-        # 7. THEHIVE — runs in background thread
+        # 7. THEHIVE — runs after fast channels; done event already emitted so UI is unblocked
         def _run_thehive_background():
             try:
                 cases = notifier.send_thehive_channel(summary_data, stats, new_alerts, alert_mgr=alert_mgr)
@@ -575,7 +575,9 @@ if __name__ == "__main__":
             except Exception as e:
                 print(f"[thehive] Background error: {e}")
 
-        threading.Thread(target=_run_thehive_background, daemon=True).start()
+        thehive_thread = threading.Thread(target=_run_thehive_background, daemon=False)
+        thehive_thread.start()
+        thehive_thread.join(timeout=120)  # wait up to 2 min; process exits after regardless
 
         print(f"\n{'='*70}")
         print(f"✅ Scan completed successfully")
