@@ -18,6 +18,7 @@ services:
   init:
     image: ghcr.io/safernandez666/poirot-scanner:latest
     container_name: poirot-init
+    platform: linux/amd64
     user: root
     volumes:
       - ./config:/output
