@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   useNotifications,
+  useNotificationsStatus,
   updateNotificationChannel,
   testNotificationChannel,
   useOllamaConfig,
@@ -170,17 +171,24 @@ function StatusDot({ status }: { status: string }) {
   );
 }
 
-function StatusLabel({ status }: { status: string }) {
+function StatusLabel({ status, message }: { status: string; message?: string }) {
   const map: Record<string, { label: string; color: string }> = {
-    connected:      { label: "Connected",     color: "#22c55e" },
+    connected:      { label: "Connected",      color: "#22c55e" },
+    disabled:       { label: "Disabled",       color: "#6b7280" },
+    not_configured: { label: "Not configured", color: "#f59e0b" },
     error:          { label: "Error",          color: "#ef4444" },
-    not_configured: { label: "Not configured", color: "#6b7280" },
+    unreachable:    { label: "Unreachable",    color: "#ef4444" },
+    unauthorized:   { label: "Unauthorized",   color: "#ef4444" },
+    warning:        { label: "Warning",        color: "#f59e0b" },
   };
   const cfg = map[status] ?? map.not_configured;
   return (
     <div className="flex items-center gap-1.5">
-      <StatusDot status={status} />
+      <StatusDot status={status === "disabled" ? "not_configured" : status} />
       <span className="text-xs" style={{ color: cfg.color }}>{cfg.label}</span>
+      {message && status !== "connected" && status !== "disabled" && (
+        <span className="text-xs text-muted-foreground truncate max-w-[150px]">({message})</span>
+      )}
     </div>
   );
 }
@@ -200,6 +208,7 @@ function getConfigPreview(channelKey: string, ch: NotificationChannel): string {
 function NotificationCard({
   channelKey,
   channel,
+  statusInfo,
   onToggle,
   onSave,
   onTest,
@@ -208,6 +217,7 @@ function NotificationCard({
 }: {
   channelKey: string;
   channel: NotificationChannel;
+  statusInfo?: { status: string; enabled: boolean; message?: string };
   onToggle: () => void;
   onSave: (key: string, data: NotificationChannel) => void;
   onTest: (key: string, data: NotificationChannel) => void;
@@ -288,7 +298,10 @@ function NotificationCard({
 
         {/* Expand/Collapse button */}
         <div className="flex items-center justify-between mt-3 pt-3 border-t border-cyber-border">
-          <StatusLabel status={channel.enabled && preview ? "connected" : channel.enabled ? "warning" : "not_configured"} />
+          <StatusLabel 
+            status={statusInfo?.status || (channel.enabled && preview ? "connected" : channel.enabled ? "warning" : "not_configured")} 
+            message={statusInfo?.message}
+          />
           <Button
             variant="ghost"
             size="sm"
@@ -404,6 +417,7 @@ function IntegrationCard({
   iconColor,
   description,
   enabled,
+  statusInfo,
   onToggle,
   children,
 }: {
@@ -412,10 +426,26 @@ function IntegrationCard({
   iconColor: string;
   description: string;
   enabled: boolean;
+  statusInfo?: { status: string; enabled: boolean; message?: string };
   onToggle: () => void;
   children: React.ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
+  
+  // Determine status color for the left bar
+  const getStatusColor = () => {
+    if (!enabled) return "#6b7280";
+    if (!statusInfo) return "#22c55e";
+    switch (statusInfo.status) {
+      case "connected": return "#22c55e";
+      case "disabled": return "#6b7280";
+      case "not_configured": return "#f59e0b";
+      case "error":
+      case "unreachable":
+      case "unauthorized": return "#ef4444";
+      default: return "#f59e0b";
+    }
+  };
 
   return (
     <motion.div
@@ -428,7 +458,7 @@ function IntegrationCard({
       {/* Left status bar */}
       <div 
         className="absolute left-0 top-0 bottom-0 w-1" 
-        style={{ backgroundColor: enabled ? "#22c55e" : "#6b7280" }} 
+        style={{ backgroundColor: getStatusColor() }} 
       />
 
       {/* Header */}
@@ -448,7 +478,10 @@ function IntegrationCard({
 
         {/* Expand/Collapse button */}
         <div className="flex items-center justify-between mt-3 pt-3 border-t border-cyber-border">
-          <StatusLabel status={enabled ? "connected" : "not_configured"} />
+          <StatusLabel 
+            status={statusInfo?.status || (enabled ? "connected" : "not_configured")} 
+            message={statusInfo?.message}
+          />
           <Button
             variant="ghost"
             size="sm"
@@ -529,6 +562,7 @@ const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
 
 export default function SettingsPage() {
   const { data, loading }                           = useNotifications();
+  const { data: statusData }                        = useNotificationsStatus();
   const { data: ollamaData, loading: ollamaLoading } = useOllamaConfig();
 
   const hasLoaded = useRef(false);
@@ -767,6 +801,7 @@ export default function SettingsPage() {
               iconColor="#f97316"
               description="SOAR integration — automatic case creation"
               enabled={localChannels.thehive?.enabled ?? false}
+              statusInfo={statusData?.channels?.thehive}
               onToggle={() => updateTheHiveField("enabled", !localChannels.thehive?.enabled)}
             >
               <div className="space-y-4">
@@ -858,6 +893,7 @@ export default function SettingsPage() {
                   key={key}
                   channelKey={key}
                   channel={localChannels[key] ?? getDefaultChannel(key)}
+                  statusInfo={statusData?.channels?.[key === "smtp" ? "email" : key]}
                   onToggle={() => handleToggleNotification(key)}
                   onSave={handleSaveNotification}
                   onTest={handleTestNotification}

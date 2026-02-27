@@ -226,7 +226,8 @@ services:
       - hawk-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/api/v1/status"]
+      # TheHive /api/v1/status returns 401 without auth — that still means the server is up
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://localhost:9000/api/v1/status | grep -qE '200|401'"]
       interval: 30s
       timeout: 10s
       retries: 5

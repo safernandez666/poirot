@@ -212,6 +212,13 @@ export function useNotifications() {
   return useApi<{ channels: Record<string, NotificationChannel> }>(`${API_BASE}/config/notifications`);
 }
 
+// Notifications status (real connectivity)
+export function useNotificationsStatus() {
+  return useApi<{ channels: Record<string, { status: string; enabled: boolean; message?: string }> }>(
+    `${API_BASE}/notifications/status`
+  );
+}
+
 export async function updateNotificationChannel(channel: string, config: NotificationChannel) {
   return fetcher<{ message: string; restart_required?: boolean }>(`${API_BASE}/config/notifications/${channel}`, {
     method: "PUT",
