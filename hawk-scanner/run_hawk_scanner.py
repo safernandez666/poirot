@@ -169,6 +169,23 @@ def prepare_expanded_connection(config=None, output_file="/tmp/connection_expand
 def run_scan(source_type, output_file, expanded_config=None):
     print(f"🔍 Scanning {source_type}...")
 
+    # S3: handled natively in Python (hawk_scanner s3 doesn't support endpoint_url)
+    if source_type == 's3':
+        from s3_scanner import execute as s3_execute
+        s3_sources = (expanded_config or {}).get('sources', {}).get('s3', {})
+        all_findings = []
+        for src_name, cfg in s3_sources.items():
+            emit_event({'type': 'scan_source', 'source': f's3:{src_name}', 'timestamp': datetime.now().isoformat()})
+            try:
+                findings = s3_execute(cfg, prepare_fingerprint_for_scanner(), None, source_name=src_name)
+                all_findings.extend(findings)
+            except Exception as e:
+                print(f"  [s3] Error scanning {src_name}: {e}")
+        with open(output_file, 'w') as f:
+            json.dump(all_findings, f, indent=2)
+        print(f"✅ s3 completed: {output_file}")
+        return True
+
     # Kafka: handled natively in Python (no hawk_scanner subprocess)
     if source_type == 'kafka':
         from kafka_scanner import execute as kafka_execute

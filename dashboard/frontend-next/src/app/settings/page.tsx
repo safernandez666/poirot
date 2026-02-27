@@ -51,7 +51,13 @@ import {
   CheckCircle,
   AlertTriangle,
   Plus,
+  Activity,
+  WifiOff,
+  MinusCircle,
+  AlertCircle,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 // ============================================================================
@@ -154,42 +160,57 @@ function Toggle({ enabled, onChange }: { enabled: boolean; onChange: () => void 
   );
 }
 
-function StatusDot({ status }: { status: string }) {
-  const colorMap: Record<string, string> = {
-    connected: "#22c55e", healthy: "#22c55e",
-    warning: "#eab308",
-    error: "#ef4444",
-    not_configured: "#6b7280",
+function StatusBadge({ status, message }: { status: string; message?: string }) {
+  const configs: Record<string, { icon: React.ReactNode; className: string; label: string; glow?: boolean }> = {
+    connected: {
+      icon: <CheckCircle className="h-3.5 w-3.5" />,
+      className: "text-green-400 border-green-500/30 bg-green-500/10 uppercase font-bold tracking-wider",
+      label: "CONNECTED",
+      glow: true,
+    },
+    disabled: {
+      icon: <MinusCircle className="h-3.5 w-3.5" />,
+      className: "text-muted-foreground border-cyber-border uppercase font-bold tracking-wider",
+      label: "DISABLED",
+    },
+    not_configured: {
+      icon: <AlertCircle className="h-3.5 w-3.5" />,
+      className: "text-amber-400 border-amber-500/30 bg-amber-500/10 uppercase font-bold tracking-wider",
+      label: "NOT CONFIGURED",
+    },
+    unreachable: {
+      icon: <WifiOff className="h-3.5 w-3.5" />,
+      className: "text-red-400 border-red-500/30 bg-red-500/10 uppercase font-bold tracking-wider",
+      label: "UNREACHABLE",
+    },
+    error: {
+      icon: <XCircle className="h-3.5 w-3.5" />,
+      className: "text-red-400 border-red-500/30 bg-red-500/10 uppercase font-bold tracking-wider",
+      label: message ? `ERROR: ${message}` : "ERROR",
+    },
+    warning: {
+      icon: <AlertTriangle className="h-3.5 w-3.5" />,
+      className: "text-amber-400 border-amber-500/30 bg-amber-500/10 uppercase font-bold tracking-wider",
+      label: "WARNING",
+    },
   };
-  const color = colorMap[status] ?? colorMap.not_configured;
-  const pulse = status === "connected" || status === "healthy";
-  return (
-    <span className="relative flex h-2 w-2 flex-shrink-0">
-      {pulse && <span className="absolute inline-flex h-full w-full rounded-full animate-ping opacity-75" style={{ backgroundColor: color }} />}
-      <span className="relative inline-flex h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
-    </span>
-  );
-}
 
-function StatusLabel({ status, message }: { status: string; message?: string }) {
-  const map: Record<string, { label: string; color: string }> = {
-    connected:      { label: "Connected",      color: "#22c55e" },
-    disabled:       { label: "Disabled",       color: "#6b7280" },
-    not_configured: { label: "Not configured", color: "#f59e0b" },
-    error:          { label: "Error",          color: "#ef4444" },
-    unreachable:    { label: "Unreachable",    color: "#ef4444" },
-    unauthorized:   { label: "Unauthorized",   color: "#ef4444" },
-    warning:        { label: "Warning",        color: "#f59e0b" },
+  const config = configs[status] ?? {
+    icon: <Activity className="h-3.5 w-3.5" />,
+    className: "text-muted-foreground border-cyber-border uppercase font-bold tracking-wider",
+    label: status.toUpperCase(),
   };
-  const cfg = map[status] ?? map.not_configured;
+
   return (
-    <div className="flex items-center gap-1.5">
-      <StatusDot status={status === "disabled" ? "not_configured" : status} />
-      <span className="text-xs" style={{ color: cfg.color }}>{cfg.label}</span>
-      {message && status !== "connected" && status !== "disabled" && (
-        <span className="text-xs text-muted-foreground truncate max-w-[150px]">({message})</span>
+    <Badge
+      variant="outline"
+      className={cn("gap-1.5 text-xs transition-all", config.className,
+        config.glow && "shadow-[0_0_8px_rgba(34,197,94,0.2)]"
       )}
-    </div>
+    >
+      {config.icon}
+      {config.label}
+    </Badge>
   );
 }
 
@@ -298,8 +319,8 @@ function NotificationCard({
 
         {/* Expand/Collapse button */}
         <div className="flex items-center justify-between mt-3 pt-3 border-t border-cyber-border">
-          <StatusLabel 
-            status={statusInfo?.status || (channel.enabled && preview ? "connected" : channel.enabled ? "warning" : "not_configured")} 
+          <StatusBadge
+            status={statusInfo?.status || (channel.enabled && preview ? "connected" : channel.enabled ? "warning" : "not_configured")}
             message={statusInfo?.message}
           />
           <Button
@@ -478,8 +499,8 @@ function IntegrationCard({
 
         {/* Expand/Collapse button */}
         <div className="flex items-center justify-between mt-3 pt-3 border-t border-cyber-border">
-          <StatusLabel 
-            status={statusInfo?.status || (enabled ? "connected" : "not_configured")} 
+          <StatusBadge
+            status={statusInfo?.status || (enabled ? "connected" : "not_configured")}
             message={statusInfo?.message}
           />
           <Button

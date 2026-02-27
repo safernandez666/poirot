@@ -218,7 +218,7 @@ services:
     ports:
       - "9000:9000"
     environment:
-      - JVM_OPTS=-Xms1G -Xmx1G
+      - JVM_OPTS=-Xms1G -Xmx1G -Dhttp.address=0.0.0.0 -Djava.net.preferIPv4Stack=true
     volumes:
       - thehive_data:/opt/thehive/data
       - ./thehive-config/application.conf:/etc/thehive/application.conf:ro
