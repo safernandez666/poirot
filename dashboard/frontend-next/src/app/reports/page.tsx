@@ -304,6 +304,98 @@ export default function ReportsPage() {
           </Badge>
         </motion.div>
 
+        {/* Filters — full width above the grid */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Filter className="h-4 w-4 text-cyber-cyan" />
+              Report Filters
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-4 pt-0">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+
+              {/* Date Range */}
+              <div>
+                <label className="text-xs font-medium text-muted-foreground mb-2 block">Date Range</label>
+                <div className="flex flex-wrap gap-2">
+                  {DATE_RANGES.map(range => (
+                    <button
+                      key={range.id}
+                      onClick={() => setDateRange(range.id)}
+                      className={cn(
+                        "px-3 py-1.5 rounded-lg text-xs transition-colors border",
+                        dateRange === range.id
+                          ? "bg-cyber-cyan/20 text-cyber-cyan border-cyber-cyan/30"
+                          : "bg-cyber-dark border-cyber-border text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {range.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Severity */}
+              <div>
+                <label className="text-xs font-medium text-muted-foreground mb-2 block">
+                  Severity <span className="text-muted-foreground/50">(all if none selected)</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {SEVERITIES.map(sev => {
+                    const isActive = selectedSeverities.includes(sev);
+                    const color = SEVERITY_COLOR[sev];
+                    return (
+                      <button
+                        key={sev}
+                        onClick={() => toggleSeverity(sev)}
+                        className={cn(
+                          "px-3 py-1.5 rounded-lg text-xs font-medium transition-all border",
+                          isActive ? "" : "bg-cyber-dark border-cyber-border text-muted-foreground"
+                        )}
+                        style={isActive ? {
+                          backgroundColor: `${color}20`,
+                          color,
+                          borderColor: `${color}40`,
+                        } : undefined}
+                      >
+                        {sev}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Status */}
+              <div>
+                <label className="text-xs font-medium text-muted-foreground mb-2 block">
+                  Alert Status <span className="text-muted-foreground/50">(all if none selected)</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {STATUSES.map(status => {
+                    const isActive = selectedStatuses.includes(status);
+                    return (
+                      <button
+                        key={status}
+                        onClick={() => toggleStatus(status)}
+                        className={cn(
+                          "px-3 py-1.5 rounded-lg text-xs font-medium transition-all border",
+                          isActive
+                            ? "bg-cyber-cyan/20 text-cyber-cyan border-cyber-cyan/30"
+                            : "bg-cyber-dark border-cyber-border text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {status.replace("_", " ")}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+            </div>
+          </CardContent>
+        </Card>
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
           {/* Left: Type selector + quick stats */}
@@ -383,97 +475,8 @@ export default function ReportsPage() {
             )}
           </div>
 
-          {/* Right: Filters + Preview + Export */}
+          {/* Right: Preview + AI Analysis + Export */}
           <div className="lg:col-span-2 space-y-4">
-
-            {/* Filters */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <Filter className="h-4 w-4 text-cyber-cyan" />
-                  Report Filters
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-4 pt-0 space-y-5">
-
-                {/* Date Range */}
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground mb-2 block">Date Range</label>
-                  <div className="flex flex-wrap gap-2">
-                    {DATE_RANGES.map(range => (
-                      <button
-                        key={range.id}
-                        onClick={() => setDateRange(range.id)}
-                        className={cn(
-                          "px-3 py-1.5 rounded-lg text-xs transition-colors border",
-                          dateRange === range.id
-                            ? "bg-cyber-cyan/20 text-cyber-cyan border-cyber-cyan/30"
-                            : "bg-cyber-dark border-cyber-border text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {range.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Severity */}
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground mb-2 block">
-                    Severity Levels <span className="text-muted-foreground/50">(all if none selected)</span>
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {SEVERITIES.map(sev => {
-                      const isActive = selectedSeverities.includes(sev);
-                      const color = SEVERITY_COLOR[sev];
-                      return (
-                        <button
-                          key={sev}
-                          onClick={() => toggleSeverity(sev)}
-                          className={cn(
-                            "px-3 py-1.5 rounded-lg text-xs font-medium transition-all border",
-                            isActive ? "" : "bg-cyber-dark border-cyber-border text-muted-foreground"
-                          )}
-                          style={isActive ? {
-                            backgroundColor: `${color}20`,
-                            color,
-                            borderColor: `${color}40`,
-                          } : undefined}
-                        >
-                          {sev}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Status */}
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground mb-2 block">
-                    Alert Status <span className="text-muted-foreground/50">(all if none selected)</span>
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {STATUSES.map(status => {
-                      const isActive = selectedStatuses.includes(status);
-                      return (
-                        <button
-                          key={status}
-                          onClick={() => toggleStatus(status)}
-                          className={cn(
-                            "px-3 py-1.5 rounded-lg text-xs font-medium transition-all border",
-                            isActive
-                              ? "bg-cyber-cyan/20 text-cyber-cyan border-cyber-cyan/30"
-                              : "bg-cyber-dark border-cyber-border text-muted-foreground hover:text-foreground"
-                          )}
-                        >
-                          {status.replace("_", " ")}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
 
             {/* Preview */}
             <Card>
