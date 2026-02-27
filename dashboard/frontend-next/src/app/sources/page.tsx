@@ -64,10 +64,20 @@ const SOURCE_FIELDS: Record<string, FieldDef[]> = {
     { name: "limit_end",   label: "Limit End",  type: "number",   placeholder: "10000" },
   ],
   s3: [
-    { name: "access_key",   label: "Access Key",    type: "text",     placeholder: "AKIA...",        required: true },
-    { name: "secret_key",   label: "Secret Key",    type: "password", placeholder: "••••••••",       required: true },
-    { name: "bucket_name",  label: "Bucket Name",   type: "text",     placeholder: "my-bucket",      required: true },
-    { name: "endpoint_url", label: "Endpoint URL",  type: "text",     placeholder: "https://s3.amazonaws.com" },
+    { name: "bucket_name",  label: "Bucket Name",  type: "text", placeholder: "my-bucket",      required: true },
+    { name: "aws_region",   label: "AWS Region",   type: "text", placeholder: "us-east-1" },
+    {
+      name: "auth_method", label: "Auth Method", type: "select", placeholder: "",
+      options: [
+        { value: "access_key", label: "Access Key / Secret Key" },
+        { value: "iam_role",   label: "IAM Role (instance profile)" },
+      ],
+    },
+    { name: "access_key",   label: "Access Key",  type: "text",     placeholder: "AKIA...",   required: true,
+      showWhen: { field: "auth_method", notValue: "iam_role" } },
+    { name: "secret_key",   label: "Secret Key",  type: "password", placeholder: "••••••••", required: true,
+      showWhen: { field: "auth_method", notValue: "iam_role" } },
+    { name: "endpoint_url", label: "Endpoint URL (S3-compatible)", type: "text", placeholder: "https://s3.amazonaws.com", colSpan: 2 },
   ],
   gdrive: [
     { name: "credentials_file", label: "Credentials File", type: "text", placeholder: "/app/credentials/gdrive.json", required: true },
