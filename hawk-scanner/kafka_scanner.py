@@ -86,11 +86,14 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
         'value_deserializer': lambda v: v,  # raw bytes
     }
 
-    sasl_mechanism = config.get('sasl_mechanism', '').upper()
+    sasl_mechanism = config.get('sasl_mechanism', 'none').upper().strip()
     username = config.get('username')
     password = config.get('password')
 
-    if sasl_mechanism == 'IAM':
+    if sasl_mechanism in ('', 'NONE', 'PLAINTEXT'):
+        pass  # no auth
+
+    elif sasl_mechanism == 'IAM':
         # AWS MSK IAM authentication via OAUTHBEARER + SigV4 token
         from aws_msk_iam_sasl_signer.MSKAuthTokenProvider import generate_auth_token
 
