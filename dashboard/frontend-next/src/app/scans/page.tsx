@@ -24,6 +24,7 @@ import {
   X,
   ChevronRight,
   Layers,
+  Bug,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -70,13 +71,15 @@ function formatDateTime(iso: string): string {
 
 function EventLine({ event, index }: { event: ScanEvent; index: number }) {
   const icons: Record<string, React.ReactNode> = {
-    start: <Play className="h-4 w-4 text-cyber-cyan" />,
-    scan_source: <Database className="h-4 w-4 text-purple-400" />,
-    finding: <AlertTriangle className="h-4 w-4 text-amber-400" />,
-    notify: <Radio className="h-4 w-4 text-muted-foreground" />,
-    summary: <Shield className="h-4 w-4 text-green-400" />,
-    done: <CheckCircle className="h-4 w-4 text-green-400" />,
-    error: <XCircle className="h-4 w-4 text-red-400" />,
+    start:          <Play className="h-4 w-4 text-cyber-cyan" />,
+    scan_source:    <Database className="h-4 w-4 text-purple-400" />,
+    finding:        <AlertTriangle className="h-4 w-4 text-amber-400" />,
+    notify:         <Radio className="h-4 w-4 text-muted-foreground" />,
+    summary:        <Shield className="h-4 w-4 text-green-400" />,
+    done:           <CheckCircle className="h-4 w-4 text-green-400" />,
+    error:          <XCircle className="h-4 w-4 text-red-400" />,
+    thehive_start:  <Loader2 className="h-4 w-4 text-purple-400 animate-spin" />,
+    thehive_done:   <Bug className="h-4 w-4 text-purple-400" />,
   };
 
   const getSeverityColor = (severity?: string) => {
@@ -169,6 +172,26 @@ function EventLine({ event, index }: { event: ScanEvent; index: number }) {
             }>
               {event.status}
             </span>
+          </div>
+        )}
+
+        {event.type === "thehive_start" && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span>TheHive:</span>
+            <span className="text-purple-400">Uploading cases...</span>
+          </div>
+        )}
+
+        {event.type === "thehive_done" && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span>TheHive:</span>
+            {event.error ? (
+              <span className="text-red-400">{event.error}</span>
+            ) : (
+              <span className="text-purple-400 font-medium">
+                {event.cases ?? 0} case{event.cases !== 1 ? "s" : ""} created
+              </span>
+            )}
           </div>
         )}
       </div>
