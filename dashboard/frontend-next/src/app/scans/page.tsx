@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Play,
@@ -737,49 +737,27 @@ export default function ScansPage() {
   const [running, setRunning] = useState(false);
   const [currentScanId, setCurrentScanId] = useState<string | null>(null);
   const [showSourceSelector, setShowSourceSelector] = useState(false);
-  const [streamCompleted, setStreamCompleted] = useState(false);
+  // Ref-based guard: prevents handleScanComplete from firing twice
+  // (once from LiveScanPanel stream, once from status poll fallback)
+  const completeCalledRef = useRef(false);
 
   const scans = historyData?.scans || [];
 
-  // Listen to scan stream for immediate state update (refetch handled by handleScanComplete)
-  useEffect(() => {
-    if (!currentScanId || !running) return;
-
-    const es = new EventSource(`/api/scanner/stream?scan_id=${currentScanId}`);
-
-    es.onmessage = (e) => {
-      try {
-        const event = JSON.parse(e.data);
-        if (event.type === "done" || event.type === "error") {
-          // Update state immediately; history refetch happens in handleScanComplete
-          setStreamCompleted(true);
-          setRunning(false);
-          es.close();
-        }
-      } catch {}
-    };
-
-    return () => es.close();
-  }, [currentScanId, running]);
-
-  // Sync with scan status (fallback)
+  // Sync with server scan status — handles page refresh mid-scan.
+  // Does NOT call refetch() here; handleScanComplete owns history refresh.
   useEffect(() => {
     if (scanStatus?.running && scanStatus.scan_id) {
       setCurrentScanId(scanStatus.scan_id);
       setRunning(true);
-      setStreamCompleted(false);
-    } else if (!scanStatus?.running && running && !streamCompleted) {
-      setRunning(false);
-      refetch();
     }
-  }, [scanStatus, running, refetch, streamCompleted]);
+  }, [scanStatus?.running, scanStatus?.scan_id]);
 
   const handleStartScan = async (sources: string[]) => {
     try {
+      completeCalledRef.current = false;
       const result = await runScan(sources);
       setCurrentScanId(result.scan_id);
       setRunning(true);
-      setStreamCompleted(false);
       toast.success("Scan started successfully");
     } catch {
       toast.error("Failed to start scan");
@@ -796,12 +774,15 @@ export default function ScansPage() {
     }
   };
 
-  const handleScanComplete = () => {
-    setStreamCompleted(true);
+  // Called by LiveScanPanel when the "done" event arrives.
+  // useCallback + ref guard ensures refetch() runs exactly once per scan.
+  const handleScanComplete = useCallback(() => {
+    if (completeCalledRef.current) return;
+    completeCalledRef.current = true;
     setRunning(false);
     refetch();
     refetchStatus();
-  };
+  }, [refetch, refetchStatus]);
 
   return (
     <>

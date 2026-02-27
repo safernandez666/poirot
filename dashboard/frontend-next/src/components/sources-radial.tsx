@@ -41,9 +41,9 @@ function SourcesRadialBars({
   const total     = data.reduce((sum, d) => sum + d.count, 0);
 
   return (
-    <div className="relative w-full" style={{ height: "280px" }}>
-      {/* Chart area — fills all space above the legend */}
-      <div className="absolute inset-x-0 top-0 bottom-12 flex items-center justify-center">
+    <div className="relative w-full flex flex-col items-center" style={{ height: "280px" }}>
+      {/* Chart container - centered */}
+      <div className="flex-1 flex items-center justify-center w-full relative">
         {/* Center total */}
         <div className="absolute z-10 text-center pointer-events-none">
           <motion.div
@@ -59,11 +59,12 @@ function SourcesRadialBars({
           </div>
         </div>
 
-        {/* Radial bars SVG - centered */}
+        {/* Radial bars SVG */}
         <svg
           viewBox="0 0 200 200"
-          className="w-full h-full max-w-[220px] max-h-[220px]"
-          style={{ margin: "auto" }}
+          width="220"
+          height="220"
+          className="block"
         >
           {sorted.map((source, index) => {
             const angle  = (index / sorted.length) * 360;
@@ -120,8 +121,8 @@ function SourcesRadialBars({
         </svg>
       </div>
 
-      {/* Legend — pinned to the bottom, never overlaps chart */}
-      <div className="absolute inset-x-0 bottom-0 h-12 flex items-center justify-center gap-4 flex-wrap">
+      {/* Legend */}
+      <div className="h-12 flex items-center justify-center gap-4 flex-wrap w-full">
         {sorted.map((source, index) => (
           <motion.div
             key={source.name}
