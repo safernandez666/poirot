@@ -71,24 +71,32 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
       endpoint_url                          — optional (LocalStack, MinIO, …)
       region_name                           — default us-east-1
     """
-    access_key = config.get('access_key') or config.get('aws_access_key_id')
-    secret_key = config.get('secret_key') or config.get('aws_secret_access_key')
+    access_key  = config.get('access_key') or config.get('aws_access_key_id')
+    secret_key  = config.get('secret_key') or config.get('aws_secret_access_key')
     bucket_name = config.get('bucket_name') or config.get('bucket')
     endpoint_url = config.get('endpoint_url')
-    region = config.get('region_name', 'us-east-1')
+    region = config.get('region_name', config.get('aws_region', 'us-east-1'))
+    auth_method = config.get('auth_method', 'access_key')  # 'access_key' | 'iam_role'
 
-    if not (access_key and secret_key and bucket_name):
-        print(f"  [s3] Missing required config (access_key/secret_key/bucket_name) for {source_name or 'unknown'}")
+    if not bucket_name:
+        print(f"  [s3] Missing required config (bucket_name) for {source_name or 'unknown'}")
+        return []
+
+    # For access_key auth, explicit credentials are required
+    if auth_method != 'iam_role' and not (access_key and secret_key):
+        print(f"  [s3] Missing access_key/secret_key for {source_name or 'unknown'}. Use auth_method=iam_role to use instance profile.")
         return []
 
     patterns = _load_patterns(fingerprint_path)
 
     boto_kwargs = dict(
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
         region_name=region,
         config=Config(signature_version='s3v4'),
     )
+    # Only pass explicit credentials when using access key auth
+    if auth_method != 'iam_role' and access_key and secret_key:
+        boto_kwargs['aws_access_key_id'] = access_key
+        boto_kwargs['aws_secret_access_key'] = secret_key
     if endpoint_url:
         boto_kwargs['endpoint_url'] = endpoint_url
 
