@@ -79,7 +79,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
     # SASL auth (optional)
     consumer_kwargs = {
         'bootstrap_servers': bootstrap_servers,
-        'consumer_timeout_ms': 10000,
+        'consumer_timeout_ms': 2000,
         'auto_offset_reset': 'earliest',
         'enable_auto_commit': False,
         'group_id': group_id,
@@ -127,7 +127,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
                     consumer.seek(tp, start_offset)
 
                     for msg in consumer:
-                        if msg.offset >= end_offset:
+                        if msg.offset >= end_offset - 1:
                             break
 
                         # Decode value
