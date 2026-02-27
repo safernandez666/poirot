@@ -47,6 +47,42 @@ Data Sources → Hawk-Eye Scanner (regex) → Severity Classification → Dedupl
 
 ---
 
+## Screenshots
+
+### Dashboard
+<img src="screenshots/Dashboard.jpg" alt="Dashboard" width="800">
+
+### Scans
+<img src="screenshots/Scans.jpg" alt="Scans" width="800">
+
+### Alerts
+<img src="screenshots/Alerts.jpg" alt="Alerts" width="800">
+
+### Reports
+<img src="screenshots/Reports.jpg" alt="Reports" width="800">
+
+### Sources
+<img src="screenshots/Sources.jpg" alt="Sources" width="800">
+
+### Patterns
+<img src="screenshots/Patterns.jpg" alt="Patterns" width="800">
+
+### Cases (TheHive Integration)
+<img src="screenshots/Cases.jpg" alt="Cases" width="800">
+
+### Settings
+<img src="screenshots/Settings_1.jpg" alt="Settings" width="800">
+<img src="screenshots/Settings_2.jpg" alt="Settings" width="800">
+
+### Notifications
+**Slack:**
+<img src="screenshots/Slack.jpg" alt="Slack" width="600">
+
+**Email:**
+<img src="screenshots/Correo.jpg" alt="Email" width="600">
+
+---
+
 ## Quick Start
 
 ### Prerequisites
