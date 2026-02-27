@@ -259,16 +259,23 @@ After changing settings in the UI, restart containers: `docker compose restart`
 
 ## Reset
 
+### Soft reset — clear scan data only (containers keep running)
+
+Clears alerts, scan history, TheHive cases and temp files. Does **not** touch containers or volumes.
+
 ```bash
-# Stop everything and remove volumes
+sh scripts/reset.sh
+```
+
+### Hard reset — tear down everything
+
+```bash
+# Stop all containers and remove volumes (demo data will be re-seeded on next up)
 docker compose --profile demo --profile thehive down -v --remove-orphans
 
-# Clean local data only
-rm -f hawk-scanner/data/alerts.db hawk-scanner/data/*.json
+# Optionally clean local files too
+rm -f hawk-scanner/data/alerts.db
 rm -rf localstack_data/*
-
-# Or use the reset script
-./scripts/reset.sh --all
 ```
 
 ---
