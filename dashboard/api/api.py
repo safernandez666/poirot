@@ -33,6 +33,13 @@ CORS(app)
 scheduler = BackgroundScheduler()
 scheduler.start()
 
+# Scanner mode detection: Docker exec vs local subprocess
+_DOCKER_PATH = shutil.which('docker')
+_SCANNER_LOCAL_DIR = '/app/scanner'
+_USE_LOCAL_SCANNER = not _DOCKER_PATH and os.path.exists(
+    os.path.join(_SCANNER_LOCAL_DIR, 'run_hawk_scanner.py')
+)
+
 # Path a la base de datos de hawk-scanner
 DB_PATH = os.environ.get('ALERTS_DB_PATH', '/app/data/alerts.db')
 
@@ -1295,22 +1302,21 @@ _scan_lock = threading.Lock()
 _scan_events = {}
 
 
-def _run_scan_background(docker_path, sources=None, scan_id=None, selected_sources=None):
+def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
     """Run the scanner in a background thread, update _scan_state and DB."""
     global _scan_state
     start_time = datetime.now()
-    
+
     # Update scanner_state singleton if available
     if SCANNER_STATE_AVAILABLE:
         try:
             scanner_state.start_scan(scan_id, sources)
         except Exception as e:
             print(f"[api] Error initializing scanner_state: {e}")
-    
+
     try:
-        # Inject all .env vars into scanner so connection.yml expansion works
-        # (covers SOURCE_*, SMTP_*, THEHIVE_*, SLACK_*, OLLAMA_*, etc.)
-        env_flags = []
+        # Load .env vars for the scanner
+        scanner_env_vars = {}
         try:
             with open('/app/.env') as _ef:
                 for _line in _ef:
@@ -1321,27 +1327,47 @@ def _run_scan_background(docker_path, sources=None, scan_id=None, selected_sourc
                     _k = _k.strip()
                     _v = _v.strip().strip("'").strip('"')
                     if _k:
-                        env_flags.extend(['-e', f'{_k}={_v}'])
+                        scanner_env_vars[_k] = _v
         except Exception:
             pass
 
-        cmd = [docker_path, 'exec'] + env_flags + [
-            'hawk-scanner', 'python3', '-u', '/app/run_hawk_scanner.py', '--events'
-        ]
+        if _USE_LOCAL_SCANNER:
+            # Local mode: run scanner as subprocess
+            cmd = [
+                'python3', '-u',
+                os.path.join(_SCANNER_LOCAL_DIR, 'run_hawk_scanner.py'),
+                '--events',
+            ]
+            local_env = {**os.environ, **scanner_env_vars}
+            popen_kwargs = dict(
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, env=local_env, cwd=_SCANNER_LOCAL_DIR,
+            )
+        else:
+            # Docker mode: exec into hawk-scanner container
+            env_flags = []
+            for _k, _v in scanner_env_vars.items():
+                env_flags.extend(['-e', f'{_k}={_v}'])
+            cmd = [_DOCKER_PATH, 'exec'] + env_flags + [
+                'hawk-scanner', 'python3', '-u', '/app/run_hawk_scanner.py',
+                '--events',
+            ]
+            popen_kwargs = dict(
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True,
+            )
+
         if sources:
             cmd.extend(['--sources', ','.join(sources)])
         if selected_sources:
             cmd.extend(['--selected-sources', json.dumps(selected_sources)])
         if scan_id:
             cmd.extend(['--scan-id', scan_id])
-        
-        print(f"[scan] Running: {' '.join(cmd)}")
-        
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True
-        )
+
+        mode_label = "local" if _USE_LOCAL_SCANNER else "docker"
+        print(f"[scan:{mode_label}] Running: {' '.join(cmd)}")
+
+        process = subprocess.Popen(cmd, **popen_kwargs)
         # Read line by line for real-time logs
         for line in process.stdout:
             stripped = line.rstrip('\n')
@@ -1439,7 +1465,7 @@ def _run_scan_background(docker_path, sources=None, scan_id=None, selected_sourc
                 pass
 
 
-def _start_scan(docker_path, sources=None, selected_sources=None):
+def _start_scan(sources=None, selected_sources=None):
     """Helper: set scan state and launch background thread with a new scan_id."""
     global _scan_state
     scan_id = uuid.uuid4().hex
@@ -1469,7 +1495,7 @@ def _start_scan(docker_path, sources=None, selected_sources=None):
 
     thread = threading.Thread(
         target=_run_scan_background,
-        args=(docker_path, sources, scan_id, selected_sources),
+        args=(sources, scan_id, selected_sources),
         daemon=True
     )
     thread.start()
@@ -1483,9 +1509,8 @@ def _scheduled_scan():
         if _scan_state['running']:
             print("[scheduler] Scan already running, skipping")
             return
-    docker_path = shutil.which('docker')
-    if not docker_path:
-        print("[scheduler] Docker not found")
+    if not _DOCKER_PATH and not _USE_LOCAL_SCANNER:
+        print("[scheduler] No scanner available (no Docker, no local scanner)")
         return
 
     # Read configured sources from scheduler section
@@ -1497,7 +1522,7 @@ def _scheduled_scan():
     except Exception:
         sources = None
 
-    scan_id = _start_scan(docker_path, sources)
+    scan_id = _start_scan(sources)
     source_msg = f"sources: {sources}" if sources else "all sources"
     print(f"[scheduler] Scan triggered at {datetime.now().isoformat()} ({source_msg}) scan_id={scan_id}")
 
@@ -1528,15 +1553,14 @@ def scanner_run():
                 'scan_id': _scan_state.get('current_scan_id')
             }), 409
 
-    docker_path = shutil.which('docker')
-    if not docker_path:
-        return jsonify({'status': 'error', 'message': 'Docker not found in PATH'}), 500
+    if not _DOCKER_PATH and not _USE_LOCAL_SCANNER:
+        return jsonify({'status': 'error', 'message': 'No scanner available (no Docker, no local scanner)'}), 500
 
     data = request.get_json() or {}
     sources = data.get('sources')  # Optional list: ['mysql', 's3']
     selected_sources = data.get('selected_sources')  # Optional dict: {'mysql': ['prod'], 's3': ['bucket1']}
 
-    scan_id = _start_scan(docker_path, sources, selected_sources)
+    scan_id = _start_scan(sources, selected_sources)
     source_msg = f" ({', '.join(sources)})" if sources else ""
     return jsonify({'status': 'started', 'scan_id': scan_id, 'message': f'Scan started{source_msg}'})
 
@@ -2180,15 +2204,14 @@ import uuid
 
 def _run_scheduled_scan_with_sources(sources=None):
     """Wrapper to run scan with specific sources (used by APScheduler jobs)."""
-    docker_path = shutil.which('docker')
-    if not docker_path:
-        print("[scheduler] Docker not found")
+    if not _DOCKER_PATH and not _USE_LOCAL_SCANNER:
+        print("[scheduler] No scanner available (no Docker, no local scanner)")
         return
     with _scan_lock:
         if _scan_state['running']:
             print("[scheduler] Scan already running, skipping")
             return
-    scan_id = _start_scan(docker_path, sources)
+    scan_id = _start_scan(sources)
     source_msg = f"sources: {sources}" if sources else "all sources"
     print(f"[scheduler] Scan triggered ({source_msg}) scan_id={scan_id}")
 

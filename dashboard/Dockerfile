@@ -5,24 +5,25 @@ FROM node:20-alpine AS frontend-builder
 
 WORKDIR /app
 
-# Install dependencies
-COPY frontend-next/package*.json ./
+# Install dependencies (paths relative to repo root context)
+COPY dashboard/frontend-next/package*.json ./
 RUN npm install
 
 # Build static export
-COPY frontend-next/ ./
+COPY dashboard/frontend-next/ ./
 ENV NEXT_OUTPUT=export
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 # Output: /app/out/
 
 # ============================================
-# Stage 2: nginx + Flask API
+# Stage 2: nginx + Flask API + local scanner
 # ============================================
 FROM nginx:alpine
 
-# Install Python and docker-cli
-RUN apk add --no-cache python3 py3-pip docker-cli
+# Install Python and docker-cli (docker-cli optional — may not exist on Render)
+RUN apk add --no-cache python3 py3-pip docker-cli || \
+    apk add --no-cache python3 py3-pip
 
 # Create virtualenv
 RUN python3 -m venv /opt/venv
@@ -32,16 +33,38 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY --from=frontend-builder /app/out/ /usr/share/nginx/html/
 
 # Configure nginx
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY dashboard/nginx.conf /etc/nginx/conf.d/default.conf
 
 # Setup Flask API
 WORKDIR /app
-COPY api/requirements.txt .
+COPY dashboard/api/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY api/ .
+
+# Install scanner dependencies (only what the scripts actually import;
+# skip hawk_scanner pip package — it drags in opencv-python which won't
+# build on Alpine, and oracledb which also needs glibc)
+RUN pip install --no-cache-dir \
+    boto3 botocore pyyaml requests kafka-python>=2.0.0 \
+    aws-msk-iam-sasl-signer-python pymysql pandas
+
+COPY dashboard/api/ .
+
+# Scanner files (for local fallback when Docker is not available)
+COPY hawk-scanner/run_hawk_scanner.py /app/scanner/
+COPY hawk-scanner/alert_manager.py /app/scanner/
+COPY hawk-scanner/severity_classifier.py /app/scanner/
+COPY hawk-scanner/notification_manager.py /app/scanner/
+COPY hawk-scanner/scanner_state.py /app/scanner/
+COPY hawk-scanner/s3_scanner.py /app/scanner/
+COPY hawk-scanner/kafka_scanner.py /app/scanner/
+COPY hawk-scanner/oracle_scanner.py /app/scanner/
+COPY hawk-scanner/email_template_*.py /app/scanner/
+COPY hawk-scanner/connection.yml /app/scanner/
+COPY hawk-scanner/fingerprint.yml /app/scanner/
+RUN mkdir -p /app/scanner/alerts /app/scanner/data
 
 # Start script
-COPY start.sh /start.sh
+COPY dashboard/start.sh /start.sh
 RUN chmod +x /start.sh
 
 EXPOSE 80 5000
