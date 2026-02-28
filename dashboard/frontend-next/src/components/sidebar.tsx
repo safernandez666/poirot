@@ -19,6 +19,7 @@ import {
   Radio,
   Timer,
   FileText,
+  BookOpen,
 } from "lucide-react";
 import { useFeatures, useNotifications, useScanStatus } from "@/hooks/use-api";
 import { motion, AnimatePresence } from "framer-motion";
@@ -64,6 +65,7 @@ const navSections: NavSection[] = [
     label: "System",
     items: [
       { title: "Settings", href: "/settings", icon: Settings },
+      { title: "Docs",     href: "/docs",     icon: BookOpen },
     ],
   },
 ];
