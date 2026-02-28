@@ -604,7 +604,10 @@ export default function SourcesPage() {
         >
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Data Sources</h1>
-            <p className="text-muted-foreground text-sm mt-1">Manage and monitor your data connections</p>
+            <p className="text-muted-foreground text-sm mt-1">
+              Manage and monitor your data connections.{" "}
+              <a href="/docs" className="text-cyber-cyan hover:underline text-xs">Need help? View Docs →</a>
+            </p>
           </div>
           <div className="flex items-center gap-3">
             <Button

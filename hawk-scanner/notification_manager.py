@@ -241,7 +241,7 @@ class NotificationManager:
         # If Ollama enabled, generate and attach HTML
         if self.ollama_config.get('enabled') and summary:
             try:
-                email_theme = cfg.get('email_theme', 'light')
+                email_theme = os.environ.get('SMTP_EMAIL_THEME', cfg.get('email_theme', 'dark_cyber'))
                 html = self._generate_html_with_ollama(text, summary, email_theme)
                 msg.attach(MIMEText(html, 'html'))
             except Exception as e:
