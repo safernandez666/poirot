@@ -45,17 +45,19 @@ function SourcesRadialBars({
       {/* Chart container - centered */}
       <div className="flex-1 flex items-center justify-center w-full relative">
         {/* Center total */}
-        <div className="absolute z-10 text-center pointer-events-none">
-          <motion.div
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ type: "spring", stiffness: 200, damping: 20 }}
-            className="text-3xl font-bold font-mono text-cyber-cyan"
-          >
-            {total}
-          </motion.div>
-          <div className="text-[10px] text-muted-foreground uppercase tracking-widest mt-0.5">
-            Total Alerts
+        <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+          <div className="text-center">
+            <motion.div
+              initial={{ scale: 0 }}
+              animate={{ scale: 1 }}
+              transition={{ type: "spring", stiffness: 200, damping: 20 }}
+              className="text-3xl font-bold font-mono text-cyber-cyan"
+            >
+              {total}
+            </motion.div>
+            <div className="text-[10px] text-muted-foreground uppercase tracking-widest mt-0.5">
+              Total Alerts
+            </div>
           </div>
         </div>
 
