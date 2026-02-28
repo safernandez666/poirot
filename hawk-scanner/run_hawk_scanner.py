@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from severity_classifier import reclassify_findings, get_critical_findings
 from alert_manager import AlertManager
 from notification_manager import NotificationManager
+from scanner_state import scanner_state, check_stop_on_each_iteration
 
 ALERTS_DIR = "/app/alerts"
 RESULTS_DIR = "/app/alerts"
@@ -23,8 +24,10 @@ timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
 # Parse arguments
 parser = argparse.ArgumentParser(description='Poirot DSPM Scanner')
-parser.add_argument('--sources', type=str, help='Comma-separated list of sources to scan (e.g., mysql,s3)')
+parser.add_argument('--sources', type=str, help='Comma-separated list of source types to scan (e.g., mysql,s3)')
+parser.add_argument('--selected-sources', type=str, help='JSON dict mapping source types to selected instance names: {"mysql":["prod"],"s3":["bucket1"]}')
 parser.add_argument('--events', action='store_true', help='Emit structured JSON events to stdout (prefixed with EVENT:)')
+parser.add_argument('--scan-id', type=str, help='Scan ID for tracking')
 args = parser.parse_args()
 
 # Emit mode
@@ -64,7 +67,7 @@ def load_sources_from_env():
     """
     sources = {}
     prefix = 'SOURCE_'
-    known_types = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA']
+    known_types = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE']
 
     for key, value in sorted(os.environ.items()):
         if not key.startswith(prefix):
@@ -166,65 +169,163 @@ def prepare_expanded_connection(config=None, output_file="/tmp/connection_expand
     return output_file
 
 
-def run_scan(source_type, output_file, expanded_config=None):
-    print(f"🔍 Scanning {source_type}...")
+def get_selected_sources(expanded_config, source_type, selected_dict=None):
+    """
+    Filtra los sources por tipo y por selección del usuario.
+    
+    Args:
+        expanded_config: Configuración expandida
+        source_type: Tipo de source (mysql, s3, kafka, etc)
+        selected_dict: Dict opcional {source_type: [nombre1, nombre2]} con los seleccionados
+    
+    Returns:
+        Dict con los sources a escanear para este tipo
+    """
+    all_sources = (expanded_config or {}).get('sources', {}).get(source_type, {})
+    
+    # Si no hay filtro de selección, retornar todos
+    if not selected_dict or source_type not in selected_dict:
+        return all_sources
+    
+    # Filtrar solo los seleccionados
+    selected_names = selected_dict[source_type]
+    if not selected_names:
+        return all_sources
+    
+    filtered = {name: cfg for name, cfg in all_sources.items() if name in selected_names}
+    return filtered
 
+
+def run_scan(source_type, output_file, expanded_config=None, selected_sources=None):
+    """
+    Ejecuta el scan para un tipo de source.
+    
+    Args:
+        source_type: Tipo de source (mysql, s3, kafka, etc)
+        output_file: Archivo de salida para resultados
+        expanded_config: Configuración expandida
+        selected_sources: Dict opcional {source_type: [nombre1, nombre2]} con seleccionados
+    """
+    # Chequear si se solicitó detener antes de empezar
+    if scanner_state.is_stop_requested():
+        print(f"🛑 Skipping {source_type} - stop requested")
+        return False
+    
+    # Actualizar estado
+    scanner_state.set_current_source(source_type)
+    print(f"🔍 Scanning {source_type}...")
+    
     # Native scanners (S3, Kafka) receive the ORIGINAL fingerprint.yml so they can
     # read per-pattern severity. The compat file strips severity (hawk_scanner CLI
     # doesn't support it), causing all native-scanner findings to default to MEDIUM.
     ORIGINAL_FINGERPRINT = os.environ.get('FINGERPRINT_PATH', 'fingerprint.yml')
+    
+    # Obtener los sources seleccionados para este tipo
+    sources_to_scan = get_selected_sources(expanded_config, source_type, selected_sources)
+    
+    if not sources_to_scan:
+        print(f"⚠️  No {source_type} sources configured or selected")
+        # Escribir archivo vacío
+        with open(output_file, 'w') as f:
+            json.dump([], f, indent=2)
+        return True
+    
+    print(f"   Sources to scan: {list(sources_to_scan.keys())}")
 
     # S3: handled natively in Python (hawk_scanner s3 doesn't support endpoint_url)
     if source_type == 's3':
         from s3_scanner import execute as s3_execute
-        s3_sources = (expanded_config or {}).get('sources', {}).get('s3', {})
         all_findings = []
-        for src_name, cfg in s3_sources.items():
+        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), f"s3:{src_name}"):
+            if scanner_state.check_stop():
+                print(f"🛑 S3 scan stopped after {src_name}")
+                break
             emit_event({'type': 'scan_source', 'source': f's3:{src_name}', 'timestamp': datetime.now().isoformat()})
             try:
                 findings = s3_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
                 all_findings.extend(findings)
+                scanner_state.complete_source(f"s3:{src_name}", len(findings))
             except Exception as e:
                 print(f"  [s3] Error scanning {src_name}: {e}")
         with open(output_file, 'w') as f:
             json.dump(all_findings, f, indent=2)
-        print(f"✅ s3 completed: {output_file}")
+        print(f"✅ s3 completed: {len(all_findings)} findings")
         return True
 
     # Kafka: handled natively in Python (no hawk_scanner subprocess)
     if source_type == 'kafka':
         from kafka_scanner import execute as kafka_execute
-        kafka_sources = (expanded_config or {}).get('sources', {}).get('kafka', {})
         all_findings = []
-        for src_name, cfg in kafka_sources.items():
+        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), f"kafka:{src_name}"):
+            if scanner_state.check_stop():
+                print(f"🛑 Kafka scan stopped after {src_name}")
+                break
             emit_event({'type': 'scan_source', 'source': f'kafka:{src_name}', 'timestamp': datetime.now().isoformat()})
             try:
                 findings = kafka_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
                 all_findings.extend(findings)
+                scanner_state.complete_source(f"kafka:{src_name}", len(findings))
             except Exception as e:
                 print(f"  [kafka] Error scanning {src_name}: {e}")
         with open(output_file, 'w') as f:
             json.dump(all_findings, f, indent=2)
-        print(f"✅ kafka completed: {output_file}")
+        print(f"✅ kafka completed: {len(all_findings)} findings")
         return True
 
+    # Oracle: handled natively in Python
+    if source_type == 'oracle':
+        from oracle_scanner import execute as oracle_execute
+        all_findings = []
+        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), f"oracle:{src_name}"):
+            if scanner_state.check_stop():
+                print(f"🛑 Oracle scan stopped after {src_name}")
+                break
+            emit_event({'type': 'scan_source', 'source': f'oracle:{src_name}', 'timestamp': datetime.now().isoformat()})
+            try:
+                findings = oracle_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
+                all_findings.extend(findings)
+                scanner_state.complete_source(f"oracle:{src_name}", len(findings))
+            except Exception as e:
+                print(f"  [oracle] Error scanning {src_name}: {e}")
+        with open(output_file, 'w') as f:
+            json.dump(all_findings, f, indent=2)
+        print(f"✅ oracle completed: {len(all_findings)} findings")
+        return True
+
+    # Para otros tipos (mysql, etc) usar hawk_scanner CLI
     emit_event({"type": "scan_source", "source": source_type, "timestamp": datetime.now().isoformat()})
 
-    # Prepare compatible files for hawk_scanner
+    # Prepare compatible files for hawk_scanner - pero solo con los sources seleccionados
     compat_fingerprint = prepare_fingerprint_for_scanner()
-    compat_connection = prepare_connection_for_scanner(config=expanded_config)
+    
+    # Crear connection file temporal solo con los sources seleccionados
+    temp_connection = f"/tmp/connection_compat_{source_type}.yml"
+    output_data = {'sources': {source_type: sources_to_scan}}
+    with open(temp_connection, 'w') as f:
+        yaml.dump(output_data, f, default_flow_style=False, allow_unicode=True)
 
     cmd = [
         "hawk_scanner",
         source_type,
-        "--connection", compat_connection,
+        "--connection", temp_connection,
         "--fingerprint", compat_fingerprint,
         "--json", output_file
     ]
 
     try:
         result = subprocess.run(cmd, capture_output=True, text=True)
+        if scanner_state.check_stop():
+            print(f"🛑 {source_type} scan was stopped")
+            return False
         if result.returncode == 0:
+            # Contar findings
+            try:
+                with open(output_file, 'r') as f:
+                    findings = json.load(f)
+                    count = len(findings) if isinstance(findings, list) else sum(len(v) for v in findings.values())
+                    scanner_state.complete_source(source_type, count)
+            except:
+                scanner_state.complete_source(source_type, 0)
             print(f"✅ {source_type} completed: {output_file}")
             return True
         else:
@@ -315,6 +416,10 @@ def display_findings(results):
                 print(f"      Path: {finding.get('file_path', 'N/A')}")
             elif finding.get('data_source') == 'kafka':
                 print(f"      Topic: {finding.get('topic')}  Partition: {finding.get('partition')}  Offset: {finding.get('offset')}")
+            elif finding.get('data_source') == 'oracle':
+                print(f"      Schema: {finding.get('schema', 'N/A')}")
+                print(f"      Table: {finding.get('table', 'N/A')}")
+                print(f"      Column: {finding.get('column', 'N/A')}")
 
             matches = finding.get('matches', [])
             if matches:
@@ -417,6 +522,15 @@ if __name__ == "__main__":
         emit_event({"type": "error", "message": "No sources configured"})
         sys.exit(1)
 
+    # Parse selected sources from --selected-sources (JSON dict)
+    selected_sources = None
+    if args.selected_sources:
+        try:
+            selected_sources = json.loads(args.selected_sources)
+            print(f"📋 Selected instances per type: {selected_sources}")
+        except json.JSONDecodeError as e:
+            print(f"⚠️  Invalid selected_sources JSON: {e}")
+    
     # Filter sources if specified via --sources flag
     sources_to_scan = list(sources_config.keys())
     if args.sources:
@@ -426,32 +540,64 @@ if __name__ == "__main__":
             print("❌ No valid sources found to scan")
             emit_event({"type": "error", "message": "No valid sources found to scan"})
             sys.exit(1)
-        print(f"📋 Selected sources: {', '.join(sources_to_scan)}")
+        print(f"📋 Selected source types: {', '.join(sources_to_scan)}")
+    
+    # Inicializar estado del scanner
+    scan_id = args.scan_id or f"manual_{timestamp}"
+    scanner_state.start_scan(scan_id, sources_to_scan)
 
     # Emit start event AFTER filtering so sources reflects what will actually be scanned
     emit_event({
         "type": "start",
         "sources": sources_to_scan,
+        "scan_id": scan_id,
         "timestamp": datetime.now().isoformat()
     })
 
     # 1. SCAN - run hawk_scanner per source (in parallel)
     scan_results = {}
     any_success = False
+    stopped_by_user = False
 
     def _scan_one(source_type):
         output_file = f"{RESULTS_DIR}/{source_type}_{timestamp}.json"
-        ok = run_scan(source_type, output_file, expanded_config=expanded_config)
+        ok = run_scan(source_type, output_file, expanded_config=expanded_config, selected_sources=selected_sources)
         return source_type, output_file, ok
 
     with ThreadPoolExecutor(max_workers=len(sources_to_scan)) as pool:
-        futures = [pool.submit(_scan_one, s) for s in sources_to_scan]
+        futures = {pool.submit(_scan_one, s): s for s in sources_to_scan}
         for fut in as_completed(futures):
+            # Check if stop was requested
+            if scanner_state.is_stop_requested():
+                stopped_by_user = True
+                print("🛑 Stop requested, waiting for pending tasks...")
+                # Cancel remaining futures
+                for f in futures:
+                    f.cancel()
+                break
+            
             src, out, ok = fut.result()
             if ok:
                 scan_results[src] = out
                 any_success = True
 
+    # Si se detuvo por el usuario, marcar como stopped
+    if stopped_by_user:
+        scanner_state.mark_stopped()
+        emit_event({"type": "stopped", "message": "Scan stopped by user"})
+        print("\n🛑 Scan stopped by user")
+    elif any_success:
+        scanner_state.mark_completed()
+    
+    # Si no hubo éxito y no fue detenido por usuario, es error
+    if not any_success and not stopped_by_user:
+        scanner_state.mark_error()
+        emit_event({"type": "error", "message": "No scans succeeded"})
+        emit_event({"type": "done", "status": "failed"})
+        print("\n❌ No scans succeeded")
+        sys.exit(1)
+
+    # Si se detuvo el scan pero hay resultados parciales, procesarlos
     if any_success:
         results = consolidate_results(scan_results, consolidated_output)
 
@@ -476,6 +622,11 @@ if __name__ == "__main__":
         reopen_count = 0
 
         for alert_hash, findings_group in findings_by_hash.items():
+            # Check stop during processing
+            if scanner_state.check_stop():
+                print("🛑 Stopping processing due to user request")
+                break
+                
             representative_finding = findings_group[0]
 
             # Consolidate all matches
@@ -535,7 +686,8 @@ if __name__ == "__main__":
             "type": "summary",
             "total": len(unique_findings),
             "new": len(new_alerts),
-            "duration": round(duration, 1)
+            "duration": round(duration, 1),
+            "stopped": stopped_by_user
         })
 
         with open(latest_output, 'w') as f:
@@ -546,49 +698,59 @@ if __name__ == "__main__":
         generate_final_summary(results, summary_output, stats_final, 0, False)
 
         # 6. NOTIFICATIONS — fast channels (SMTP, Slack, Teams, Webhook)
-        print(f"\n{'='*70}")
-        print("📨 Sending notifications...")
-        print(f"{'='*70}")
+        if not stopped_by_user:  # Solo enviar notificaciones si no se detuvo manualmente
+            print(f"\n{'='*70}")
+            print("📨 Sending notifications...")
+            print(f"{'='*70}")
 
-        expanded_conn_file = prepare_expanded_connection(config=expanded_config)
-        notifier = NotificationManager(config_path=expanded_conn_file)
-        notif_results = notifier.send_fast_channels(summary_data, stats, new_alerts)
-        for ch, res in notif_results.items():
-            ch_status = res.get('status', 'unknown')
-            ch_reason = res.get('reason')
-            print(f"   • {ch}: {ch_status}" + (f" ({ch_reason})" if ch_reason else ""))
-            emit_event({
-                "type": "notify",
-                "channel": ch,
-                "status": ch_status,
-                "reason": ch_reason,
-                "timestamp": datetime.now().isoformat()
-            })
+            expanded_conn_file = prepare_expanded_connection(config=expanded_config)
+            notifier = NotificationManager(config_path=expanded_conn_file)
+            notif_results = notifier.send_fast_channels(summary_data, stats, new_alerts)
+            for ch, res in notif_results.items():
+                ch_status = res.get('status', 'unknown')
+                ch_reason = res.get('reason')
+                print(f"   • {ch}: {ch_status}" + (f" ({ch_reason})" if ch_reason else ""))
+                emit_event({
+                    "type": "notify",
+                    "channel": ch,
+                    "status": ch_status,
+                    "reason": ch_reason,
+                    "timestamp": datetime.now().isoformat()
+                })
 
-        # 7. THEHIVE — runs synchronously so "done" only emits after all cases are created
-        def _run_thehive_background():
-            emit_event({"type": "thehive_start", "timestamp": datetime.now().isoformat()})
-            try:
-                cases = notifier.send_thehive_channel(summary_data, stats, new_alerts, alert_mgr=alert_mgr)
-                emit_event({"type": "thehive_done", "cases": cases, "timestamp": datetime.now().isoformat()})
-                print(f"[thehive] Background: {cases} case(s) created/synced")
-            except Exception as e:
-                emit_event({"type": "thehive_done", "cases": 0, "error": str(e), "timestamp": datetime.now().isoformat()})
-                print(f"[thehive] Background error: {e}")
+            # 7. THEHIVE — runs synchronously so "done" only emits after all cases are created
+            def _run_thehive_background():
+                emit_event({"type": "thehive_start", "timestamp": datetime.now().isoformat()})
+                try:
+                    cases = notifier.send_thehive_channel(summary_data, stats, new_alerts, alert_mgr=alert_mgr)
+                    emit_event({"type": "thehive_done", "cases": cases, "timestamp": datetime.now().isoformat()})
+                    print(f"[thehive] Background: {cases} case(s) created/synced")
+                except Exception as e:
+                    emit_event({"type": "thehive_done", "cases": 0, "error": str(e), "timestamp": datetime.now().isoformat()})
+                    print(f"[thehive] Background error: {e}")
 
-        thehive_thread = threading.Thread(target=_run_thehive_background, daemon=False)
-        thehive_thread.start()
-        thehive_thread.join(timeout=120)  # wait up to 2 min; done emitted after
+            thehive_thread = threading.Thread(target=_run_thehive_background, daemon=False)
+            thehive_thread.start()
+            thehive_thread.join(timeout=120)  # wait up to 2 min; done emitted after
+        else:
+            print("\n⏹️  Notifications skipped - scan was stopped by user")
 
         # 8. DONE — emitted last so the UI marks completion after TheHive finishes
-        emit_event({"type": "done", "status": "completed"})
+        final_status = "stopped" if stopped_by_user else "completed"
+        emit_event({"type": "done", "status": final_status})
 
-        print(f"\n{'='*70}")
-        print(f"✅ Scan completed successfully")
-        print(f"📁 Results saved in: {ALERTS_DIR}/")
-        print(f"{'='*70}\n")
+        if stopped_by_user:
+            print(f"\n{'='*70}")
+            print(f"⏹️  Scan stopped by user")
+            print(f"📁 Partial results saved in: {ALERTS_DIR}/")
+            print(f"{'='*70}\n")
+        else:
+            print(f"\n{'='*70}")
+            print(f"✅ Scan completed successfully")
+            print(f"📁 Results saved in: {ALERTS_DIR}/")
+            print(f"{'='*70}\n")
     else:
-        emit_event({"type": "error", "message": "No scans succeeded"})
-        emit_event({"type": "done", "status": "failed"})
-        print("\n❌ No scans succeeded")
-        exit(1)
+        emit_event({"type": "done", "status": "stopped"})
+        print(f"\n{'='*70}")
+        print(f"⏹️  Scan stopped - no results")
+        print(f"{'='*70}\n")

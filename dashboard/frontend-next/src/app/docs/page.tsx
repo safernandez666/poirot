@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import {
   Database, Cloud, Radio, HardDrive, BookOpen,
   Terminal, AlertTriangle, CheckCircle, ChevronRight,
-  ExternalLink, Server,
+  ExternalLink, Server, CircleDot,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -86,6 +86,7 @@ function FieldRow({ name, type, req, desc }: { name: string; type: string; req?:
 const NAV = [
   { id: "getting-started", label: "Getting Started",       icon: <BookOpen className="h-3.5 w-3.5" /> },
   { id: "mysql",           label: "MySQL",                  icon: <Server className="h-3.5 w-3.5" /> },
+  { id: "oracle",          label: "Oracle DB",              icon: <CircleDot className="h-3.5 w-3.5" /> },
   { id: "s3",              label: "Amazon S3",              icon: <Cloud className="h-3.5 w-3.5" /> },
   { id: "kafka",           label: "Apache Kafka / MSK",     icon: <Radio className="h-3.5 w-3.5" /> },
   { id: "gdrive",          label: "Google Drive",           icon: <HardDrive className="h-3.5 w-3.5" /> },
@@ -205,6 +206,56 @@ SOURCE_MYSQL_PRODUCTION={"host":"db.internal","port":3306,"database":"appdb","us
 CREATE USER 'poirot_scanner'@'%' IDENTIFIED BY 'strong_password';
 GRANT SELECT ON mydb.* TO 'poirot_scanner'@'%';
 FLUSH PRIVILEGES;
+              `} />
+            </CardContent>
+          </Card>
+        </Section>
+
+        {/* ── ORACLE ── */}
+        <Section id="oracle" icon={<CircleDot className="h-5 w-5" />} title="Oracle Database" color="#f80000">
+          <Card>
+            <CardContent className="pt-6 space-y-5 text-sm text-muted-foreground">
+              <p>
+                Scans all accessible tables in an Oracle schema for sensitive data patterns.
+                Uses <strong>python-oracledb</strong> in Thin mode — no Oracle Instant Client required.
+              </p>
+              <table className="w-full text-sm">
+                <tbody>
+                  <FieldRow name="host"         type="string" req  desc="Oracle hostname or IP" />
+                  <FieldRow name="port"         type="number"      desc="Listener port (default: 1521)" />
+                  <FieldRow name="service_name" type="string"      desc="Oracle service name (e.g. ORCL, PDB1) — use this OR sid" />
+                  <FieldRow name="sid"          type="string"      desc="Oracle SID — alternative to service_name" />
+                  <FieldRow name="user"         type="string" req  desc="Oracle username" />
+                  <FieldRow name="password"     type="string" req  desc="Oracle password" />
+                  <FieldRow name="schema"       type="string"      desc="Schema to scan (defaults to the connecting user)" />
+                  <FieldRow name="limit_rows"   type="number"      desc="Max rows per table (default: 5000)" />
+                </tbody>
+              </table>
+              <CodeBlock code={`
+# Connect via service name (recommended)
+SOURCE_ORACLE_PROD={"host":"oracle.internal","port":1521,"service_name":"ORCL","user":"scanner","password":"s3cr3t","schema":"APP_SCHEMA","limit_rows":10000}
+
+# Connect via SID (legacy)
+SOURCE_ORACLE_XE={"host":"localhost","port":1521,"sid":"XE","user":"system","password":"oracle"}
+              `} />
+              <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400">
+                <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                <p className="text-xs">
+                  Use a dedicated read-only Oracle user. Grant only <code>CREATE SESSION</code> and{" "}
+                  <code>SELECT ANY TABLE</code> (or grant <code>SELECT</code> on individual tables).
+                </p>
+              </div>
+              <CodeBlock lang="sql" code={`
+-- Create a minimal read-only scanner user
+CREATE USER poirot_scanner IDENTIFIED BY strong_password;
+GRANT CREATE SESSION TO poirot_scanner;
+
+-- Option A: grant access to all tables (easier, less secure)
+GRANT SELECT ANY TABLE TO poirot_scanner;
+
+-- Option B: grant table-by-table (more secure)
+GRANT SELECT ON app_schema.users TO poirot_scanner;
+GRANT SELECT ON app_schema.orders TO poirot_scanner;
               `} />
             </CardContent>
           </Card>

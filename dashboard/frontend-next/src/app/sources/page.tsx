@@ -6,7 +6,7 @@ import {
   Database, Cloud, HardDrive, Server, Plus, Trash2,
   CheckCircle, XCircle, RefreshCw, ChevronRight, Activity,
   Shield, AlertTriangle, Settings, Terminal, Wifi, WifiOff,
-  TestTube, Loader2, Radio,
+  TestTube, Loader2, Radio, CircleDot,
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,8 @@ const SOURCE_TYPES: Record<string, { icon: React.ElementType; color: string; lab
   s3:      { icon: Cloud,     color: "#f97316", label: "Amazon S3",    description: "Object storage" },
   gdrive:  { icon: HardDrive, color: "#22c55e", label: "Google Drive", description: "Cloud storage" },
   onedrive:{ icon: Cloud,     color: "#0ea5e9", label: "OneDrive",     description: "Microsoft storage" },
-  kafka:   { icon: Radio,     color: "#ff6b35", label: "Apache Kafka", description: "Event streaming platform" },
+  kafka:   { icon: Radio,       color: "#ff6b35", label: "Apache Kafka", description: "Event streaming platform" },
+  oracle:  { icon: CircleDot,  color: "#f80000", label: "Oracle DB",    description: "Oracle relational database" },
 };
 
 const STATUS_CONFIG = {
@@ -121,6 +122,25 @@ const SOURCE_FIELDS: Record<string, FieldDef[]> = {
       showWhen: { field: "sasl_mechanism", notValue: "IAM" } },
     { name: "password",   label: "Password (SASL)", type: "password", placeholder: "••••••••",
       showWhen: { field: "sasl_mechanism", notValue: "IAM" } },
+  ],
+  oracle: [
+    { name: "host",         label: "Host",         type: "text",     placeholder: "oracle-host.example.com", required: true },
+    { name: "port",         label: "Port",         type: "number",   placeholder: "1521" },
+    { name: "service_name", label: "Service Name", type: "text",     placeholder: "ORCL",
+      showWhen: { field: "connect_via", notValue: "sid" } },
+    { name: "sid",          label: "SID",          type: "text",     placeholder: "XE",
+      showWhen: { field: "connect_via", value: "sid" } },
+    {
+      name: "connect_via", label: "Connect Via", type: "select", placeholder: "",
+      options: [
+        { value: "service_name", label: "Service Name" },
+        { value: "sid",          label: "SID" },
+      ],
+    },
+    { name: "user",         label: "Username",     type: "text",     placeholder: "system",    required: true },
+    { name: "password",     label: "Password",     type: "password", placeholder: "••••••••", required: true },
+    { name: "schema",       label: "Schema",       type: "text",     placeholder: "(defaults to username)" },
+    { name: "limit_rows",   label: "Limit Rows",   type: "number",   placeholder: "5000" },
   ],
 };
 
