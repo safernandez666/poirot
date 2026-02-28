@@ -140,6 +140,7 @@ export interface NotificationChannel {
   from_address?: string;
   from_name?: string;
   to_addresses?: string;
+  email_theme?: 'light' | 'dark_cyber';
   // Slack / Teams
   webhook_url?: string;
   // Webhook
