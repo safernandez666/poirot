@@ -121,7 +121,7 @@ def _format_severity_filter(severity_list):
 # SOURCE ENV VAR HELPERS (.env-based sources)
 # ==========================================
 
-_KNOWN_SOURCE_TYPES = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA']
+_KNOWN_SOURCE_TYPES = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE']
 
 
 def _source_env_key(source_type, name):
@@ -946,6 +946,7 @@ def add_config_source():
             'gdrive': ['credentials_file'],
             'onedrive': ['client_id', 'client_secret', 'tenant_id', 'refresh_token'],
             'kafka': ['bootstrap_servers', 'topics'],
+            'oracle': ['host', 'user', 'password'],
         }
         if source_type in required:
             missing = [f for f in required[source_type] if not source_config.get(f)]
@@ -1242,12 +1243,23 @@ def thehive_sync():
 # ==========================================
 
 # Estado global del scan (en memoria, un solo scan a la vez)
+# Import scanner state (singleton compartido con el scanner)
+import sys
+sys.path.insert(0, '/app')
+try:
+    from scanner_state import scanner_state, ScanStatus
+    SCANNER_STATE_AVAILABLE = True
+except ImportError:
+    SCANNER_STATE_AVAILABLE = False
+    print("[api] scanner_state not available, using fallback")
+
 _scan_state = {
     'running': False,
     'started_at': None,
     'result': None,   # {status, returncode, message}
     'logs': [],        # log lines in real time
     'current_scan_id': None,
+    'stop_requested': False,
 }
 _scan_lock = threading.Lock()
 
@@ -1255,10 +1267,18 @@ _scan_lock = threading.Lock()
 _scan_events = {}
 
 
-def _run_scan_background(docker_path, sources=None, scan_id=None):
+def _run_scan_background(docker_path, sources=None, scan_id=None, selected_sources=None):
     """Run the scanner in a background thread, update _scan_state and DB."""
     global _scan_state
     start_time = datetime.now()
+    
+    # Update scanner_state singleton if available
+    if SCANNER_STATE_AVAILABLE:
+        try:
+            scanner_state.start_scan(scan_id, sources)
+        except Exception as e:
+            print(f"[api] Error initializing scanner_state: {e}")
+    
     try:
         # Inject all .env vars into scanner so connection.yml expansion works
         # (covers SOURCE_*, SMTP_*, THEHIVE_*, SLACK_*, OLLAMA_*, etc.)
@@ -1282,6 +1302,13 @@ def _run_scan_background(docker_path, sources=None, scan_id=None):
         ]
         if sources:
             cmd.extend(['--sources', ','.join(sources)])
+        if selected_sources:
+            cmd.extend(['--selected-sources', json.dumps(selected_sources)])
+        if scan_id:
+            cmd.extend(['--scan-id', scan_id])
+        
+        print(f"[scan] Running: {' '.join(cmd)}")
+        
         process = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -1384,7 +1411,7 @@ def _run_scan_background(docker_path, sources=None, scan_id=None):
                 pass
 
 
-def _start_scan(docker_path, sources=None):
+def _start_scan(docker_path, sources=None, selected_sources=None):
     """Helper: set scan state and launch background thread with a new scan_id."""
     global _scan_state
     scan_id = uuid.uuid4().hex
@@ -1394,13 +1421,18 @@ def _start_scan(docker_path, sources=None):
         _scan_state['result'] = None
         _scan_state['logs'] = []
         _scan_state['current_scan_id'] = scan_id
+        _scan_state['stop_requested'] = False
 
-    # Insert into scan_runs DB
+    # Insert into scan_runs DB (include selected_sources if provided)
     try:
         conn = sqlite3.connect(DB_PATH)
+        sources_data = {
+            'types': sources or [],
+            'selected': selected_sources or {}
+        }
         conn.execute(
             'INSERT OR IGNORE INTO scan_runs (scan_id, status, sources) VALUES (?, ?, ?)',
-            (scan_id, 'running', json.dumps(sources or []))
+            (scan_id, 'running', json.dumps(sources_data))
         )
         conn.commit()
         conn.close()
@@ -1409,7 +1441,7 @@ def _start_scan(docker_path, sources=None):
 
     thread = threading.Thread(
         target=_run_scan_background,
-        args=(docker_path, sources, scan_id),
+        args=(docker_path, sources, scan_id, selected_sources),
         daemon=True
     )
     thread.start()
@@ -1474,10 +1506,48 @@ def scanner_run():
 
     data = request.get_json() or {}
     sources = data.get('sources')  # Optional list: ['mysql', 's3']
+    selected_sources = data.get('selected_sources')  # Optional dict: {'mysql': ['prod'], 's3': ['bucket1']}
 
-    scan_id = _start_scan(docker_path, sources)
+    scan_id = _start_scan(docker_path, sources, selected_sources)
     source_msg = f" ({', '.join(sources)})" if sources else ""
     return jsonify({'status': 'started', 'scan_id': scan_id, 'message': f'Scan started{source_msg}'})
+
+
+@app.route('/api/scanner/stop', methods=['POST'])
+def scanner_stop():
+    """Request to stop the current scan."""
+    global _scan_state
+    
+    with _scan_lock:
+        if not _scan_state['running']:
+            return jsonify({
+                'status': 'not_running',
+                'message': 'No scan is currently running'
+            }), 400
+        
+        # Mark stop requested
+        _scan_state['stop_requested'] = True
+        scan_id = _scan_state.get('current_scan_id')
+    
+    # Try to use scanner_state singleton if available (for graceful stop)
+    if SCANNER_STATE_AVAILABLE:
+        try:
+            success = scanner_state.request_stop()
+            if success:
+                return jsonify({
+                    'status': 'stopping',
+                    'scan_id': scan_id,
+                    'message': 'Stop requested, scan will terminate gracefully'
+                })
+        except Exception as e:
+            print(f"[api] Error requesting stop via scanner_state: {e}")
+    
+    # Fallback: just mark stop requested
+    return jsonify({
+        'status': 'stopping',
+        'scan_id': scan_id,
+        'message': 'Stop requested'
+    })
 
 
 @app.route('/api/scanner/status', methods=['GET'])
@@ -1486,14 +1556,26 @@ def scanner_status():
     since = request.args.get('since', 0, type=int)
     with _scan_lock:
         new_logs = _scan_state['logs'][since:]
-        return jsonify({
+        
+        # Build response
+        response = {
             'running': _scan_state['running'],
             'started_at': _scan_state['started_at'],
             'result': _scan_state['result'],
             'logs': new_logs,
             'total_logs': len(_scan_state['logs']),
             'scan_id': _scan_state.get('current_scan_id'),
-        })
+            'stop_requested': _scan_state.get('stop_requested', False),
+        }
+        
+        # Add scanner_state info if available
+        if SCANNER_STATE_AVAILABLE:
+            try:
+                response['scan_status'] = scanner_state.to_dict()
+            except Exception:
+                pass
+        
+        return jsonify(response)
 
 
 @app.route('/api/scanner/stream', methods=['GET'])
@@ -1767,6 +1849,15 @@ def sources_health():
                         entry['message'] = f'Broker reachable: {bootstrap_servers}'
                     except Exception as kafka_err:
                         entry['message'] = str(kafka_err)
+                elif source_type == 'oracle':
+                    host = resolve_host(cfg.get('host', 'localhost'))
+                    port = int(cfg.get('port', 1521))
+                    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    s.settimeout(3)
+                    s.connect((host, port))
+                    s.close()
+                    entry['status'] = 'connected'
+                    entry['message'] = f'{host}:{port} reachable'
                 else:
                     entry['message'] = 'Type not supported for health check'
             except Exception as e:
@@ -1800,6 +1891,7 @@ NOTIFICATION_ENV_MAP = {
         'from_name': 'SMTP_FROM_NAME',
         'to_addresses': 'SMTP_TO_ADDRESSES',
         'severity_filter': 'SMTP_SEVERITY_FILTER',
+        'email_theme': 'SMTP_EMAIL_THEME',
     },
     'teams': {
         'enabled': 'TEAMS_ENABLED',
