@@ -26,8 +26,8 @@ services:
 
   dashboard:
     build:
-      context: ./dashboard
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: dashboard/Dockerfile
     container_name: hawk-dashboard
     extra_hosts:
       - "host.docker.internal:host-gateway"
