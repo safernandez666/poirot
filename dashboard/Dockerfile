@@ -21,9 +21,8 @@ RUN npm run build
 # ============================================
 FROM nginx:alpine
 
-# Install Python and docker-cli (docker-cli optional — may not exist on Render)
-RUN apk add --no-cache python3 py3-pip docker-cli || \
-    apk add --no-cache python3 py3-pip
+# Install Python and docker-cli
+RUN apk add --no-cache python3 py3-pip docker-cli
 
 # Create virtualenv
 RUN python3 -m venv /opt/venv

@@ -9,11 +9,6 @@ if [ -d /app/scanner ]; then
     [ -d /app/data ] && ln -sf /app/data /app/scanner/data
 fi
 
-# Render.com: dynamic nginx port
-if [ -n "$PORT" ] && [ "$PORT" != "80" ]; then
-    sed -i "s/listen 80;/listen $PORT;/" /etc/nginx/conf.d/default.conf
-fi
-
 # Iniciar la API en background
 cd /app
 python api.py &
