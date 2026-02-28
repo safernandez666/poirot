@@ -187,11 +187,18 @@ export async function runScanner() {
   });
 }
 
-export async function runScan(sources: string[] = []) {
+export async function runScan(sources: string[] = [], selectedSources?: Record<string, string[]>) {
   return fetcher<{ message: string; scan_id: string }>(`${API_BASE}/scanner/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sources }),
+    body: JSON.stringify({ sources, selected_sources: selectedSources }),
+  });
+}
+
+export async function stopScan() {
+  return fetcher<{ status: string; scan_id: string; message: string }>(`${API_BASE}/scanner/stop`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
   });
 }
 

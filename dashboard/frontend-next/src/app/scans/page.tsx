@@ -25,6 +25,7 @@ import {
   ChevronRight,
   Layers,
   Bug,
+  Square,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -37,6 +38,7 @@ import {
   useScanStatus,
   useSources,
   runScan,
+  stopScan,
   useScanStream,
 } from "@/hooks/use-api";
 import { toast } from "sonner";
@@ -552,8 +554,10 @@ function ScanHistoryTable({
 }
 
 // ============================================================================
-// NEW SOURCE SELECTOR MODAL - Cyber Style
+// NEW SOURCE SELECTOR MODAL - Cyber Style (With Instance Selection)
 // ============================================================================
+
+type SelectedSourcesMap = Record<string, string[]>; // { mysql: ['prod', 'dev'], s3: ['bucket1'] }
 
 function SourceSelectorModal({
   open,
@@ -562,37 +566,88 @@ function SourceSelectorModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onStart: (sources: string[]) => void;
+  onStart: (sourceTypes: string[], selectedSources: SelectedSourcesMap) => void;
 }) {
   const { data: sourcesData, loading } = useSources();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectedTypes, setSelectedTypes] = useState<Set<string>>(new Set());
+  const [selectedInstances, setSelectedInstances] = useState<SelectedSourcesMap>({});
   const [selectAll, setSelectAll] = useState(true);
+  const [expandedType, setExpandedType] = useState<string | null>(null);
 
   const sources = sourcesData?.sources || [];
   const sourceTypes = Array.from(new Set(sources.map((s) => s.type)));
 
-  const toggleSource = (type: string) => {
+  // Get instances for a type
+  const getInstances = (type: string) => sources.filter((s) => s.type === type);
+
+  const toggleSourceType = (type: string) => {
     setSelectAll(false);
-    setSelected((prev) => {
+    setSelectedTypes((prev) => {
       const next = new Set(prev);
-      if (next.has(type)) next.delete(type);
-      else next.add(type);
+      if (next.has(type)) {
+        next.delete(type);
+        // Also clear instances for this type
+        setSelectedInstances((inst) => ({ ...inst, [type]: [] }));
+      } else {
+        next.add(type);
+        // Default: select all instances
+        const allInstances = getInstances(type).map((s) => s.name);
+        setSelectedInstances((inst) => ({ ...inst, [type]: allInstances }));
+        setExpandedType(type);
+      }
       return next;
     });
   };
 
+  const toggleInstance = (type: string, name: string) => {
+    setSelectedInstances((prev) => {
+      const current = prev[type] || [];
+      const next = current.includes(name)
+        ? current.filter((n) => n !== name)
+        : [...current, name];
+      return { ...prev, [type]: next };
+    });
+  };
+
+  const isInstanceSelected = (type: string, name: string) => {
+    return selectedInstances[type]?.includes(name) ?? false;
+  };
+
   const handleStart = () => {
-    onStart(selectAll ? [] : Array.from(selected));
+    if (selectAll) {
+      onStart([], {});
+    } else {
+      const types = Array.from(selectedTypes);
+      // Filter selectedInstances to only include selected types
+      const instances: SelectedSourcesMap = {};
+      types.forEach((type) => {
+        if (selectedInstances[type]?.length > 0) {
+          instances[type] = selectedInstances[type];
+        }
+      });
+      onStart(types, instances);
+    }
     onClose();
-    setSelected(new Set());
+    handleReset();
+  };
+
+  const handleReset = () => {
+    setSelectedTypes(new Set());
+    setSelectedInstances({});
     setSelectAll(true);
+    setExpandedType(null);
   };
 
   const handleClose = () => {
     onClose();
-    setSelected(new Set());
-    setSelectAll(true);
+    handleReset();
   };
+
+  const canStart = selectAll || (selectedTypes.size > 0 && 
+    Array.from(selectedTypes).every((type) => 
+      (selectedInstances[type]?.length || 0) > 0
+    )
+  );
 
   return (
     <AnimatePresence>
@@ -652,7 +707,7 @@ function SourceSelectorModal({
                 <motion.button
                   whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.99 }}
-                  onClick={() => { setSelectAll(true); setSelected(new Set()); }}
+                  onClick={() => { setSelectAll(true); setSelectedTypes(new Set()); setSelectedInstances({}); }}
                   className={`
                     w-full flex items-center gap-4 p-4 rounded-xl border-2 transition-all relative overflow-hidden
                     ${selectAll 
@@ -685,7 +740,7 @@ function SourceSelectorModal({
                   <div className="h-px flex-1 bg-cyber-border" />
                 </div>
 
-                {/* Source List */}
+                {/* Source List with Instances */}
                 {loading ? (
                   <div className="space-y-2">
                     {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
@@ -697,48 +752,111 @@ function SourceSelectorModal({
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {sourceTypes.map((type, index) => (
-                      <motion.button
-                        key={type}
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: index * 0.05 }}
-                        whileHover={{ scale: 1.01 }}
-                        whileTap={{ scale: 0.99 }}
-                        onClick={() => toggleSource(type)}
-                        className={`
-                          w-full flex items-center gap-4 p-4 rounded-xl border-2 transition-all
-                          ${!selectAll && selected.has(type) 
-                            ? "border-cyber-cyan bg-cyber-cyan/5" 
-                            : "border-cyber-border/50 hover:border-cyber-cyan/30 bg-cyber-dark/30"
-                          }
-                        `}
-                      >
-                        <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${
-                          !selectAll && selected.has(type) 
-                            ? "border-cyber-cyan bg-cyber-cyan" 
-                            : "border-cyber-border"
-                        }`}>
-                          {!selectAll && selected.has(type) && <CheckCircle className="h-4 w-4 text-black" />}
-                        </div>
-                        <div className="p-2 rounded-lg bg-cyber-dark border border-cyber-border">
-                          <Database className="h-4 w-4 text-muted-foreground" />
-                        </div>
-                        <div className="flex-1 text-left">
-                          <div className="font-mono uppercase font-semibold">{type}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {sources.filter((s) => s.type === type).length} source(s)
-                          </div>
-                        </div>
-                        {!selectAll && selected.has(type) && (
-                          <motion.div
-                            initial={{ scale: 0 }}
-                            animate={{ scale: 1 }}
-                            className="w-2 h-2 rounded-full bg-cyber-cyan shadow-[0_0_8px_rgba(0,240,255,0.8)]"
-                          />
-                        )}
-                      </motion.button>
-                    ))}
+                    {sourceTypes.map((type, index) => {
+                      const instances = getInstances(type);
+                      const isTypeSelected = selectedTypes.has(type);
+                      const selectedCount = selectedInstances[type]?.length || 0;
+                      
+                      return (
+                        <motion.div
+                          key={type}
+                          initial={{ opacity: 0, x: -20 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: index * 0.05 }}
+                          className={`
+                            rounded-xl border-2 transition-all overflow-hidden
+                            ${!selectAll && isTypeSelected 
+                              ? "border-cyber-cyan bg-cyber-cyan/5" 
+                              : "border-cyber-border/50 bg-cyber-dark/30"
+                            }
+                          `}
+                        >
+                          {/* Type Header */}
+                          <button
+                            onClick={() => toggleSourceType(type)}
+                            className="w-full flex items-center gap-4 p-4 hover:bg-cyber-dark/30 transition-colors"
+                          >
+                            <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${
+                              !selectAll && isTypeSelected 
+                                ? "border-cyber-cyan bg-cyber-cyan" 
+                                : "border-cyber-border"
+                            }`}>
+                              {!selectAll && isTypeSelected && <CheckCircle className="h-4 w-4 text-black" />}
+                            </div>
+                            <div className="p-2 rounded-lg bg-cyber-dark border border-cyber-border">
+                              <Database className="h-4 w-4 text-muted-foreground" />
+                            </div>
+                            <div className="flex-1 text-left">
+                              <div className="font-mono uppercase font-semibold">{type}</div>
+                              <div className="text-xs text-muted-foreground">
+                                {isTypeSelected 
+                                  ? `${selectedCount}/${instances.length} selected`
+                                  : `${instances.length} source(s)`
+                                }
+                              </div>
+                            </div>
+                            {!selectAll && isTypeSelected && (
+                              <motion.div
+                                initial={{ scale: 0 }}
+                                animate={{ scale: 1 }}
+                                className="w-2 h-2 rounded-full bg-cyber-cyan shadow-[0_0_8px_rgba(0,240,255,0.8)]"
+                              />
+                            )}
+                          </button>
+                          
+                          {/* Instances List */}
+                          <AnimatePresence>
+                            {isTypeSelected && (
+                              <motion.div
+                                initial={{ height: 0, opacity: 0 }}
+                                animate={{ height: "auto", opacity: 1 }}
+                                exit={{ height: 0, opacity: 0 }}
+                                className="border-t border-cyber-border/50 bg-cyber-dark/50"
+                              >
+                                <div className="p-3 space-y-1">
+                                  <div className="text-xs text-muted-foreground uppercase tracking-wider mb-2 px-2">
+                                    Select instances:
+                                  </div>
+                                  {instances.map((inst) => (
+                                    <button
+                                      key={inst.name}
+                                      onClick={() => toggleInstance(type, inst.name)}
+                                      className={`
+                                        w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all
+                                        ${isInstanceSelected(type, inst.name)
+                                          ? "bg-cyber-cyan/10 text-cyber-cyan"
+                                          : "text-muted-foreground hover:bg-cyber-dark"
+                                        }
+                                      `}
+                                    >
+                                      <div className={`w-4 h-4 rounded border flex items-center justify-center transition-all ${
+                                        isInstanceSelected(type, inst.name)
+                                          ? "border-cyber-cyan bg-cyber-cyan"
+                                          : "border-cyber-border"
+                                      }`}>
+                                        {isInstanceSelected(type, inst.name) && <CheckCircle className="h-3 w-3 text-black" />}
+                                      </div>
+                                      <span className="flex-1 text-left">{inst.name}</span>
+                                      {inst.status && (
+                                        <Badge variant="outline" className={`
+                                          text-[10px] ${
+                                            inst.status === 'connected' 
+                                              ? 'text-green-400 border-green-500/30' 
+                                              : 'text-amber-400 border-amber-500/30'
+                                          }
+                                        `}>
+                                          {inst.status}
+                                        </Badge>
+                                      )}
+                                    </button>
+                                  ))}
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </motion.div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -751,7 +869,7 @@ function SourceSelectorModal({
                 <Button
                   className="flex-1"
                   onClick={handleStart}
-                  disabled={!selectAll && selected.size === 0}
+                  disabled={!canStart}
                   leftIcon={<Zap className="h-4 w-4" />}
                 >
                   Start Scan
@@ -790,15 +908,24 @@ export default function ScansPage() {
     }
   }, [scanStatus?.running, scanStatus?.scan_id]);
 
-  const handleStartScan = async (sources: string[]) => {
+  const handleStartScan = async (sourceTypes: string[], selectedInstances: SelectedSourcesMap) => {
     try {
       completeCalledRef.current = false;
-      const result = await runScan(sources);
+      const result = await runScan(sourceTypes, selectedInstances);
       setCurrentScanId(result.scan_id);
       setRunning(true);
       toast.success("Scan started successfully");
     } catch {
       toast.error("Failed to start scan");
+    }
+  };
+
+  const handleStopScan = async () => {
+    try {
+      await stopScan();
+      toast.success("Stop requested - scan will terminate gracefully");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to stop scan");
     }
   };
 
@@ -845,6 +972,15 @@ export default function ScansPage() {
             >
               Refresh
             </Button>
+            {running && (
+              <Button
+                variant="destructive"
+                leftIcon={<Square className="h-4 w-4" />}
+                onClick={handleStopScan}
+              >
+                Stop Scan
+              </Button>
+            )}
             <Button
               leftIcon={running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
               onClick={() => setShowSourceSelector(true)}

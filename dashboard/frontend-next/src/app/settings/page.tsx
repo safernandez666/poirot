@@ -81,7 +81,7 @@ const CHANNEL_META: Record<string, { label: string; icon: React.ElementType; col
 };
 
 // Fields with secret flag
-const CONFIG_FIELDS: Record<string, { name: string; label: string; placeholder: string; secret?: boolean; fullWidth?: boolean }[]> = {
+const CONFIG_FIELDS: Record<string, { name: string; label: string; placeholder: string; secret?: boolean; fullWidth?: boolean; type?: string; options?: { value: string; label: string }[] }[]> = {
   smtp: [
     { name: "host",         label: "SMTP Host",                    placeholder: "smtp.gmail.com" },
     { name: "port",         label: "Port",                         placeholder: "587" },
@@ -90,6 +90,10 @@ const CONFIG_FIELDS: Record<string, { name: string; label: string; placeholder: 
     { name: "from_address", label: "From Address",                 placeholder: "alerts@yourcompany.com" },
     { name: "from_name",    label: "From Name",                    placeholder: "Poirot DSPM" },
     { name: "to_addresses", label: "Recipients (comma-separated)", placeholder: "admin@example.com, sec@example.com", fullWidth: true },
+    { name: "email_theme",  label: "Email Theme",                  placeholder: "", fullWidth: true, type: "select", options: [
+      { value: "light", label: "☀️ Light Theme" },
+      { value: "dark_cyber", label: "🌙 Dark Cyber Theme" },
+    ]},
   ],
   slack: [
     { name: "webhook_url", label: "Webhook URL", placeholder: "https://hooks.slack.com/services/...", fullWidth: true },
@@ -119,7 +123,7 @@ const INTERVAL_OPTIONS = [
 function getDefaultChannel(name: string): NotificationChannel {
   const base: NotificationChannel = { enabled: false, severity_filter: ["CRITICAL", "HIGH", "MEDIUM"] };
   if (name === "thehive") return { ...base, url: "http://thehive:9000", api_key: "", create_cases: true, severity_filter: ["CRITICAL", "HIGH"] };
-  if (name === "smtp")    return { ...base, host: "", port: 587, use_tls: true, username: "", password: "", from_address: "", from_name: "", to_addresses: "", severity_filter: ["CRITICAL", "HIGH"] };
+  if (name === "smtp")    return { ...base, host: "", port: 587, use_tls: true, username: "", password: "", from_address: "", from_name: "", to_addresses: "", severity_filter: ["CRITICAL", "HIGH"], email_theme: "dark_cyber" };
   if (name === "slack" || name === "teams") return { ...base, webhook_url: "" };
   return { ...base, url: "", method: "POST", headers: { "Content-Type": "application/json" }, severity_filter: ["CRITICAL", "HIGH", "MEDIUM", "LOW"] };
 }
@@ -354,21 +358,35 @@ function NotificationCard({
                     <div key={field.name} className={field.fullWidth ? "sm:col-span-2" : ""}>
                       <label className="text-xs text-muted-foreground block mb-1.5">{field.label}</label>
                       <div className="relative">
-                        <input
-                          type={field.secret && !showSecrets[field.name] ? "password" : "text"}
-                          value={(draft as any)[field.name] ?? ""}
-                          onChange={(e) => updateField(field.name, e.target.value)}
-                          placeholder={field.placeholder}
-                          className="w-full px-3 py-2 pr-9 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50 transition-colors placeholder:text-muted-foreground/50"
-                        />
-                        {field.secret && (
-                          <button
-                            type="button"
-                            onClick={() => setShowSecrets((prev) => ({ ...prev, [field.name]: !prev[field.name] }))}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                        {field.type === "select" && field.options ? (
+                          <select
+                            value={(draft as any)[field.name] ?? "dark_cyber"}
+                            onChange={(e) => updateField(field.name, e.target.value)}
+                            className="w-full px-3 py-2 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50 transition-colors"
                           >
-                            {showSecrets[field.name] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
+                            {field.options.map((opt) => (
+                              <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <>
+                            <input
+                              type={field.secret && !showSecrets[field.name] ? "password" : "text"}
+                              value={(draft as any)[field.name] ?? ""}
+                              onChange={(e) => updateField(field.name, e.target.value)}
+                              placeholder={field.placeholder}
+                              className="w-full px-3 py-2 pr-9 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50 transition-colors placeholder:text-muted-foreground/50"
+                            />
+                            {field.secret && (
+                              <button
+                                type="button"
+                                onClick={() => setShowSecrets((prev) => ({ ...prev, [field.name]: !prev[field.name] }))}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                              >
+                                {showSecrets[field.name] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
