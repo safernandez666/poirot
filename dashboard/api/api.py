@@ -1025,11 +1025,23 @@ def get_notifications_status():
 
         results = {}
 
+        # Placeholder values that indicate the user hasn't configured yet
+        _placeholders = {'YOUR', 'your', 'example.com', 'yourcompany.com',
+                         'your-api-key-here', 'your-password', 'your-app-password',
+                         'your-email@gmail.com'}
+
+        def _is_placeholder(val):
+            """Return True if the value looks like a placeholder from .env.example."""
+            v = val.strip()
+            return any(p in v for p in _placeholders)
+
         # Slack
         if _is_true(os.environ.get('SLACK_ENABLED', 'false')):
             webhook_url = os.environ.get('SLACK_WEBHOOK_URL', '').strip()
             if not webhook_url:
                 results['slack'] = {'status': 'not_configured', 'message': 'Webhook URL not configured', 'enabled': True}
+            elif _is_placeholder(webhook_url):
+                results['slack'] = {'status': 'not_configured', 'message': 'Webhook URL has placeholder value', 'enabled': True}
             elif webhook_url.startswith('https://hooks.slack.com/'):
                 results['slack'] = {'status': 'connected', 'enabled': True}
             else:
@@ -1045,11 +1057,11 @@ def get_notifications_status():
             to_addresses = os.environ.get('SMTP_TO_ADDRESSES', '').strip()
             if not host:
                 results['email'] = {'status': 'not_configured', 'message': 'SMTP host not configured', 'enabled': True}
-            elif not username:
+            elif not username or _is_placeholder(username):
                 results['email'] = {'status': 'not_configured', 'message': 'SMTP username not configured', 'enabled': True}
-            elif not password:
+            elif not password or _is_placeholder(password):
                 results['email'] = {'status': 'not_configured', 'message': 'SMTP password not configured', 'enabled': True}
-            elif not to_addresses:
+            elif not to_addresses or _is_placeholder(to_addresses):
                 results['email'] = {'status': 'not_configured', 'message': 'Recipient addresses not configured', 'enabled': True}
             else:
                 results['email'] = {'status': 'connected', 'enabled': True}
@@ -1061,6 +1073,8 @@ def get_notifications_status():
             webhook_url = os.environ.get('TEAMS_WEBHOOK_URL', '').strip()
             if not webhook_url:
                 results['teams'] = {'status': 'not_configured', 'message': 'Webhook URL not configured', 'enabled': True}
+            elif _is_placeholder(webhook_url):
+                results['teams'] = {'status': 'not_configured', 'message': 'Webhook URL has placeholder value', 'enabled': True}
             elif 'webhook.office.com' in webhook_url or 'outlook.office.com' in webhook_url:
                 results['teams'] = {'status': 'connected', 'enabled': True}
             else:
@@ -1073,6 +1087,8 @@ def get_notifications_status():
             url = os.environ.get('WEBHOOK_URL', '').strip()
             if not url:
                 results['webhook'] = {'status': 'not_configured', 'message': 'URL not configured', 'enabled': True}
+            elif _is_placeholder(url):
+                results['webhook'] = {'status': 'not_configured', 'message': 'URL has placeholder value', 'enabled': True}
             elif url.startswith('http://') or url.startswith('https://'):
                 results['webhook'] = {'status': 'connected', 'enabled': True}
             else:
