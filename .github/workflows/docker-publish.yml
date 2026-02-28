@@ -52,7 +52,7 @@ jobs:
       - name: Build & push dashboard
         uses: docker/build-push-action@v5
         with:
-          context: ./dashboard
+          context: .
           file: ./dashboard/Dockerfile
           platforms: linux/amd64
           push: true
