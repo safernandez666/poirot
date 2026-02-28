@@ -385,14 +385,26 @@ def get_stats():
         ''')
         thehive_stats = {row['thehive_status'] or 'Unknown': row['count'] for row in cursor.fetchall()}
         
-        # Calcular Data Risk Score (CRITICAL×10 + HIGH×5 + MEDIUM×2 + LOW×1, capped at 100)
-        raw_risk = (
-            by_severity.get('CRITICAL', 0) * 10 +
-            by_severity.get('HIGH', 0) * 5 +
-            by_severity.get('MEDIUM', 0) * 2 +
-            by_severity.get('LOW', 0) * 1
-        )
-        risk_score = min(100, raw_risk)
+        # Calcular Data Risk Score
+        # Componente 1: distribución de severidad ponderada (0-80)
+        #   Refleja QUÉ TAN GRAVES son las alertas, no cuántas hay.
+        #   CRITICAL=50%, HIGH=30%, MEDIUM=15%, LOW=5% del peso
+        if total > 0:
+            weighted = (
+                (by_severity.get('CRITICAL', 0) / total) * 100 * 0.50 +
+                (by_severity.get('HIGH',     0) / total) * 100 * 0.30 +
+                (by_severity.get('MEDIUM',   0) / total) * 100 * 0.15 +
+                (by_severity.get('LOW',      0) / total) * 100 * 0.05
+            )
+        else:
+            weighted = 0
+
+        # Componente 2: penalización por volumen absoluto (0-20)
+        #   log10 crece despacio: 10 alerts→10, 100→20, 1000→20 (capped)
+        import math
+        volume_penalty = min(20, math.log10(total + 1) * 10) if total > 0 else 0
+
+        risk_score = round(min(100, weighted + volume_penalty))
         
         # Calcular Remediation Rate (cerrados / total)
         closed_count = by_status.get('CLOSED', 0)
