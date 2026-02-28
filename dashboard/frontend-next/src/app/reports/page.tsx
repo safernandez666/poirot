@@ -1,34 +1,26 @@
 "use client";
 
-import { useState } from "react";
-import { motion } from "framer-motion";
+import { useState, useRef, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
-  FileText,
-  Calendar,
-  Filter,
-  BarChart3,
-  Shield,
-  AlertTriangle,
-  ChevronRight,
-  FileSpreadsheet,
-  FileJson,
-  Eye,
-  Loader2,
-  Download,
-  Trash2,
-  CheckCircle,
-  XCircle,
-  Sparkles,
-  X,
-  RefreshCw,
+  FileText, Calendar, Filter, BarChart3, Shield, AlertTriangle,
+  FileSpreadsheet, FileJson, Loader2, Download, Trash2, CheckCircle,
+  XCircle, Sparkles, X, RefreshCw, ChevronDown, TrendingUp,
 } from "lucide-react";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { useStats, useAlerts, useReportsHistory, generateReport, downloadReport, deleteReport, generateAiAnalysis } from "@/hooks/use-api";
+import {
+  useStats, useAlerts, useReportsHistory,
+  generateReport, downloadReport, deleteReport, generateAiAnalysis,
+} from "@/hooks/use-api";
 import { toast } from "sonner";
 import type { Report } from "@/types";
 import { cn } from "@/lib/utils";
+
+// ============================================================================
+// CONSTANTS
+// ============================================================================
 
 const REPORT_TYPES = [
   {
@@ -37,6 +29,7 @@ const REPORT_TYPES = [
     description: "High-level overview with key metrics and risk assessment for management",
     icon: Shield,
     color: "#00f0ff",
+    emoji: "📊",
   },
   {
     id: "alerts",
@@ -44,13 +37,15 @@ const REPORT_TYPES = [
     description: "Detailed list of all alerts with filters and full analysis",
     icon: AlertTriangle,
     color: "#f97316",
+    emoji: "⚠️",
   },
   {
     id: "trends",
-    title: "Trend Analysis",
+    title: "Trends Analysis",
     description: "Historical trends and pattern detection over time",
-    icon: BarChart3,
+    icon: TrendingUp,
     color: "#a855f7",
+    emoji: "📈",
   },
   {
     id: "compliance",
@@ -58,12 +53,13 @@ const REPORT_TYPES = [
     description: "PCI-DSS, PII and data protection compliance status",
     icon: FileText,
     color: "#22c55e",
+    emoji: "✅",
   },
 ] as const;
 
 const DATE_RANGES = [
   { id: "24h", label: "Last 24h" },
-  { id: "7d", label: "Last 7 days" },
+  { id: "7d",  label: "Last 7 days" },
   { id: "30d", label: "Last 30 days" },
   { id: "90d", label: "Last 90 days" },
 ];
@@ -93,10 +89,153 @@ function formatDate(iso: string): string {
   });
 }
 
-function ReportTypeLabel({ type }: { type: string }) {
-  const rt = REPORT_TYPES.find(r => r.id === type);
-  return <span>{rt?.title ?? type}</span>;
+// ============================================================================
+// REPORT TYPE CARD WITH GENERATE DROPDOWN
+// ============================================================================
+
+function ReportTypeCard({
+  report,
+  isSelected,
+  onClick,
+  onGenerate,
+  isGenerating,
+  generatingFormat,
+  isOpen,
+  onToggleDropdown,
+}: {
+  report: typeof REPORT_TYPES[number];
+  isSelected: boolean;
+  onClick: () => void;
+  onGenerate: (format: "pdf" | "excel" | "json") => void;
+  isGenerating: boolean;
+  generatingFormat: string | null;
+  isOpen: boolean;
+  onToggleDropdown: () => void;
+}) {
+  const Icon = report.icon;
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    function handleClick(e: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        onToggleDropdown();
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [isOpen, onToggleDropdown]);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      className={cn(
+        "relative rounded-xl border transition-all duration-200 cursor-pointer group overflow-visible",
+        isSelected
+          ? "border-cyber-cyan/50 shadow-[0_0_20px_rgba(0,240,255,0.12)] bg-cyber-panel"
+          : "border-cyber-border bg-cyber-dark hover:border-cyber-cyan/25 hover:bg-cyber-panel/60"
+      )}
+      onClick={onClick}
+    >
+      {/* Top accent line */}
+      <div
+        className="absolute top-0 left-4 right-4 h-px rounded-full transition-opacity"
+        style={{ backgroundColor: report.color, opacity: isSelected ? 0.6 : 0 }}
+      />
+
+      <div className="p-5 flex flex-col gap-3">
+        {/* Icon */}
+        <div
+          className="w-11 h-11 rounded-xl flex items-center justify-center border transition-colors"
+          style={{
+            backgroundColor: isSelected ? `${report.color}20` : `${report.color}10`,
+            borderColor: `${report.color}30`,
+          }}
+        >
+          <Icon className="h-5 w-5" style={{ color: report.color }} />
+        </div>
+
+        {/* Title + desc */}
+        <div className="flex-1">
+          <h3 className={cn(
+            "font-semibold text-sm mb-1 transition-colors",
+            isSelected ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"
+          )}>
+            {report.title}
+          </h3>
+          <p className="text-xs text-muted-foreground/70 leading-relaxed line-clamp-2">
+            {report.description}
+          </p>
+        </div>
+
+        {/* Generate dropdown */}
+        <div
+          ref={dropdownRef}
+          className="relative"
+          onClick={e => e.stopPropagation()}
+        >
+          <button
+            onClick={onToggleDropdown}
+            disabled={isGenerating}
+            className={cn(
+              "w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium border transition-all",
+              isSelected
+                ? "bg-cyber-cyan/10 border-cyber-cyan/30 text-cyber-cyan hover:bg-cyber-cyan/20"
+                : "bg-cyber-dark border-cyber-border text-muted-foreground hover:text-foreground hover:border-cyber-cyan/20",
+              isGenerating && "opacity-50 cursor-not-allowed"
+            )}
+          >
+            <span className="flex items-center gap-1.5">
+              {isGenerating && generatingFormat ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Download className="h-3 w-3" />
+              )}
+              {isGenerating ? "Generating…" : "Generate"}
+            </span>
+            <ChevronDown className={cn("h-3 w-3 transition-transform", isOpen && "rotate-180")} />
+          </button>
+
+          <AnimatePresence>
+            {isOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: -4, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.97 }}
+                transition={{ duration: 0.12 }}
+                className="absolute bottom-full left-0 right-0 mb-1 z-50 rounded-lg border border-cyber-border bg-cyber-panel shadow-xl overflow-hidden"
+              >
+                {(["pdf", "excel", "json"] as const).map(fmt => {
+                  const icons = { pdf: FileText, excel: FileSpreadsheet, json: FileJson };
+                  const colors = { pdf: "#ef4444", excel: "#22c55e", json: "#3b82f6" };
+                  const FmtIcon = icons[fmt];
+                  return (
+                    <button
+                      key={fmt}
+                      onClick={() => { onToggleDropdown(); onGenerate(fmt); }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs hover:bg-cyber-dark transition-colors"
+                    >
+                      <FmtIcon className="h-3.5 w-3.5" style={{ color: colors[fmt] }} />
+                      <span className="font-medium">{fmt.toUpperCase()}</span>
+                      <span className="text-muted-foreground/60 ml-auto">
+                        {fmt === "pdf" ? "Document" : fmt === "excel" ? "Spreadsheet" : "Raw data"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+    </motion.div>
+  );
 }
+
+// ============================================================================
+// FORMAT BADGE
+// ============================================================================
 
 function FormatBadge({ format }: { format: string }) {
   const colors: Record<string, string> = {
@@ -111,23 +250,30 @@ function FormatBadge({ format }: { format: string }) {
   );
 }
 
-export default function ReportsPage() {
-  const [selectedType, setSelectedType]           = useState<string>("executive");
-  const [dateRange, setDateRange]                 = useState<string>("7d");
-  const [selectedSeverities, setSelectedSeverities] = useState<string[]>([]);
-  const [selectedStatuses, setSelectedStatuses]   = useState<string[]>([]);
-  const [generatingFormat, setGeneratingFormat]   = useState<string | null>(null);
-  const [aiAnalysis, setAiAnalysis]               = useState<string | null>(null);
-  const [aiModel, setAiModel]                     = useState<string>("");
-  const [aiDuration, setAiDuration]               = useState<number>(0);
-  const [isAnalyzing, setIsAnalyzing]             = useState(false);
+// ============================================================================
+// PAGE
+// ============================================================================
 
-  const { data: statsData } = useStats();
-  const { data: alertsData } = useAlerts();
+export default function ReportsPage() {
+  const [selectedType, setSelectedType]             = useState<string>("executive");
+  const [dateRange, setDateRange]                   = useState<string>("7d");
+  const [selectedSeverities, setSelectedSeverities] = useState<string[]>([]);
+  const [selectedStatuses, setSelectedStatuses]     = useState<string[]>([]);
+  const [generatingFormat, setGeneratingFormat]     = useState<string | null>(null);
+  const [aiAnalysis, setAiAnalysis]                 = useState<string | null>(null);
+  const [aiModel, setAiModel]                       = useState<string>("");
+  const [aiDuration, setAiDuration]                 = useState<number>(0);
+  const [isAnalyzing, setIsAnalyzing]               = useState(false);
+  const [openDropdown, setOpenDropdown]             = useState<string | null>(null);
+  const [historyExpanded, setHistoryExpanded]       = useState(true);
+  const [historyPage, setHistoryPage]               = useState(0);
+
+  const { data: statsData }                       = useStats();
+  const { data: alertsData }                      = useAlerts();
   const { data: historyData, refetch: refetchHistory } = useReportsHistory();
 
-  const stats  = statsData;
-  const alerts = alertsData?.alerts ?? [];
+  const stats   = statsData;
+  const alerts  = alertsData?.alerts ?? [];
   const reports: Report[] = historyData?.reports ?? [];
 
   const toggleSeverity = (sev: string) =>
@@ -142,29 +288,14 @@ export default function ReportsPage() {
       (selectedStatuses.length   === 0 || selectedStatuses.includes(a.status))
     );
 
-  const hasValidFilters = () => selectedSeverities.length > 0 || selectedStatuses.length > 0;
-
-  const getFilterDescription = () => {
-    const parts = [];
-    if (selectedSeverities.length > 0) parts.push(`Severities: ${selectedSeverities.join(", ")}`);
-    if (selectedStatuses.length   > 0) parts.push(`Statuses: ${selectedStatuses.join(", ")}`);
-    return parts.length > 0 ? parts.join(" | ") : "No filters applied";
-  };
+  // ── AI Analysis ──────────────────────────────────────────────────────────
 
   const handleAnalyze = async () => {
-    if (!hasValidFilters()) {
-      toast.error("Please select at least one filter (Severity or Status) to generate a focused analysis");
-      return;
-    }
     const filteredAlerts = getFilteredAlerts();
-    if (filteredAlerts.length === 0) {
-      toast.warning("No alerts match the selected filters. Please adjust your filters.");
-      return;
-    }
     setIsAnalyzing(true);
     try {
       const res = await generateAiAnalysis({
-        type:      selectedType,
+        type: selectedType,
         dateRange,
         filters: {
           severities: selectedSeverities.length > 0 ? selectedSeverities : undefined,
@@ -183,7 +314,7 @@ export default function ReportsPage() {
       setAiAnalysis(res.analysis);
       setAiModel(res.model);
       setAiDuration(res.duration_ms);
-      toast.success(`Analysis generated for ${filteredAlerts.length} filtered alerts (${res.model})`);
+      toast.success(`Analysis generated (${res.model})`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Analysis failed";
       toast.error(msg.includes("503") ? "Ollama is not available" : msg);
@@ -192,25 +323,17 @@ export default function ReportsPage() {
     }
   };
 
+  // ── Generate Report ───────────────────────────────────────────────────────
+
   const handleGenerate = async (format: "pdf" | "excel" | "json") => {
-    if (!hasValidFilters()) {
-      toast.error("Please select at least one filter (Severity or Status) to generate a focused report");
-      return;
-    }
-    const filteredCount = getFilteredAlerts().length;
-    if (filteredCount === 0) {
-      toast.warning("No alerts match the selected filters. Please adjust your filters.");
-      return;
-    }
     setGeneratingFormat(format);
     try {
-      // Auto-generate AI analysis if not already available
       let analysis = aiAnalysis;
       if (!analysis) {
-        toast.info("Generating AI analysis...", { duration: 15000, id: "ai-toast" });
+        toast.info("Generating AI analysis…", { duration: 15000, id: "ai-toast" });
         try {
           const aiRes = await generateAiAnalysis({
-            type:      selectedType,
+            type: selectedType,
             dateRange,
             filters: {
               severities: selectedSeverities.length > 0 ? selectedSeverities : undefined,
@@ -232,7 +355,6 @@ export default function ReportsPage() {
           setAiDuration(aiRes.duration_ms);
           toast.dismiss("ai-toast");
         } catch {
-          // Ollama not available — generate report without analysis
           toast.dismiss("ai-toast");
           toast.warning("Ollama unavailable — generating report without AI analysis");
         }
@@ -251,8 +373,7 @@ export default function ReportsPage() {
       toast.success(`${format.toUpperCase()} report generated`);
       if (res.report_id) {
         const ext = FORMAT_EXT[format];
-        const filename = `poirot-${selectedType}-${dateRange}.${ext}`;
-        await downloadReport(res.report_id, format, filename);
+        await downloadReport(res.report_id, format, `poirot-${selectedType}-${dateRange}.${ext}`);
       }
       refetchHistory();
     } catch (err) {
@@ -282,280 +403,304 @@ export default function ReportsPage() {
   };
 
   const selectedReportType = REPORT_TYPES.find(r => r.id === selectedType);
-  const isGenerating = generatingFormat !== null;
+  const isGenerating       = generatingFormat !== null;
+  const filteredAlerts     = getFilteredAlerts();
+  const HISTORY_PAGE_SIZE  = 5;
+  const pagedReports       = reports.slice(historyPage * HISTORY_PAGE_SIZE, (historyPage + 1) * HISTORY_PAGE_SIZE);
+  const totalPages         = Math.ceil(reports.length / HISTORY_PAGE_SIZE);
 
   return (
     <main className="flex-1 overflow-y-auto bg-cyber-grid">
-      <div className="p-6 space-y-6 max-w-[1600px] mx-auto">
+      <div className="p-6 space-y-5 max-w-[1600px] mx-auto">
 
-        {/* Header */}
+        {/* ── Header ── */}
         <motion.div
-          initial={{ opacity: 0, y: -20 }}
+          initial={{ opacity: 0, y: -16 }}
           animate={{ opacity: 1, y: 0 }}
           className="flex items-center justify-between"
         >
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Security Reports</h1>
-            <p className="text-muted-foreground text-sm mt-1">Generate and export security analysis reports</p>
+            <p className="text-muted-foreground text-sm mt-0.5">Generate and export security analysis reports</p>
           </div>
           <Badge variant="outline" className="text-cyber-cyan border-cyber-cyan/30 gap-1.5">
             <Calendar className="h-3 w-3" />
-            {reports.length} report{reports.length !== 1 ? "s" : ""} generated
+            {reports.length} report{reports.length !== 1 ? "s" : ""}
           </Badge>
         </motion.div>
 
-        {/* Filters — full width above the grid */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Filter className="h-4 w-4 text-cyber-cyan" />
-              Report Filters
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-0">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+        {/* ── 1. Report Type Cards (2×2 grid) ── */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {REPORT_TYPES.map((report, i) => (
+            <motion.div key={report.id} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.07 }}>
+              <ReportTypeCard
+                report={report}
+                isSelected={selectedType === report.id}
+                onClick={() => setSelectedType(report.id)}
+                onGenerate={handleGenerate}
+                isGenerating={isGenerating}
+                generatingFormat={generatingFormat}
+                isOpen={openDropdown === report.id}
+                onToggleDropdown={() => setOpenDropdown(prev => prev === report.id ? null : report.id)}
+              />
+            </motion.div>
+          ))}
+        </div>
 
-              {/* Date Range */}
-              <div>
-                <label className="text-xs font-medium text-muted-foreground mb-2 block">Date Range</label>
-                <div className="flex flex-wrap gap-2">
-                  {DATE_RANGES.map(range => (
-                    <button
-                      key={range.id}
-                      onClick={() => setDateRange(range.id)}
-                      className={cn(
-                        "px-3 py-1.5 rounded-lg text-xs transition-colors border",
-                        dateRange === range.id
-                          ? "bg-cyber-cyan/20 text-cyber-cyan border-cyber-cyan/30"
-                          : "bg-cyber-dark border-cyber-border text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {range.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+        {/* ── 2. Global Filters (sticky) ── */}
+        <div className="sticky top-0 z-10">
+          <Card className="border-cyber-border/80 backdrop-blur-sm bg-cyber-dark/95">
+            <CardContent className="p-4">
+              <div className="flex flex-wrap items-start gap-6">
 
-              {/* Severity */}
-              <div>
-                <label className="text-xs font-medium text-muted-foreground mb-2 block">
-                  Severity <span className="text-muted-foreground/50">(all if none selected)</span>
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {SEVERITIES.map(sev => {
-                    const isActive = selectedSeverities.includes(sev);
-                    const color = SEVERITY_COLOR[sev];
-                    return (
+                {/* Date Range */}
+                <div className="flex-shrink-0">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50 mb-2">Date Range</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DATE_RANGES.map(range => (
                       <button
-                        key={sev}
-                        onClick={() => toggleSeverity(sev)}
+                        key={range.id}
+                        onClick={() => setDateRange(range.id)}
                         className={cn(
                           "px-3 py-1.5 rounded-lg text-xs font-medium transition-all border",
-                          isActive ? "" : "bg-cyber-dark border-cyber-border text-muted-foreground"
-                        )}
-                        style={isActive ? {
-                          backgroundColor: `${color}20`,
-                          color,
-                          borderColor: `${color}40`,
-                        } : undefined}
-                      >
-                        {sev}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Status */}
-              <div>
-                <label className="text-xs font-medium text-muted-foreground mb-2 block">
-                  Alert Status <span className="text-muted-foreground/50">(all if none selected)</span>
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {STATUSES.map(status => {
-                    const isActive = selectedStatuses.includes(status);
-                    return (
-                      <button
-                        key={status}
-                        onClick={() => toggleStatus(status)}
-                        className={cn(
-                          "px-3 py-1.5 rounded-lg text-xs font-medium transition-all border",
-                          isActive
-                            ? "bg-cyber-cyan/20 text-cyber-cyan border-cyber-cyan/30"
-                            : "bg-cyber-dark border-cyber-border text-muted-foreground hover:text-foreground"
+                          dateRange === range.id
+                            ? "bg-cyber-cyan/15 text-cyber-cyan border-cyber-cyan/30"
+                            : "bg-cyber-panel border-cyber-border text-muted-foreground hover:text-foreground"
                         )}
                       >
-                        {status.replace("_", " ")}
+                        {range.label}
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-            </div>
-          </CardContent>
-        </Card>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-          {/* Left: Type selector + quick stats */}
-          <div className="lg:col-span-1 space-y-4">
-
-            {/* Report Type */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <FileText className="h-4 w-4 text-cyber-cyan" />
-                  Report Type
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-4 pt-0 space-y-2">
-                {REPORT_TYPES.map((report, index) => {
-                  const Icon = report.icon;
-                  const isSelected = selectedType === report.id;
-                  return (
-                    <motion.button
-                      key={report.id}
-                      initial={{ opacity: 0, x: -20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: index * 0.08 }}
-                      onClick={() => setSelectedType(report.id)}
-                      className={cn(
-                        "w-full text-left p-3 rounded-xl border transition-all duration-200",
-                        isSelected
-                          ? "bg-cyber-panel border-cyber-cyan/40 shadow-[0_0_16px_rgba(0,240,255,0.08)]"
-                          : "bg-cyber-dark/50 border-cyber-border hover:border-cyber-cyan/20"
-                      )}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div
-                          className="p-2 rounded-lg transition-colors"
-                          style={isSelected
-                            ? { backgroundColor: `${report.color}20`, color: report.color }
-                            : undefined}
-                        >
-                          <Icon className={cn("h-4 w-4", !isSelected && "text-muted-foreground")} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
-                            <span className="font-medium text-sm">{report.title}</span>
-                            {isSelected && <ChevronRight className="h-3.5 w-3.5 text-cyber-cyan" />}
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{report.description}</p>
-                        </div>
-                      </div>
-                    </motion.button>
-                  );
-                })}
-              </CardContent>
-            </Card>
-
-            {/* Quick Stats */}
-            {stats && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">Current Data Overview</CardTitle>
-                </CardHeader>
-                <CardContent className="p-4 pt-0">
-                  <div className="grid grid-cols-2 gap-2">
-                    {[
-                      { label: "Total Alerts", value: stats.total_alerts, color: "text-cyber-cyan" },
-                      { label: "Critical",      value: stats.by_severity?.CRITICAL ?? 0, color: "text-red-400" },
-                      { label: "High",          value: stats.by_severity?.HIGH ?? 0,     color: "text-orange-400" },
-                      { label: "New",           value: alerts.filter(a => a.status === "NEW").length, color: "text-blue-400" },
-                    ].map(item => (
-                      <div key={item.label} className="p-3 rounded-lg bg-cyber-dark border border-cyber-border">
-                        <div className={cn("text-2xl font-bold", item.color)}>{item.value}</div>
-                        <div className="text-xs text-muted-foreground">{item.label}</div>
-                      </div>
                     ))}
                   </div>
-                </CardContent>
-              </Card>
-            )}
-          </div>
+                </div>
 
-          {/* Right: Preview + AI Analysis + Export */}
-          <div className="lg:col-span-2 space-y-4">
-
-            {/* Preview */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <Eye className="h-4 w-4 text-cyber-cyan" />
-                  Report Preview
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-4 pt-0 space-y-3">
-                <div className="p-4 rounded-lg bg-cyber-dark border border-cyber-border space-y-2 text-sm">
-                  <div className="flex items-center gap-2 mb-3">
-                    {selectedReportType && (() => {
-                      const IconComp = selectedReportType.icon;
-                      return <IconComp className="h-4 w-4" style={{ color: selectedReportType.color }} />;
-                    })()}
-                    <span className="font-medium">{selectedReportType?.title}</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                    <span className="text-muted-foreground">Type</span>
-                    <span>{selectedReportType?.title}</span>
-                    <span className="text-muted-foreground">Date Range</span>
-                    <span>{DATE_RANGES.find(r => r.id === dateRange)?.label ?? dateRange}</span>
-                    <span className="text-muted-foreground">Severities</span>
-                    <span>{selectedSeverities.length > 0 ? selectedSeverities.join(", ") : "All"}</span>
-                    <span className="text-muted-foreground">Statuses</span>
-                    <span>{selectedStatuses.length > 0 ? selectedStatuses.join(", ") : "All"}</span>
-                    <span className="text-muted-foreground">Total Records</span>
-                    <span>{alerts.length} alerts</span>
+                {/* Severity */}
+                <div className="flex-shrink-0">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50 mb-2">Severity</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SEVERITIES.map(sev => {
+                      const active = selectedSeverities.includes(sev);
+                      const color  = SEVERITY_COLOR[sev];
+                      return (
+                        <button
+                          key={sev}
+                          onClick={() => toggleSeverity(sev)}
+                          className={cn(
+                            "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border",
+                            active ? "" : "bg-cyber-panel border-cyber-border text-muted-foreground hover:text-foreground"
+                          )}
+                          style={active ? {
+                            backgroundColor: `${color}18`,
+                            color,
+                            borderColor: `${color}40`,
+                          } : undefined}
+                        >
+                          {sev}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                {stats && (
+                {/* Status */}
+                <div className="flex-shrink-0">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50 mb-2">Status</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {STATUSES.map(status => {
+                      const active = selectedStatuses.includes(status);
+                      return (
+                        <button
+                          key={status}
+                          onClick={() => toggleStatus(status)}
+                          className={cn(
+                            "px-3 py-1.5 rounded-lg text-xs font-medium transition-all border",
+                            active
+                              ? "bg-cyber-cyan/15 text-cyber-cyan border-cyber-cyan/30"
+                              : "bg-cyber-panel border-cyber-border text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          {status.replace("_", " ")}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* AI Button — pushed to right */}
+                <div className="ml-auto flex items-end pb-0.5">
+                  <button
+                    onClick={handleAnalyze}
+                    disabled={isAnalyzing}
+                    className={cn(
+                      "flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border transition-all",
+                      isAnalyzing
+                        ? "bg-purple-500/10 text-purple-400 border-purple-500/30 cursor-not-allowed"
+                        : "bg-purple-500/10 text-purple-400 border-purple-500/30 hover:bg-purple-500/20 hover:shadow-[0_0_16px_rgba(168,85,247,0.15)]"
+                    )}
+                  >
+                    {isAnalyzing
+                      ? <Loader2 className="h-4 w-4 animate-spin" />
+                      : <Sparkles className="h-4 w-4" />
+                    }
+                    {isAnalyzing ? "Analyzing…" : "🤖 AI Analysis"}
+                  </button>
+                </div>
+
+              </div>
+
+              {/* Filter summary pill */}
+              {(selectedSeverities.length > 0 || selectedStatuses.length > 0) && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  className="mt-3 pt-3 border-t border-cyber-border flex items-center gap-2 flex-wrap"
+                >
+                  <Filter className="h-3 w-3 text-cyber-cyan flex-shrink-0" />
+                  <span className="text-xs text-cyber-cyan">{filteredAlerts.length} alerts match</span>
+                  {selectedSeverities.map(s => (
+                    <span key={s} className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border"
+                      style={{ color: SEVERITY_COLOR[s], borderColor: `${SEVERITY_COLOR[s]}40`, backgroundColor: `${SEVERITY_COLOR[s]}10` }}
+                    >
+                      {s}
+                      <button onClick={() => toggleSeverity(s)}><X className="h-2.5 w-2.5" /></button>
+                    </span>
+                  ))}
+                  {selectedStatuses.map(s => (
+                    <span key={s} className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border border-cyber-cyan/30 bg-cyber-cyan/10 text-cyber-cyan">
+                      {s.replace("_", " ")}
+                      <button onClick={() => toggleStatus(s)}><X className="h-2.5 w-2.5" /></button>
+                    </span>
+                  ))}
+                  <button
+                    onClick={() => { setSelectedSeverities([]); setSelectedStatuses([]); }}
+                    className="ml-auto text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    Clear all
+                  </button>
+                </motion.div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* ── 3. Preview Panel ── */}
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.15 }}
+        >
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  {selectedReportType && (() => {
+                    const IconComp = selectedReportType.icon;
+                    return <IconComp className="h-4 w-4" style={{ color: selectedReportType.color }} />;
+                  })()}
+                  {selectedReportType?.title}
+                  <span className="text-muted-foreground font-normal">·</span>
+                  <span className="text-muted-foreground font-normal text-xs">
+                    {DATE_RANGES.find(r => r.id === dateRange)?.label}
+                  </span>
+                </CardTitle>
+                {/* Export buttons */}
+                <div className="flex items-center gap-2">
+                  {(["pdf", "excel", "json"] as const).map(fmt => {
+                    const icons = { pdf: FileText, excel: FileSpreadsheet, json: FileJson };
+                    const FmtIcon = icons[fmt];
+                    const loading = generatingFormat === fmt;
+                    return (
+                      <Button
+                        key={fmt}
+                        variant="outline"
+                        size="sm"
+                        disabled={isGenerating}
+                        onClick={() => handleGenerate(fmt)}
+                        className="gap-1.5 text-xs"
+                      >
+                        {loading
+                          ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          : <FmtIcon className="h-3.5 w-3.5" />
+                        }
+                        {fmt.toUpperCase()}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+
+              {/* Stats + Chart row */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                {/* Bar Chart */}
+                {stats ? (
                   <div className="p-4 rounded-lg bg-cyber-dark border border-cyber-border">
-                    <h4 className="text-xs font-medium mb-3 text-muted-foreground uppercase tracking-wider">Severity Distribution</h4>
-                    <div className="h-24 flex items-end gap-2">
+                    <h4 className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50 mb-4">
+                      Severity Distribution
+                    </h4>
+                    <div className="h-28 flex items-end gap-3">
                       {["CRITICAL", "HIGH", "MEDIUM", "LOW"].map(sev => {
                         const count = stats.by_severity?.[sev] ?? 0;
-                        const pct = stats.total_alerts > 0 ? (count / stats.total_alerts) * 100 : 0;
+                        const pct   = stats.total_alerts > 0 ? (count / stats.total_alerts) * 100 : 0;
                         const color = SEVERITY_COLOR[sev];
                         return (
-                          <div key={sev} className="flex-1 flex flex-col items-center gap-1">
-                            <div
+                          <div key={sev} className="flex-1 flex flex-col items-center gap-1.5">
+                            <span className="text-[10px] font-bold" style={{ color }}>{count}</span>
+                            <motion.div
+                              initial={{ height: 0 }}
+                              animate={{ height: `${Math.max(pct, count > 0 ? 6 : 0)}%` }}
+                              transition={{ duration: 0.6, delay: 0.2 }}
                               className="w-full rounded-t"
-                              style={{
-                                backgroundColor: color,
-                                height: `${pct}%`,
-                                minHeight: count > 0 ? "6px" : "0",
-                                opacity: 0.7,
-                              }}
+                              style={{ backgroundColor: color, opacity: 0.75, minHeight: count > 0 ? "6px" : "0" }}
                             />
-                            <span className="text-[10px] text-muted-foreground">{sev.slice(0, 4)}</span>
+                            <span className="text-[9px] text-muted-foreground">{sev.slice(0, 4)}</span>
                           </div>
                         );
                       })}
                     </div>
                   </div>
+                ) : (
+                  <div className="p-4 rounded-lg bg-cyber-dark border border-cyber-border animate-pulse h-40" />
                 )}
-              </CardContent>
-            </Card>
 
-            {/* AI Analysis */}
-            <Card className="border-purple-500/20">
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle className="flex items-center gap-2 text-sm">
+                {/* Stats Cards */}
+                {stats ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { label: "Total Alerts", value: stats.total_alerts,                           color: "#00f0ff" },
+                      { label: "Critical",      value: stats.by_severity?.CRITICAL ?? 0,             color: "#ef4444" },
+                      { label: "High",          value: stats.by_severity?.HIGH ?? 0,                 color: "#f97316" },
+                      { label: "New",           value: alerts.filter(a => a.status === "NEW").length, color: "#3b82f6" },
+                    ].map(item => (
+                      <div
+                        key={item.label}
+                        className="p-3 rounded-lg bg-cyber-dark border border-cyber-border flex flex-col justify-between"
+                      >
+                        <div className="text-2xl font-bold" style={{ color: item.color }}>{item.value}</div>
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wider">{item.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {[1,2,3,4].map(i => <div key={i} className="h-20 rounded-lg bg-cyber-dark border border-cyber-border animate-pulse" />)}
+                  </div>
+                )}
+              </div>
+
+              {/* AI Analysis */}
+              <div className="rounded-xl border border-purple-500/20 bg-purple-500/5">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-purple-500/15">
+                  <div className="flex items-center gap-2 text-sm">
                     <Sparkles className="h-4 w-4 text-purple-400" />
-                    AI-Powered Analysis
-                    <Badge variant="outline" className="text-[10px] font-bold text-purple-400 border-purple-500/30 bg-purple-500/10 ml-1">
-                      Ollama
-                    </Badge>
-                  </CardTitle>
+                    <span className="font-medium text-purple-300">AI Analysis</span>
+                    <Badge variant="outline" className="text-[10px] text-purple-400 border-purple-500/30 bg-purple-500/10">Ollama</Badge>
+                  </div>
                   <div className="flex items-center gap-2">
                     {aiAnalysis && (
-                      <button
-                        onClick={() => setAiAnalysis(null)}
-                        className="p-1 text-muted-foreground hover:text-foreground transition-colors"
-                        title="Clear analysis"
-                      >
+                      <button onClick={() => setAiAnalysis(null)} className="p-1 text-muted-foreground hover:text-foreground transition-colors">
                         <X className="h-3.5 w-3.5" />
                       </button>
                     )}
@@ -563,240 +708,214 @@ export default function ReportsPage() {
                       onClick={handleAnalyze}
                       disabled={isAnalyzing}
                       className={cn(
-                        "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all border",
+                        "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all",
                         isAnalyzing
-                          ? "bg-purple-500/10 text-purple-400 border-purple-500/30 cursor-not-allowed"
-                          : "bg-purple-500/10 text-purple-400 border-purple-500/30 hover:bg-purple-500/20"
+                          ? "opacity-50 cursor-not-allowed bg-purple-500/10 border-purple-500/30 text-purple-400"
+                          : "bg-purple-500/10 border-purple-500/30 text-purple-400 hover:bg-purple-500/20"
                       )}
                     >
-                      {isAnalyzing ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : aiAnalysis ? (
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      ) : (
-                        <Sparkles className="h-3.5 w-3.5" />
-                      )}
-                      {isAnalyzing ? "Analyzing..." : aiAnalysis ? "Regenerate" : "Generate Analysis"}
+                      {isAnalyzing ? <Loader2 className="h-3 w-3 animate-spin" /> : aiAnalysis ? <RefreshCw className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
+                      {isAnalyzing ? "Analyzing…" : aiAnalysis ? "Regenerate" : "Generate"}
                     </button>
                   </div>
                 </div>
-              </CardHeader>
-              <CardContent className="p-4 pt-0">
-                {aiAnalysis ? (
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className="space-y-3"
-                  >
-                    <div className="p-4 rounded-lg bg-cyber-dark border border-purple-500/20 text-sm space-y-2">
-                      {aiAnalysis.split("\n").map((line, i) => {
-                        if (line.startsWith("## ")) return (
-                          <h3 key={i} className="font-bold text-purple-300 mt-3 first:mt-0">{line.slice(3)}</h3>
-                        );
-                        if (line.startsWith("# ")) return (
-                          <h2 key={i} className="font-bold text-purple-200 text-base mt-3 first:mt-0">{line.slice(2)}</h2>
-                        );
-                        if (line.startsWith("- ") || line.startsWith("* ")) return (
-                          <p key={i} className="text-muted-foreground pl-3 before:content-['•'] before:mr-2 before:text-purple-400">{line.slice(2)}</p>
-                        );
-                        if (line.trim() === "") return <div key={i} className="h-1" />;
-                        const parts = line.split(/(\*\*[^*]+\*\*)/g);
-                        return (
-                          <p key={i} className="text-muted-foreground leading-relaxed">
-                            {parts.map((p, j) =>
-                              p.startsWith("**") && p.endsWith("**")
-                                ? <strong key={j} className="text-foreground font-semibold">{p.slice(2, -2)}</strong>
-                                : p
-                            )}
-                          </p>
-                        );
-                      })}
-                    </div>
-                    <div className="flex items-center gap-3 text-[10px] text-muted-foreground/60 font-mono">
-                      <span>Model: {aiModel}</span>
-                      <span>·</span>
-                      <span>{(aiDuration / 1000).toFixed(1)}s</span>
-                      <span>·</span>
-                      <span className="text-purple-400/60">Analysis will be included in exported report</span>
-                    </div>
-                  </motion.div>
-                ) : (
-                  <div className="text-center py-6 text-muted-foreground">
-                    <Sparkles className="h-10 w-10 mx-auto mb-2 opacity-20" />
-                    <p className="text-xs">Click "Generate Analysis" to get AI-powered security insights</p>
-                    <p className="text-[10px] mt-1 opacity-60">Requires Ollama running with a compatible model</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
 
-            {/* Filter Status Banner */}
-            <Card className={hasValidFilters() ? "border-green-500/20 bg-green-500/5" : "border-yellow-500/20 bg-yellow-500/5"}>
-              <CardContent className="p-4">
-                <div className="flex items-start gap-3">
-                  {hasValidFilters() ? (
-                    <>
-                      <div className="p-2 rounded-lg bg-green-500/10">
-                        <Filter className="h-4 w-4 text-green-400" />
-                      </div>
-                      <div className="flex-1">
-                        <h3 className="font-medium text-sm text-green-400">Filters Applied</h3>
-                        <p className="text-xs text-muted-foreground mt-1">{getFilterDescription()}</p>
-                        <p className="text-xs text-green-400/80 mt-1">
-                          {getFilteredAlerts().length} alerts will be included in the report
-                        </p>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="p-2 rounded-lg bg-yellow-500/10">
-                        <AlertTriangle className="h-4 w-4 text-yellow-400" />
-                      </div>
-                      <div className="flex-1">
-                        <h3 className="font-medium text-sm text-yellow-400">No Filters Selected</h3>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Please select at least one Severity or Status filter to generate a focused report.
-                        </p>
-                        <p className="text-xs text-yellow-400/80 mt-1">
-                          This ensures the analysis and report are relevant to your specific needs.
-                        </p>
-                      </div>
-                    </>
-                  )}
+                <div className="p-4">
+                  <AnimatePresence mode="wait">
+                    {aiAnalysis ? (
+                      <motion.div
+                        key="analysis"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="space-y-2 text-sm"
+                      >
+                        <div className="space-y-1.5">
+                          {aiAnalysis.split("\n").map((line, i) => {
+                            if (line.startsWith("## ")) return <h3 key={i} className="font-bold text-purple-300 mt-3 first:mt-0">{line.slice(3)}</h3>;
+                            if (line.startsWith("# "))  return <h2 key={i} className="font-bold text-purple-200 text-base mt-3 first:mt-0">{line.slice(2)}</h2>;
+                            if (line.startsWith("- ") || line.startsWith("* ")) return <p key={i} className="text-muted-foreground pl-3 before:content-['•'] before:mr-2 before:text-purple-400">{line.slice(2)}</p>;
+                            if (line.trim() === "") return <div key={i} className="h-1" />;
+                            const parts = line.split(/(\*\*[^*]+\*\*)/g);
+                            return (
+                              <p key={i} className="text-muted-foreground leading-relaxed">
+                                {parts.map((p, j) =>
+                                  p.startsWith("**") && p.endsWith("**")
+                                    ? <strong key={j} className="text-foreground font-semibold">{p.slice(2, -2)}</strong>
+                                    : p
+                                )}
+                              </p>
+                            );
+                          })}
+                        </div>
+                        <div className="flex items-center gap-3 pt-2 text-[10px] text-muted-foreground/50 font-mono border-t border-purple-500/10">
+                          <span>Model: {aiModel}</span>
+                          <span>·</span>
+                          <span>{(aiDuration / 1000).toFixed(1)}s</span>
+                          <span>·</span>
+                          <span className="text-purple-400/50">Included in next export</span>
+                        </div>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key="empty"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="text-center py-5"
+                      >
+                        <Sparkles className="h-8 w-8 mx-auto mb-2 text-purple-400/20" />
+                        <p className="text-xs text-muted-foreground">Click "Generate" to get AI-powered security insights</p>
+                        <p className="text-[10px] text-muted-foreground/50 mt-1">Requires Ollama running with a compatible model</p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
 
-            {/* Export */}
-            <Card className="border-cyber-cyan/20">
-              <CardContent className="p-4">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <h3 className="font-medium text-sm">Export Report</h3>
-                    <p className="text-xs text-muted-foreground">
-                      {selectedReportType?.title} · {DATE_RANGES.find(r => r.id === dateRange)?.label}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {(["pdf", "excel", "json"] as const).map(fmt => {
-                      const icons = { pdf: FileText, excel: FileSpreadsheet, json: FileJson };
-                      const Icon = icons[fmt];
-                      const loading = generatingFormat === fmt;
-                      return (
-                        <Button
-                          key={fmt}
-                          variant="outline"
-                          size="sm"
-                          disabled={isGenerating}
-                          onClick={() => handleGenerate(fmt)}
-                          className="gap-1.5"
-                        >
-                          {loading
-                            ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            : <Icon className="h-3.5 w-3.5" />
-                          }
-                          {fmt.toUpperCase()}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
+            </CardContent>
+          </Card>
+        </motion.div>
 
-        {/* History Table */}
-        {reports.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-          >
-            <Card>
-              <CardHeader>
+        {/* ── 4. History (collapsible) ── */}
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+        >
+          <Card>
+            <CardHeader className="pb-0">
+              <button
+                className="w-full flex items-center justify-between"
+                onClick={() => setHistoryExpanded(e => !e)}
+              >
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <Calendar className="h-4 w-4 text-cyber-cyan" />
                   Report History
-                  <Badge variant="outline" className="ml-auto text-[10px] font-bold text-muted-foreground">
-                    {reports.length}
-                  </Badge>
+                  <Badge variant="outline" className="text-[10px] text-muted-foreground ml-1">{reports.length}</Badge>
                 </CardTitle>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-cyber-border">
-                        {["Title", "Format", "Date Range", "Size", "Created", "Status", ""].map(h => (
-                          <th key={h} className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                            {h}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {reports.map((report, i) => (
-                        <motion.tr
-                          key={report.id}
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          transition={{ delay: i * 0.04 }}
-                          className="border-b border-cyber-border/50 hover:bg-cyber-panel/30 transition-colors"
-                        >
-                          <td className="px-4 py-3 font-medium">
-                            <ReportTypeLabel type={report.type} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <FormatBadge format={report.format} />
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground text-xs font-mono">
-                            {report.date_range}
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground text-xs font-mono">
-                            {formatBytes(report.file_size)}
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground text-xs">
-                            {formatDate(report.created_at)}
-                          </td>
-                          <td className="px-4 py-3">
-                            {report.status === "completed" ? (
-                              <span className="flex items-center gap-1 text-xs text-green-400">
-                                <CheckCircle className="h-3 w-3" /> DONE
-                              </span>
-                            ) : (
-                              <span className="flex items-center gap-1 text-xs text-red-400">
-                                <XCircle className="h-3 w-3" /> FAILED
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-1">
-                              <button
-                                onClick={() => handleDownload(report)}
-                                className="p-1.5 rounded-lg hover:bg-cyber-cyan/10 hover:text-cyber-cyan text-muted-foreground transition-colors"
-                                title="Download"
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                onClick={() => handleDelete(report.id)}
-                                className="p-1.5 rounded-lg hover:bg-red-500/10 hover:text-red-400 text-muted-foreground transition-colors"
-                                title="Delete"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </motion.tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        )}
+                <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", historyExpanded && "rotate-180")} />
+              </button>
+            </CardHeader>
+
+            <AnimatePresence>
+              {historyExpanded && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="overflow-hidden"
+                >
+                  {reports.length === 0 ? (
+                    <CardContent className="py-8 text-center text-muted-foreground">
+                      <FileText className="h-8 w-8 mx-auto mb-2 opacity-20" />
+                      <p className="text-sm">No reports generated yet</p>
+                      <p className="text-xs mt-1 opacity-60">Generated reports will appear here</p>
+                    </CardContent>
+                  ) : (
+                    <CardContent className="p-0">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-cyber-border">
+                              {["Type", "Format", "Date Range", "Size", "Created", "Status", ""].map(h => (
+                                <th key={h} className="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground/50">
+                                  {h}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pagedReports.map((report, i) => {
+                              const rt = REPORT_TYPES.find(r => r.id === report.type);
+                              const RtIcon = rt?.icon ?? FileText;
+                              return (
+                                <motion.tr
+                                  key={report.id}
+                                  initial={{ opacity: 0 }}
+                                  animate={{ opacity: 1 }}
+                                  transition={{ delay: i * 0.04 }}
+                                  className="border-b border-cyber-border/40 hover:bg-cyber-panel/30 transition-colors"
+                                >
+                                  <td className="px-4 py-3">
+                                    <div className="flex items-center gap-2">
+                                      <RtIcon className="h-3.5 w-3.5 flex-shrink-0" style={{ color: rt?.color ?? "#888" }} />
+                                      <span className="font-medium text-sm">{rt?.title ?? report.type}</span>
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-3"><FormatBadge format={report.format} /></td>
+                                  <td className="px-4 py-3 text-muted-foreground text-xs font-mono">{report.date_range}</td>
+                                  <td className="px-4 py-3 text-muted-foreground text-xs font-mono">{formatBytes(report.file_size)}</td>
+                                  <td className="px-4 py-3 text-muted-foreground text-xs">{formatDate(report.created_at)}</td>
+                                  <td className="px-4 py-3">
+                                    {report.status === "completed" ? (
+                                      <span className="flex items-center gap-1 text-xs text-green-400">
+                                        <CheckCircle className="h-3 w-3" /> Done
+                                      </span>
+                                    ) : (
+                                      <span className="flex items-center gap-1 text-xs text-red-400">
+                                        <XCircle className="h-3 w-3" /> Failed
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-3">
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        onClick={() => handleDownload(report)}
+                                        className="p-1.5 rounded-lg hover:bg-cyber-cyan/10 hover:text-cyber-cyan text-muted-foreground transition-colors"
+                                        title="Download"
+                                      >
+                                        <Download className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        onClick={() => handleDelete(report.id)}
+                                        className="p-1.5 rounded-lg hover:bg-red-500/10 hover:text-red-400 text-muted-foreground transition-colors"
+                                        title="Delete"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </motion.tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Pagination */}
+                      {totalPages > 1 && (
+                        <div className="flex items-center justify-between px-4 py-3 border-t border-cyber-border">
+                          <span className="text-xs text-muted-foreground">
+                            Showing {historyPage * HISTORY_PAGE_SIZE + 1}–{Math.min((historyPage + 1) * HISTORY_PAGE_SIZE, reports.length)} of {reports.length}
+                          </span>
+                          <div className="flex gap-1">
+                            <button
+                              disabled={historyPage === 0}
+                              onClick={() => setHistoryPage(p => p - 1)}
+                              className="px-3 py-1 text-xs rounded border border-cyber-border text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors"
+                            >
+                              Prev
+                            </button>
+                            <button
+                              disabled={historyPage >= totalPages - 1}
+                              onClick={() => setHistoryPage(p => p + 1)}
+                              className="px-3 py-1 text-xs rounded border border-cyber-border text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors"
+                            >
+                              Next
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </Card>
+        </motion.div>
+
       </div>
     </main>
   );
