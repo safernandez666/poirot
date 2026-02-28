@@ -4,7 +4,7 @@ import { useStats } from "@/hooks/use-api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SeverityDonut } from "@/components/severity-donut-improved";
-import { SourcesRadialCard } from "@/components/sources-radial";
+import { SourcesTreemapCard } from "@/components/sources-treemap";
 import { StatCard } from "@/components/stat-card";
 import { RiskGauge } from "@/components/risk-gauge";
 import {
@@ -182,9 +182,9 @@ export default function DashboardPage() {
           </Card>
         </div>
 
-        {/* Sources by alert card */}
+        {/* Sources treemap card */}
         <div className="lg:col-span-4">
-          <SourcesRadialCard bySource={data?.by_source} loading={loading} />
+          <SourcesTreemapCard bySource={data?.by_source} loading={loading} />
         </div>
       </div>
 
