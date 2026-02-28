@@ -2897,16 +2897,88 @@ def analyze_report():
         top_patterns = sorted(patterns.items(), key=lambda x: x[1], reverse=True)[:5]
         top_str = ', '.join(f"{p[0]} ({p[1]})" for p in top_patterns) or 'None detected'
 
-        type_instructions = {
-            'executive':  'Focus on business impact and executive-level insights.',
-            'alerts':     'Focus on operational details, alert patterns, and triage priorities.',
-            'trends':     'Focus on temporal trends, recurring patterns, and trajectory analysis.',
-            'compliance': 'Focus on PCI-DSS and PII exposure, compliance gaps, and remediation urgency.',
+        # Per-type system persona + tailored output structure
+        type_prompts = {
+            'executive': {
+                'persona': (
+                    "You are a Chief Information Security Officer (CISO) preparing a concise briefing "
+                    "for the Board of Directors and C-suite. Your language is business-focused: avoid "
+                    "technical jargon, translate risk into business impact (revenue, reputation, regulatory "
+                    "fines), and keep recommendations strategic and budget-aware."
+                ),
+                'sections': (
+                    "1. **Business Risk Summary** (2-3 sentences)\n"
+                    "   - Overall risk posture and the single most critical exposure\n\n"
+                    "2. **Top 3 Business Impacts**\n"
+                    "   - What could go wrong if unaddressed (regulatory, financial, reputational)\n\n"
+                    "3. **Risk Rating**: CRITICAL / HIGH / MEDIUM / LOW — one-sentence justification\n\n"
+                    "4. **Strategic Recommendations** (3 bullet points)\n"
+                    "   - Executive-level actions, ownership, and expected outcomes"
+                ),
+            },
+            'alerts': {
+                'persona': (
+                    "You are a Senior Security Analyst (SOC Tier 2/3) performing operational triage. "
+                    "Your audience is the security operations team. Be technical, precise, and focus on "
+                    "which alerts need immediate attention, likely false-positive patterns, and the most "
+                    "efficient remediation order."
+                ),
+                'sections': (
+                    "1. **Triage Summary** (2-3 sentences)\n"
+                    "   - Alert volume, noise vs. signal assessment\n\n"
+                    "2. **Priority Findings** (top 5 bullet points)\n"
+                    "   - Pattern name, source, why it matters, confidence level\n\n"
+                    "3. **Noise / False Positive Candidates**\n"
+                    "   - Patterns likely to be benign based on context\n\n"
+                    "4. **Immediate Actions** (3 steps)\n"
+                    "   - Specific, technical steps for the SOC team to take right now"
+                ),
+            },
+            'trends': {
+                'persona': (
+                    "You are a Data Security Threat Intelligence Analyst. Your audience is the security "
+                    "architecture team. Focus on temporal patterns, emerging threats, anomalies compared "
+                    "to expected baselines, and predictive insights about where risk is growing."
+                ),
+                'sections': (
+                    "1. **Trend Overview** (2-3 sentences)\n"
+                    "   - Direction of risk: improving, stable, or deteriorating\n\n"
+                    "2. **Notable Patterns & Anomalies** (3-5 bullet points)\n"
+                    "   - Spikes, new patterns, sources gaining/losing activity\n\n"
+                    "3. **Trajectory Forecast**\n"
+                    "   - Where this is heading if current trend continues\n\n"
+                    "4. **Architectural Recommendations** (3 bullet points)\n"
+                    "   - Long-term controls, detection improvements, monitoring gaps to close"
+                ),
+            },
+            'compliance': {
+                'persona': (
+                    "You are a GRC (Governance, Risk & Compliance) specialist with deep expertise in "
+                    "PCI-DSS v4, GDPR, HIPAA, and SOC 2. Your audience is the compliance and legal team. "
+                    "Map findings to specific regulatory requirements, quantify exposure, and prioritize "
+                    "by regulatory deadline and fine risk."
+                ),
+                'sections': (
+                    "1. **Compliance Status Summary** (2-3 sentences)\n"
+                    "   - Which regulations are at risk and overall compliance posture\n\n"
+                    "2. **Regulatory Mapping** (bullet points)\n"
+                    "   - For each critical finding: map to PCI-DSS requirement, GDPR article, or "
+                    "HIPAA safeguard as applicable\n\n"
+                    "3. **Exposure & Liability**\n"
+                    "   - Potential fine ranges, breach notification obligations\n\n"
+                    "4. **Remediation Roadmap** (3 prioritized steps)\n"
+                    "   - Ordered by regulatory urgency, with suggested ownership (DPO, CISO, DevOps)"
+                ),
+            },
         }
 
-        prompt = f"""You are an expert cybersecurity analyst reviewing a Data Security Posture Management (DSPM) scan report.
+        ptype   = type_prompts.get(rtype, type_prompts['executive'])
+        persona = ptype['persona']
+        sections = ptype['sections']
 
-## DATA SUMMARY
+        prompt = f"""[SYSTEM] {persona}
+
+## DSPM SCAN DATA
 - **Report Type**: {rtype.upper()}
 - **Scan Period**: {dr}
 - **Total Alerts**: {stats.get('total_alerts', 0)}
@@ -2918,27 +2990,10 @@ def analyze_report():
 - **Data Sources**: {json.dumps(stats.get('by_source', {}), indent=2)}
 - **Top Detected Patterns**: {top_str}
 
-## YOUR TASK
-{type_instructions.get(rtype, '')}
+## YOUR ANALYSIS
+Respond with the following sections in clean Markdown. Be professional, specific, and concise.
 
-Provide a concise security analysis with these sections:
-
-1. **Executive Summary** (2-3 sentences)
-   - Overall risk level and most critical exposure
-
-2. **Key Findings** (3-5 bullet points)
-   - Specific patterns or sources of concern
-   - Notable concentrations or anomalies
-
-3. **Risk Assessment**
-   - Overall risk level: CRITICAL / HIGH / MEDIUM / LOW
-   - One-sentence justification
-
-4. **Top 3 Recommendations**
-   - Prioritized, actionable steps
-   - Focus on highest-impact remediations
-
-Format as clean Markdown. Be professional, specific, and concise."""
+{sections}"""
 
         start = _time.time()
 

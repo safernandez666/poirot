@@ -131,7 +131,7 @@ function ReportTypeCard({
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       className={cn(
-        "relative rounded-xl border transition-all duration-200 cursor-pointer group overflow-visible",
+        "relative rounded-xl border transition-all duration-200 cursor-pointer group overflow-visible h-full flex flex-col",
         isSelected
           ? "border-cyber-cyan/50 shadow-[0_0_20px_rgba(0,240,255,0.12)] bg-cyber-panel"
           : "border-cyber-border bg-cyber-dark hover:border-cyber-cyan/25 hover:bg-cyber-panel/60"
@@ -144,7 +144,7 @@ function ReportTypeCard({
         style={{ backgroundColor: report.color, opacity: isSelected ? 0.6 : 0 }}
       />
 
-      <div className="p-5 flex flex-col gap-3">
+      <div className="p-5 flex flex-col gap-3 flex-1">
         {/* Icon */}
         <div
           className="w-11 h-11 rounded-xl flex items-center justify-center border transition-colors"
@@ -430,9 +430,9 @@ export default function ReportsPage() {
         </motion.div>
 
         {/* ── 1. Report Type Cards (2×2 grid) ── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
           {REPORT_TYPES.map((report, i) => (
-            <motion.div key={report.id} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.07 }}>
+            <motion.div key={report.id} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.07 }} className="h-full">
               <ReportTypeCard
                 report={report}
                 isSelected={selectedType === report.id}
