@@ -46,6 +46,10 @@ RUN pip install --no-cache-dir \
     boto3 botocore pyyaml requests kafka-python>=2.0.0 \
     aws-msk-iam-sasl-signer-python pymysql pandas
 
+# numpy gets pulled as optional dep by openpyxl/reportlab but segfaults
+# on Alpine (musl libc vs glibc wheel mismatch) — remove it.
+RUN pip uninstall -y numpy || true
+
 COPY dashboard/api/ .
 
 # Scanner files (for local fallback when Docker is not available)
