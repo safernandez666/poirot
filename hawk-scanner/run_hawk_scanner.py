@@ -236,7 +236,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
     if source_type == 's3':
         from s3_scanner import execute as s3_execute
         all_findings = []
-        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), f"s3:{src_name}"):
+        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), source_type):
             if scanner_state.check_stop():
                 print(f"🛑 S3 scan stopped after {src_name}")
                 break
@@ -256,7 +256,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
     if source_type == 'kafka':
         from kafka_scanner import execute as kafka_execute
         all_findings = []
-        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), f"kafka:{src_name}"):
+        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), source_type):
             if scanner_state.check_stop():
                 print(f"🛑 Kafka scan stopped after {src_name}")
                 break
@@ -276,7 +276,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
     if source_type == 'oracle':
         from oracle_scanner import execute as oracle_execute
         all_findings = []
-        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), f"oracle:{src_name}"):
+        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), source_type):
             if scanner_state.check_stop():
                 print(f"🛑 Oracle scan stopped after {src_name}")
                 break
