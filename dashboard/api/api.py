@@ -1419,14 +1419,10 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
         duration = (datetime.now() - start_time).total_seconds()
 
         final_status = 'completed' if process.returncode == 0 else 'failed'
-        with _scan_lock:
-            _scan_state['running'] = False
-            _scan_state['result'] = {
-                'status': final_status,
-                'returncode': process.returncode,
-            }
 
-        # Update scan_runs in DB
+        # Update DB BEFORE setting _scan_state['running'] = False
+        # so that when the frontend polls /status and sees running=false,
+        # the history endpoint already returns the final status.
         if scan_id:
             try:
                 events_json = json.dumps(_scan_events.get(scan_id, []))
@@ -1443,14 +1439,18 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
             except Exception as e:
                 print(f"[scan] DB update error: {e}")
 
+        with _scan_lock:
+            _scan_state['running'] = False
+            _scan_state['result'] = {
+                'status': final_status,
+                'returncode': process.returncode,
+            }
+
     except subprocess.TimeoutExpired:
         try:
             process.kill()
         except Exception:
             pass
-        with _scan_lock:
-            _scan_state['running'] = False
-            _scan_state['result'] = {'status': 'timeout', 'message': 'Exceeded time limit (5min)'}
         if scan_id:
             try:
                 conn = sqlite3.connect(DB_PATH)
@@ -1462,10 +1462,10 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
                 conn.close()
             except Exception:
                 pass
-    except Exception as e:
         with _scan_lock:
             _scan_state['running'] = False
-            _scan_state['result'] = {'status': 'error', 'message': str(e)}
+            _scan_state['result'] = {'status': 'timeout', 'message': 'Exceeded time limit (5min)'}
+    except Exception as e:
         if scan_id:
             try:
                 conn = sqlite3.connect(DB_PATH)
@@ -1477,6 +1477,9 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
                 conn.close()
             except Exception:
                 pass
+        with _scan_lock:
+            _scan_state['running'] = False
+            _scan_state['result'] = {'status': 'error', 'message': str(e)}
 
 
 def _start_scan(sources=None, selected_sources=None):
