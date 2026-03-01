@@ -28,6 +28,7 @@ import os
 load_dotenv('/app/.env', override=False)
 
 app = Flask(__name__)
+_API_START_TIME = datetime.now()
 CORS(app)
 
 scheduler = BackgroundScheduler()
@@ -335,6 +336,56 @@ def health_check():
         'status': 'healthy',
         'timestamp': datetime.now().isoformat(),
         'db_available': os.path.exists(DB_PATH)
+    })
+
+
+@app.route('/api/system/info', methods=['GET'])
+def system_info():
+    """System info: build, uptime, DB stats, containers."""
+    build_commit = os.environ.get('BUILD_COMMIT', 'dev')
+    scanner_mode = 'local' if _USE_LOCAL_SCANNER else 'docker'
+    uptime_seconds = int((datetime.now() - _API_START_TIME).total_seconds())
+
+    # DB stats
+    db_info = {'available': False, 'alerts': 0, 'scans': 0}
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute('SELECT COUNT(*) FROM alerts')
+        db_info['alerts'] = cur.fetchone()[0]
+        cur.execute('SELECT COUNT(*) FROM scan_runs')
+        db_info['scans'] = cur.fetchone()[0]
+        conn.close()
+        db_info['available'] = True
+    except Exception:
+        pass
+
+    # Container info (Docker socket may not be available)
+    containers = []
+    try:
+        result = subprocess.run(
+            ['docker', 'ps', '--format', '{{json .}}', '--filter', 'name=hawk-'],
+            capture_output=True, text=True, timeout=5
+        )
+        if result.returncode == 0:
+            for line in result.stdout.strip().splitlines():
+                if not line:
+                    continue
+                c = json.loads(line)
+                containers.append({
+                    'name': c.get('Names', ''),
+                    'status': c.get('Status', ''),
+                    'image': c.get('Image', ''),
+                })
+    except Exception:
+        pass
+
+    return jsonify({
+        'build_commit': build_commit,
+        'scanner_mode': scanner_mode,
+        'uptime_seconds': uptime_seconds,
+        'db': db_info,
+        'containers': containers,
     })
 
 

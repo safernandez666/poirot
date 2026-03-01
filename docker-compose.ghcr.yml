@@ -6,6 +6,9 @@
 #   docker compose -f docker-compose.ghcr.yml up -d
 #   open http://localhost:8080
 #
+# Pin a specific build:
+#   POIROT_TAG=abc1234 docker compose -f docker-compose.ghcr.yml up -d
+#
 # Optional profiles:
 #   --profile thehive             # adds TheHive case management
 #   --profile ollama              # adds local AI for reports
@@ -16,7 +19,7 @@ services:
   # Extracts default config files from the image on first run.
   # Creates ./config/connection.yml and ./config/fingerprint.yml if they don't exist.
   init:
-    image: ghcr.io/safernandez666/poirot-scanner:latest
+    image: ghcr.io/safernandez666/poirot-scanner:${POIROT_TAG:-latest}
     container_name: poirot-init
     platform: linux/amd64
     user: root
@@ -32,7 +35,7 @@ services:
     restart: "no"
 
   scanner:
-    image: ghcr.io/safernandez666/poirot-scanner:latest
+    image: ghcr.io/safernandez666/poirot-scanner:${POIROT_TAG:-latest}
     container_name: hawk-scanner
     platform: linux/amd64
     extra_hosts:
@@ -54,7 +57,7 @@ services:
       - poirot-network
 
   dashboard:
-    image: ghcr.io/safernandez666/poirot-dashboard:latest
+    image: ghcr.io/safernandez666/poirot-dashboard:${POIROT_TAG:-latest}
     container_name: hawk-dashboard
     platform: linux/amd64
     extra_hosts:

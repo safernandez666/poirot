@@ -21,6 +21,9 @@ RUN npm run build
 # ============================================
 FROM nginx:alpine
 
+ARG BUILD_COMMIT=dev
+ENV BUILD_COMMIT=${BUILD_COMMIT}
+
 # Install Python and docker-cli
 RUN apk add --no-cache python3 py3-pip docker-cli
 

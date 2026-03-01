@@ -21,7 +21,7 @@ import {
   FileText,
   BookOpen,
 } from "lucide-react";
-import { useFeatures, useNotifications, useScanStatus } from "@/hooks/use-api";
+import { useFeatures, useNotifications, useScanStatus, useSystemInfo } from "@/hooks/use-api";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface NavItem {
@@ -81,8 +81,12 @@ export function Sidebar({ open = true, className }: SidebarProps) {
   const { data: features, refetch: refetchFeatures } = useFeatures();
   const { refetch: refetchNotifications } = useNotifications();
   const { data: scanStatus } = useScanStatus(5000);
+  const { data: systemInfo } = useSystemInfo();
 
   const isScanning = scanStatus?.running ?? false;
+  const buildVersion = systemInfo?.build_commit
+    ? systemInfo.build_commit === 'dev' ? 'dev' : systemInfo.build_commit.slice(0, 7)
+    : null;
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -278,7 +282,7 @@ export function Sidebar({ open = true, className }: SidebarProps) {
               </div>
               <span className="text-xs font-medium text-muted-foreground">System Online</span>
             </div>
-            <span className="text-[10px] font-mono text-muted-foreground/60">v1.0.0</span>
+            <span className="text-[10px] font-mono text-muted-foreground/60">{buildVersion ?? '...'}</span>
           </div>
         </div>
       )}

@@ -1,6 +1,9 @@
 # Dockerfile corregido
 FROM python:3.11-slim
 
+ARG BUILD_COMMIT=dev
+ENV BUILD_COMMIT=${BUILD_COMMIT}
+
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1
 
