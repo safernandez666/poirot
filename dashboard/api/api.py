@@ -364,7 +364,9 @@ def system_info():
     containers = []
     try:
         result = subprocess.run(
-            ['docker', 'ps', '--format', '{{json .}}', '--filter', 'name=hawk-'],
+            ['docker', 'ps', '--format', '{{json .}}',
+             '--filter', 'name=hawk-scanner',
+             '--filter', 'name=hawk-dashboard'],
             capture_output=True, text=True, timeout=5
         )
         if result.returncode == 0:
