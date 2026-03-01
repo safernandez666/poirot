@@ -155,12 +155,29 @@ def generate_dark_cyber_email_html(summary, analysis_text, recommendations_html,
               <!-- Logo -->
               <table role="presentation" style="margin: 0 auto 16px;">
                 <tr>
-                  <td style="width: 56px; height: 56px; background: linear-gradient(135deg, rgba(0,240,255,0.2), rgba(0,240,255,0.05)); border: 1px solid rgba(0,240,255,0.3); border-radius: 14px; text-align: center; vertical-align: middle; box-shadow: 0 0 30px rgba(0,240,255,0.2);">
-                    <span style="font-size: 28px;">&#128374;</span>
+                  <td style="text-align: center; vertical-align: middle;">
+                    <svg viewBox="0 0 200 200" width="56" height="56" xmlns="http://www.w3.org/2000/svg">
+                      <defs>
+                        <linearGradient id="pHat" x1="0%" y1="0%" x2="0%" y2="100%">
+                          <stop offset="0%" stop-color="#00f0ff"/>
+                          <stop offset="100%" stop-color="#00a8cc"/>
+                        </linearGradient>
+                      </defs>
+                      <circle cx="100" cy="100" r="90" fill="#0a0a0f" stroke="#00f0ff" stroke-width="2" opacity="0.6"/>
+                      <circle cx="100" cy="100" r="82" fill="none" stroke="#00f0ff" stroke-width="0.5" opacity="0.3"/>
+                      <ellipse cx="100" cy="72" rx="50" ry="12" fill="#1a1a2e" stroke="#00f0ff" stroke-width="2"/>
+                      <path d="M 50 72 C 50 72, 48 45, 60 32 C 70 22, 85 18, 100 18 C 115 18, 130 22, 140 32 C 152 45, 150 72, 150 72 Z" fill="url(#pHat)"/>
+                      <ellipse cx="85" cy="35" rx="15" ry="8" fill="white" opacity="0.2"/>
+                      <ellipse cx="100" cy="108" rx="38" ry="42" fill="#1a1a2e" opacity="0.8"/>
+                      <path d="M 100 100 L 95 98 Q 85 96, 75 98 Q 65 100, 55 96 Q 50 94, 48 90 Q 52 96, 62 100 Q 72 104, 82 102 Q 90 100, 95 101 L 100 102 L 105 101 Q 110 100, 118 102 Q 128 104, 138 100 Q 148 96, 152 90 Q 150 94, 145 96 Q 135 100, 125 98 Q 115 96, 105 98 Z" fill="white"/>
+                      <ellipse cx="100" cy="101" rx="4" ry="2" fill="white"/>
+                      <line x1="30" y1="100" x2="45" y2="100" stroke="#00f0ff" stroke-width="1" opacity="0.4"/>
+                      <line x1="155" y1="100" x2="170" y2="100" stroke="#00f0ff" stroke-width="1" opacity="0.4"/>
+                    </svg>
                   </td>
                   <td style="padding-left: 12px; text-align: left;">
                     <div style="font-size: 24px; font-weight: 700; color: #ffffff; letter-spacing: -0.5px;">Poirot</div>
-                    <div style="font-size: 10px; color: #00f0ff; text-transform: uppercase; letter-spacing: 3px; font-weight: 600;">Data Security</div>
+                    <div style="font-size: 10px; color: #00f0ff; text-transform: uppercase; letter-spacing: 3px; font-weight: 600;">DSPM</div>
                   </td>
                 </tr>
               </table>

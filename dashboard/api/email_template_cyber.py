@@ -526,13 +526,26 @@ def generate_cyber_email_html(summary, analysis_text, recommendations_html, dash
     <div class="header">
       <div class="logo">
         <div class="logo-icon">
-          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#00f0ff" stroke-width="2">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <svg viewBox="0 0 200 200" width="36" height="36" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="cHat" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#00f0ff"/>
+                <stop offset="100%" stop-color="#00a8cc"/>
+              </linearGradient>
+            </defs>
+            <circle cx="100" cy="100" r="90" fill="#0a0a0f" stroke="#00f0ff" stroke-width="2" opacity="0.6"/>
+            <circle cx="100" cy="100" r="82" fill="none" stroke="#00f0ff" stroke-width="0.5" opacity="0.3"/>
+            <ellipse cx="100" cy="72" rx="50" ry="12" fill="#1a1a2e" stroke="#00f0ff" stroke-width="2"/>
+            <path d="M 50 72 C 50 72, 48 45, 60 32 C 70 22, 85 18, 100 18 C 115 18, 130 22, 140 32 C 152 45, 150 72, 150 72 Z" fill="url(#cHat)"/>
+            <ellipse cx="85" cy="35" rx="15" ry="8" fill="white" opacity="0.2"/>
+            <ellipse cx="100" cy="108" rx="38" ry="42" fill="#1a1a2e" opacity="0.8"/>
+            <path d="M 100 100 L 95 98 Q 85 96, 75 98 Q 65 100, 55 96 Q 50 94, 48 90 Q 52 96, 62 100 Q 72 104, 82 102 Q 90 100, 95 101 L 100 102 L 105 101 Q 110 100, 118 102 Q 128 104, 138 100 Q 148 96, 152 90 Q 150 94, 145 96 Q 135 100, 125 98 Q 115 96, 105 98 Z" fill="white"/>
+            <ellipse cx="100" cy="101" rx="4" ry="2" fill="white"/>
           </svg>
         </div>
         <div class="logo-text">
           <div class="logo-title">Poirot</div>
-          <div class="logo-subtitle">Data Security</div>
+          <div class="logo-subtitle">DSPM</div>
         </div>
       </div>
       

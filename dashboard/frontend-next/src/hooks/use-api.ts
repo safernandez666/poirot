@@ -133,9 +133,12 @@ export function useScanStatus(interval?: number) {
   return { data, refetch: fetchData };
 }
 
-export function useScanStream(scanId: string | null) {
+export function useScanStream(scanId: string | null, onStreamEnd?: () => void) {
   const [events, setEvents] = useState<ScanEvent[]>([]);
   const [connected, setConnected] = useState(false);
+  // Stable ref so onerror closure always sees the latest callback
+  const onStreamEndRef = useRef(onStreamEnd);
+  onStreamEndRef.current = onStreamEnd;
 
   useEffect(() => {
     if (!scanId) {
@@ -159,6 +162,8 @@ export function useScanStream(scanId: string | null) {
     es.onerror = () => {
       setConnected(false);
       es.close();
+      // Notify parent so it can force a status poll when SSE closes unexpectedly
+      onStreamEndRef.current?.();
     };
 
     return () => {

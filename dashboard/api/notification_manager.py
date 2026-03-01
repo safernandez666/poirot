@@ -497,7 +497,13 @@ RECOMENDACIONES:
         if self._is_refusal_response(text):
             # Return fallback analysis
             fallback_analysis = "Se detectaron hallazgos de seguridad que requieren atencion. Revise los datos criticos identificados en las fuentes escaneadas y priorice la remediacion segun la severidad."
-            fallback_html = '<li>Priorizar la revision de hallazgos CRITICAL y HIGH</li><li>Implementar controles de acceso en las fuentes de datos afectadas</li><li>Auditar regularmente la exposicion de datos sensibles</li>'
+            _s = 'list-style:none;padding:10px 0;font-size:14px;color:#cbd5e1;line-height:1.6;border-bottom:1px solid rgba(255,255,255,0.05);'
+            _a = '<span style="color:#22c55e;font-weight:700;margin-right:10px;">&#8594;</span>'
+            fallback_html = '\n'.join([
+                f'<li style="{_s}">{_a}Priorizar la revision de hallazgos CRITICAL y HIGH</li>',
+                f'<li style="{_s}">{_a}Implementar controles de acceso en las fuentes de datos afectadas</li>',
+                f'<li style="{_s}">{_a}Auditar regularmente la exposicion de datos sensibles</li>',
+            ])
             return fallback_analysis, fallback_html
         
         # Remove markdown bold/italic that Ollama adds
@@ -576,6 +582,14 @@ RECOMENDACIONES:
             analysis = analysis.replace('\n', '<br>\n')
         
         # Build HTML for recommendations (limit to top 5)
+        # Each <li> includes inline styles + the → arrow so it renders correctly
+        # in all email clients regardless of whether they support <style> blocks.
+        _li_style = (
+            'list-style: none; padding: 10px 0; font-size: 14px; color: #cbd5e1;'
+            ' line-height: 1.6; border-bottom: 1px solid rgba(255,255,255,0.05);'
+        )
+        _arrow = '<span style="color: #22c55e; font-weight: 700; margin-right: 10px;">&#8594;</span>'
+
         if recommendations:
             unique_recs = []
             seen = set()
@@ -583,9 +597,18 @@ RECOMENDACIONES:
                 if rec not in seen:
                     unique_recs.append(rec)
                     seen.add(rec)
-            recommendations_html = '\n'.join([f'<li>{rec}</li>' for rec in unique_recs])
+            recommendations_html = '\n'.join(
+                [f'<li style="{_li_style}">{_arrow}{rec}</li>' for rec in unique_recs]
+            )
         else:
-            recommendations_html = '<li>Priorizar la revision de hallazgos CRITICAL y HIGH</li>\n<li>Implementar controles de acceso en las fuentes de datos afectadas</li>\n<li>Auditar regularmente la exposicion de datos sensibles</li>'
+            fallback = [
+                'Priorizar la revision de hallazgos CRITICAL y HIGH',
+                'Implementar controles de acceso en las fuentes de datos afectadas',
+                'Auditar regularmente la exposicion de datos sensibles',
+            ]
+            recommendations_html = '\n'.join(
+                [f'<li style="{_li_style}">{_arrow}{rec}</li>' for rec in fallback]
+            )
         
         return analysis, recommendations_html
 
