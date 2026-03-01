@@ -228,12 +228,24 @@ function LiveScanPanel({
   scanId,
   isRunning,
   onComplete,
+  onForceCheck,
 }: {
   scanId: string | null;
   isRunning: boolean;
   onComplete: () => void;
+  onForceCheck: () => void;
 }) {
-  const { events, connected } = useScanStream(scanId);
+  const completedRef = useRef(false);
+
+  // When the SSE connection closes, force an immediate status poll so the
+  // fallback doesn't wait for the next 1s interval.
+  const handleStreamEnd = useCallback(() => {
+    if (!completedRef.current) {
+      onForceCheck();
+    }
+  }, [onForceCheck]);
+
+  const { events, connected } = useScanStream(scanId, handleStreamEnd);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(true);
   const [completed, setCompleted] = useState(false);
@@ -269,10 +281,12 @@ function LiveScanPanel({
   useEffect(() => {
     const lastEvent = events[events.length - 1];
     if (lastEvent?.type === "done" && !completed) {
+      completedRef.current = true;
       setCompleted(true);
       onComplete();
     }
     if (isRunning && events.length === 0) {
+      completedRef.current = false;
       setCompleted(false);
       setElapsedSeconds(0);
     }
@@ -887,7 +901,7 @@ function SourceSelectorModal({
 
 export default function ScansPage() {
   const { data: historyData, loading: historyLoading, refetch } = useScanHistory();
-  const { data: scanStatus, refetch: refetchStatus } = useScanStatus(2000);
+  const { data: scanStatus, refetch: refetchStatus } = useScanStatus(1000);
   const [running, setRunning] = useState(false);
   const [currentScanId, setCurrentScanId] = useState<string | null>(null);
   const [showSourceSelector, setShowSourceSelector] = useState(false);
@@ -1022,6 +1036,7 @@ export default function ScansPage() {
               scanId={currentScanId}
               isRunning={running}
               onComplete={handleScanComplete}
+              onForceCheck={refetchStatus}
             />
           </CardContent>
         </Card>

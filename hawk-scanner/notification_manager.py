@@ -455,7 +455,13 @@ RECOMMENDATIONS:
         # Check if model refused to answer
         if self._is_refusal_response(text):
             fallback_analysis = "Security findings were detected that require attention. Review the critical data identified in the scanned sources and prioritize remediation by severity."
-            fallback_html = '<li>Prioritize review of CRITICAL and HIGH findings</li>\n<li>Implement access controls on affected data sources</li>\n<li>Regularly audit sensitive data exposure</li>'
+            _s = 'list-style:none;padding:10px 0;font-size:14px;color:#cbd5e1;line-height:1.6;border-bottom:1px solid rgba(255,255,255,0.05);'
+            _a = '<span style="color:#22c55e;font-weight:700;margin-right:10px;">&#8594;</span>'
+            fallback_html = '\n'.join([
+                f'<li style="{_s}">{_a}Prioritize review of CRITICAL and HIGH findings</li>',
+                f'<li style="{_s}">{_a}Implement access controls on affected data sources</li>',
+                f'<li style="{_s}">{_a}Regularly audit sensitive data exposure</li>',
+            ])
             return fallback_analysis, fallback_html
 
         # Remove markdown bold/italic that Ollama adds
@@ -535,6 +541,14 @@ RECOMMENDATIONS:
             analysis = analysis.replace('\n', '<br>\n')
 
         # Build HTML for recommendations (limit to top 5)
+        # Each <li> includes inline styles + the → arrow so it renders correctly
+        # in all email clients regardless of whether they support <style> blocks.
+        _li_style = (
+            'list-style: none; padding: 10px 0; font-size: 14px; color: #cbd5e1;'
+            ' line-height: 1.6; border-bottom: 1px solid rgba(255,255,255,0.05);'
+        )
+        _arrow = '<span style="color: #22c55e; font-weight: 700; margin-right: 10px;">&#8594;</span>'
+
         if recommendations:
             unique_recs = []
             seen = set()
@@ -542,9 +556,18 @@ RECOMMENDATIONS:
                 if rec not in seen:
                     unique_recs.append(rec)
                     seen.add(rec)
-            recommendations_html = '\n'.join([f'<li>{rec}</li>' for rec in unique_recs])
+            recommendations_html = '\n'.join(
+                [f'<li style="{_li_style}">{_arrow}{rec}</li>' for rec in unique_recs]
+            )
         else:
-            recommendations_html = '<li>Prioritize review of CRITICAL and HIGH findings</li>\n<li>Implement access controls on affected data sources</li>\n<li>Regularly audit sensitive data exposure</li>'
+            fallback = [
+                'Prioritize review of CRITICAL and HIGH findings',
+                'Implement access controls on affected data sources',
+                'Regularly audit sensitive data exposure',
+            ]
+            recommendations_html = '\n'.join(
+                [f'<li style="{_li_style}">{_arrow}{rec}</li>' for rec in fallback]
+            )
 
         return analysis, recommendations_html
 

@@ -1754,8 +1754,19 @@ def scanner_stream():
                 with _scan_lock:
                     events = _scan_events.get(scan_id, [])
                     remaining = events[last_idx:]
+                    result = _scan_state.get('result') or {}
                 for event in remaining:
                     yield f"data: {json.dumps(event)}\n\n"
+                # Guarantee a 'done' event reaches the browser even if the scanner
+                # exited without emitting one (e.g. early sys.exit with no sources).
+                with _scan_lock:
+                    all_events = _scan_events.get(scan_id, [])
+                has_done = any(e.get('type') in ('done', 'error') for e in all_events)
+                if not has_done:
+                    yield f"data: {json.dumps({'type': 'done', 'status': result.get('status', 'completed')})}\n\n"
+                # Small delay so the browser processes the final event before the
+                # connection closes (prevents onerror racing ahead of onmessage).
+                time.sleep(0.5)
                 break
 
             time.sleep(0.4)
