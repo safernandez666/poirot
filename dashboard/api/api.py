@@ -253,8 +253,9 @@ SEVERITY_MAP = {
 
 def get_db_connection():
     """Obtiene conexión a la base de datos"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute('PRAGMA journal_mode=WAL')
     return conn
 
 
@@ -262,7 +263,8 @@ def _init_db_tables():
     """Create all required DB tables if they don't exist."""
     try:
         os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=30)
+        conn.execute('PRAGMA journal_mode=WAL')
         # alerts table (matches alert_manager.py schema)
         conn.execute('''
             CREATE TABLE IF NOT EXISTS alerts (
@@ -1473,7 +1475,8 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
                         # Update DB findings on summary event
                         if event.get('type') == 'summary':
                             try:
-                                conn = sqlite3.connect(DB_PATH)
+                                conn = sqlite3.connect(DB_PATH, timeout=30)
+                                conn.execute('PRAGMA journal_mode=WAL')
                                 conn.execute(
                                     'UPDATE scan_runs SET total_findings=?, new_findings=? WHERE scan_id=?',
                                     (event.get('total', 0), event.get('new', 0), scan_id)
@@ -1500,7 +1503,8 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
         if scan_id:
             try:
                 events_json = json.dumps(_scan_events.get(scan_id, []))
-                conn = sqlite3.connect(DB_PATH)
+                conn = sqlite3.connect(DB_PATH, timeout=30)
+                conn.execute('PRAGMA journal_mode=WAL')
                 conn.execute(
                     '''UPDATE scan_runs
                        SET status=?, completed_at=CURRENT_TIMESTAMP,
@@ -1527,7 +1531,8 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
             pass
         if scan_id:
             try:
-                conn = sqlite3.connect(DB_PATH)
+                conn = sqlite3.connect(DB_PATH, timeout=30)
+                conn.execute('PRAGMA journal_mode=WAL')
                 conn.execute(
                     "UPDATE scan_runs SET status='timeout', completed_at=CURRENT_TIMESTAMP WHERE scan_id=?",
                     (scan_id,)
@@ -1542,7 +1547,8 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
     except Exception as e:
         if scan_id:
             try:
-                conn = sqlite3.connect(DB_PATH)
+                conn = sqlite3.connect(DB_PATH, timeout=30)
+                conn.execute('PRAGMA journal_mode=WAL')
                 conn.execute(
                     "UPDATE scan_runs SET status='error', completed_at=CURRENT_TIMESTAMP WHERE scan_id=?",
                     (scan_id,)
@@ -2192,17 +2198,12 @@ def test_notification_channel(channel):
         from notification_manager import NotificationManager
         nm = NotificationManager(config_path=None)
 
-        # Run in background thread
-        def _send():
-            try:
-                result = nm.send_test(channel, channel_config)
-                print(f"[test-notification] {channel}: {result.get('status')}")
-            except Exception as e:
-                print(f"[test-notification] {channel}: error - {e}")
-
-        thread = threading.Thread(target=_send, daemon=True)
-        thread.start()
-        return jsonify({'status': 'sent', 'message': 'Enviando en background...'})
+        # Run synchronously so the caller gets the real result/error
+        result = nm.send_test(channel, channel_config)
+        print(f"[test-notification] {channel}: {result.get('status')} {result.get('error','')}")
+        if result.get('status') == 'error':
+            return jsonify(result), 500
+        return jsonify(result)
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
