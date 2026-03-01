@@ -201,9 +201,12 @@ class NotificationManager:
         port = int(cfg.get('port', 587))
         use_tls = cfg.get('use_tls', True)
 
-        server = smtplib.SMTP(host, port, timeout=10)
-        if use_tls:
-            server.starttls()
+        if port == 465:
+            server = smtplib.SMTP_SSL(host, port, timeout=10)
+        else:
+            server = smtplib.SMTP(host, port, timeout=10)
+            if use_tls:
+                server.starttls()
         username = cfg.get('username', '')
         password = cfg.get('password', '')
         if username and password:
