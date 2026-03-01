@@ -175,8 +175,43 @@ export function useScanStream(scanId: string | null, onStreamEnd?: () => void) {
   return { events, connected };
 }
 
-export function useScanHistory() {
-  return useApi<{ scans: ScanHistoryEntry[] }>(`${API_BASE}/scanner/history`);
+export function useScanHistory(pollInterval?: number) {
+  const [data, setData] = useState<{ scans: ScanHistoryEntry[] } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const fetchData = useCallback(async (showLoading = false) => {
+    if (showLoading) setLoading(true);
+    setError(null);
+    try {
+      const result = await fetcher<{ scans: ScanHistoryEntry[] }>(`${API_BASE}/scanner/history`);
+      setData(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData(true);
+    
+    // Set up polling if interval is provided
+    if (pollInterval && pollInterval > 0) {
+      intervalRef.current = setInterval(() => {
+        fetchData(false);
+      }, pollInterval);
+    }
+
+    return () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+      }
+    };
+  }, [fetchData, pollInterval]);
+
+  return { data, loading, error, refetch: () => fetchData(true) };
 }
 
 export function useSystemInfo() {

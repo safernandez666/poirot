@@ -900,8 +900,10 @@ function SourceSelectorModal({
 // ============================================================================
 
 export default function ScansPage() {
-  const { data: historyData, loading: historyLoading, refetch } = useScanHistory();
   const { data: scanStatus, refetch: refetchStatus } = useScanStatus(1000);
+  const isScanRunning = scanStatus?.running ?? false;
+  // Poll history every 2 seconds when scan is running to keep status updated
+  const { data: historyData, loading: historyLoading, refetch } = useScanHistory(isScanRunning ? 2000 : undefined);
   const [running, setRunning] = useState(false);
   const [currentScanId, setCurrentScanId] = useState<string | null>(null);
   const [showSourceSelector, setShowSourceSelector] = useState(false);
