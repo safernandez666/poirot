@@ -601,7 +601,7 @@ const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
 
 export default function SettingsPage() {
   const { data, loading }                           = useNotifications();
-  const { data: statusData }                        = useNotificationsStatus();
+  const { data: statusData, refetch: refetchStatus } = useNotificationsStatus();
   const { data: ollamaData, loading: ollamaLoading } = useOllamaConfig();
 
   const hasLoaded = useRef(false);
@@ -653,6 +653,7 @@ export default function SettingsPage() {
     setLocalChannels((prev) => ({ ...prev, [key]: updated }));
     try {
       await updateNotificationChannel(key, updated);
+      refetchStatus();
     } catch {
       setLocalChannels((prev) => ({ ...prev, [key]: localChannels[key] }));
       toast.error("Failed to toggle channel");
@@ -666,6 +667,7 @@ export default function SettingsPage() {
       toast.success(`"${CHANNEL_META[key]?.label || key}" saved`);
       if (result?.restart_required) toast.message("Restart required", { description: "Restart containers to apply changes." });
       setLocalChannels((prev) => ({ ...prev, [key]: data }));
+      refetchStatus();
     } catch (err: any) {
       toast.error(err.message || "Error saving");
     } finally {
@@ -705,6 +707,7 @@ export default function SettingsPage() {
       const result = await updateNotificationChannel("thehive", localChannels.thehive);
       toast.success("TheHive configuration saved");
       if (result?.restart_required) toast.message("Restart required");
+      refetchStatus();
     } catch (err: any) {
       toast.error(err.message || "Error saving");
     } finally {
