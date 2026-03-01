@@ -263,16 +263,14 @@ function LiveScanPanel({
     }
   }, [events, expanded]);
 
-  // Detect completion - trigger as soon as "done" event arrives (don't wait for isRunning)
+  // Detect completion — call onComplete as soon as "done" event arrives.
+  // NOTE: onComplete must NOT be inside a setTimeout here because the
+  // useEffect cleanup would cancel it when setCompleted triggers a re-render.
   useEffect(() => {
     const lastEvent = events[events.length - 1];
     if (lastEvent?.type === "done" && !completed) {
       setCompleted(true);
-      // Delay the callback to prevent UI jitter
-      const timer = setTimeout(() => {
-        onComplete();
-      }, 1000);
-      return () => clearTimeout(timer);
+      onComplete();
     }
     if (isRunning && events.length === 0) {
       setCompleted(false);
