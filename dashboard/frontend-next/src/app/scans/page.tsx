@@ -891,32 +891,30 @@ export default function ScansPage() {
   const [running, setRunning] = useState(false);
   const [currentScanId, setCurrentScanId] = useState<string | null>(null);
   const [showSourceSelector, setShowSourceSelector] = useState(false);
-  // Ref-based guard: prevents handleScanComplete from firing twice
-  // (once from LiveScanPanel stream, once from status poll fallback)
+  // Ref guards: prevent duplicate calls and ensure history refreshes
+  // only after the DB is updated.
   const completeCalledRef = useRef(false);
+  const historyRefetchedRef = useRef(false);
 
   const scans = historyData?.scans || [];
 
-  // Called by LiveScanPanel when the "done" event arrives,
+  // Called by LiveScanPanel when the "done" SSE event arrives,
   // or as fallback when polling detects scan stopped.
-  // useCallback + ref guard ensures refetch() runs exactly once per scan.
+  // Only handles UI state (stop spinner). Does NOT refetch history here
+  // because the SSE event arrives before the API updates the DB.
   const handleScanComplete = useCallback(() => {
     if (completeCalledRef.current) return;
     completeCalledRef.current = true;
     setRunning(false);
-    refetch();
     refetchStatus();
-    // The SSE "done" event arrives before the API updates the DB status,
-    // so the first refetch may still see "running". Refetch again after
-    // a short delay to pick up the final status.
-    setTimeout(() => refetch(), 2000);
-  }, [refetch, refetchStatus]);
+  }, [refetchStatus]);
 
-  // Sync with server scan status — handles page refresh mid-scan
-  // AND acts as fallback when the SSE "done" event is missed.
-  // IMPORTANT: Never re-set running=true after completion has been signaled
-  // (completeCalledRef guards against a race where refetchStatus briefly
-  // returns running:true during the transition).
+  // Sync with server scan status (polls every 2s).
+  // - Detects ongoing scan on page refresh
+  // - Fallback completion detection when SSE misses the "done" event
+  // - Refetches scan history ONLY when polling confirms scan is done
+  //   (at that point the DB is guaranteed to be updated, since
+  //   _scan_state['running'] is set AFTER the DB write)
   useEffect(() => {
     if (scanStatus?.running && scanStatus.scan_id && !completeCalledRef.current) {
       setCurrentScanId(scanStatus.scan_id);
@@ -924,11 +922,18 @@ export default function ScansPage() {
     } else if (scanStatus && !scanStatus.running && running) {
       handleScanComplete();
     }
-  }, [scanStatus?.running, scanStatus?.scan_id, running, handleScanComplete]);
+
+    // Once polling confirms scan is done, refetch history exactly once
+    if (scanStatus && !scanStatus.running && completeCalledRef.current && !historyRefetchedRef.current) {
+      historyRefetchedRef.current = true;
+      refetch();
+    }
+  }, [scanStatus?.running, scanStatus?.scan_id, running, handleScanComplete, refetch]);
 
   const handleStartScan = async (sourceTypes: string[], selectedInstances: SelectedSourcesMap) => {
     try {
       completeCalledRef.current = false;
+      historyRefetchedRef.current = false;
       const result = await runScan(sourceTypes, selectedInstances);
       setCurrentScanId(result.scan_id);
       setRunning(true);
