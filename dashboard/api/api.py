@@ -34,11 +34,17 @@ scheduler = BackgroundScheduler()
 scheduler.start()
 
 # Scanner mode detection: Docker exec vs local subprocess
+# In Kubernetes pods KUBERNETES_SERVICE_HOST is always set — docker exec
+# won't work there because the scanner runs as a separate pod, not a
+# Docker container.  Force local mode in that case.
 _DOCKER_PATH = shutil.which('docker')
 _SCANNER_LOCAL_DIR = '/app/scanner'
-_USE_LOCAL_SCANNER = not _DOCKER_PATH and os.path.exists(
+_IN_KUBERNETES = bool(os.environ.get('KUBERNETES_SERVICE_HOST'))
+_USE_LOCAL_SCANNER = (_IN_KUBERNETES or not _DOCKER_PATH) and os.path.exists(
     os.path.join(_SCANNER_LOCAL_DIR, 'run_hawk_scanner.py')
 )
+print(f"[scanner] mode={'local' if _USE_LOCAL_SCANNER else 'docker'}"
+      f" (k8s={_IN_KUBERNETES}, docker={bool(_DOCKER_PATH)})")
 
 # Path a la base de datos de hawk-scanner
 DB_PATH = os.environ.get('ALERTS_DB_PATH', '/app/data/alerts.db')
