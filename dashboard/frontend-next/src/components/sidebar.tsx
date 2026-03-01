@@ -20,6 +20,7 @@ import {
   Timer,
   FileText,
   BookOpen,
+  Server,
 } from "lucide-react";
 import { useFeatures, useNotifications, useScanStatus, useSystemInfo } from "@/hooks/use-api";
 import { motion, AnimatePresence } from "framer-motion";
@@ -65,6 +66,7 @@ const navSections: NavSection[] = [
     label: "System",
     items: [
       { title: "Settings", href: "/settings", icon: Settings },
+      { title: "Status",   href: "/status",   icon: Server },
       { title: "Docs",     href: "/docs",     icon: BookOpen },
     ],
   },
