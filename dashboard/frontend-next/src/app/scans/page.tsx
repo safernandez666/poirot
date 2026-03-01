@@ -915,6 +915,7 @@ export default function ScansPage() {
   const handleScanComplete = useCallback(() => {
     if (completeCalledRef.current) return;
     completeCalledRef.current = true;
+    console.log('[scan] handleScanComplete called, setting running=false');
     setRunning(false);
     refetchStatus();
     // Refetch history several times to ensure the DB-updated row is picked up
@@ -929,14 +930,18 @@ export default function ScansPage() {
   useEffect(() => {
     if (!scanStatus) return;
 
+    console.log('[scan-sync]', { serverRunning: scanStatus.running, uiRunning: running, completeCalled: completeCalledRef.current, scanId: scanStatus.scan_id });
+
     if (scanStatus.running && scanStatus.scan_id && !completeCalledRef.current) {
       setCurrentScanId(scanStatus.scan_id);
       setRunning(true);
     } else if (!scanStatus.running && running && !completeCalledRef.current) {
       // Scan finished but SSE didn't deliver the "done" event — force completion.
+      console.log('[scan-sync] -> calling handleScanComplete (fallback)');
       handleScanComplete();
     } else if (!scanStatus.running && running && completeCalledRef.current) {
       // Safety net: completeCalledRef was set but running state didn't update yet
+      console.log('[scan-sync] -> safety net setRunning(false)');
       setRunning(false);
     }
   }, [scanStatus?.running, scanStatus?.scan_id, running, handleScanComplete]);
