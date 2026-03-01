@@ -1,11 +1,22 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ClientLayout } from "@/components/client-layout";
 import { Toaster } from "@/components/sonner";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
+// Local fonts — avoids network requests to fonts.gstatic.com during build
+const inter = localFont({
+  src: "./fonts/inter-variable.woff2",
+  variable: "--font-inter",
+  weight: "100 900",
+});
+const jetbrainsMono = localFont({
+  src: [
+    { path: "./fonts/jetbrains-mono-400.woff2", weight: "400" },
+    { path: "./fonts/jetbrains-mono-700.woff2", weight: "700" },
+  ],
+  variable: "--font-mono",
+});
 
 export const metadata: Metadata = {
   title: "Poirot DSPM",
