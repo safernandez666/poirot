@@ -1589,7 +1589,7 @@ def scanner_stop():
             return jsonify({
                 'status': 'not_running',
                 'message': 'No scan is currently running'
-            }), 400
+            })
         
         # Mark stop requested
         _scan_state['stop_requested'] = True

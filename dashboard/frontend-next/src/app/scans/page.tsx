@@ -910,8 +910,11 @@ export default function ScansPage() {
 
   // Sync with server scan status — handles page refresh mid-scan
   // AND acts as fallback when the SSE "done" event is missed.
+  // IMPORTANT: Never re-set running=true after completion has been signaled
+  // (completeCalledRef guards against a race where refetchStatus briefly
+  // returns running:true during the transition).
   useEffect(() => {
-    if (scanStatus?.running && scanStatus.scan_id) {
+    if (scanStatus?.running && scanStatus.scan_id && !completeCalledRef.current) {
       setCurrentScanId(scanStatus.scan_id);
       setRunning(true);
     } else if (scanStatus && !scanStatus.running && running) {
@@ -933,8 +936,15 @@ export default function ScansPage() {
 
   const handleStopScan = async () => {
     try {
-      await stopScan();
-      toast.success("Stop requested - scan will terminate gracefully");
+      const result = await stopScan();
+      if (result.status === 'not_running') {
+        // Scan already finished — reset UI state
+        setRunning(false);
+        refetch();
+        toast.info("Scan already finished");
+      } else {
+        toast.success("Stop requested - scan will terminate gracefully");
+      }
     } catch (err: any) {
       toast.error(err.message || "Failed to stop scan");
     }
