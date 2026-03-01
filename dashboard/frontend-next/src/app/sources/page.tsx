@@ -558,7 +558,7 @@ export default function SourcesPage() {
       config: s.config as Record<string, unknown>,
       status: health?.status ?? s.status ?? "configured",
       message: health?.message ?? s.message,
-      alertCount: alertsBySource[s.name] ?? 0,
+      alertCount: alertsBySource[s.name] ?? alertsBySource[s.type] ?? 0,
     };
   });
 
