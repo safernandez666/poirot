@@ -6,7 +6,7 @@ import {
   Database, Cloud, HardDrive, Server, Plus, Trash2,
   CheckCircle, XCircle, RefreshCw, ChevronRight, Activity,
   Shield, AlertTriangle, Settings, Terminal, Wifi, WifiOff,
-  TestTube, Loader2, Radio, CircleDot,
+  TestTube, Loader2, Radio, CircleDot, Pencil,
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -164,6 +164,7 @@ function SourceCard({
   onTest,
   onDelete,
   onScan,
+  onEdit,
 }: {
   source: {
     id: string; type: string; name: string;
@@ -175,6 +176,7 @@ function SourceCard({
   onTest: () => void;
   onDelete: () => void;
   onScan: () => void;
+  onEdit: () => void;
 }) {
   const typeConfig = SOURCE_TYPES[source.type] ?? SOURCE_TYPES.mysql;
   const Icon = typeConfig.icon;
@@ -307,6 +309,13 @@ function SourceCard({
               Scan
             </Button>
             <button
+              onClick={onEdit}
+              className="p-2 rounded-lg text-muted-foreground hover:bg-cyber-cyan/10 hover:text-cyber-cyan transition-colors"
+              title="Edit source"
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
               onClick={onDelete}
               className="p-2 rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400 transition-colors"
             >
@@ -375,15 +384,18 @@ function AddSourceModal({
   isOpen,
   onClose,
   onAdd,
+  editSource,
 }: {
   isOpen: boolean;
   onClose: () => void;
   onAdd: (type: string, name: string, config: Record<string, string>) => Promise<void>;
+  editSource?: { type: string; name: string; config: Record<string, string> };
 }) {
-  const [step, setStep] = useState<1 | 2>(1);
-  const [selectedType, setSelectedType] = useState<string | null>(null);
-  const [sourceName, setSourceName] = useState("");
-  const [formData, setFormData] = useState<Record<string, string>>({});
+  const isEdit = !!editSource;
+  const [step, setStep] = useState<1 | 2>(isEdit ? 2 : 1);
+  const [selectedType, setSelectedType] = useState<string | null>(editSource?.type ?? null);
+  const [sourceName, setSourceName] = useState(editSource?.name ?? "");
+  const [formData, setFormData] = useState<Record<string, string>>(editSource?.config ?? {});
   const [saving, setSaving] = useState(false);
 
   function reset() {
@@ -395,7 +407,7 @@ function AddSourceModal({
     setSaving(true);
     try {
       await onAdd(selectedType, sourceName.trim(), formData);
-      reset();
+      if (!isEdit) reset();
       onClose();
     } catch {
       // error already toasted in parent
@@ -418,19 +430,23 @@ function AddSourceModal({
         <div className="p-6 border-b border-cyber-border">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg bg-cyber-cyan/10">
-              <Plus className="h-5 w-5 text-cyber-cyan" />
+              {isEdit ? <Pencil className="h-5 w-5 text-cyber-cyan" /> : <Plus className="h-5 w-5 text-cyber-cyan" />}
             </div>
             <div>
-              <h2 className="text-xl font-bold">Add Data Source</h2>
-              <p className="text-sm text-muted-foreground">Step {step} of 2 — {step === 1 ? "Select type" : "Configure"}</p>
+              <h2 className="text-xl font-bold">{isEdit ? "Edit Data Source" : "Add Data Source"}</h2>
+              <p className="text-sm text-muted-foreground">
+                {isEdit ? `Editing: ${editSource!.type} / ${editSource!.name}` : `Step ${step} of 2 — ${step === 1 ? "Select type" : "Configure"}`}
+              </p>
             </div>
           </div>
-          {/* Step indicator */}
-          <div className="flex gap-2 mt-4">
-            {[1, 2].map((s) => (
-              <div key={s} className={`h-1 flex-1 rounded-full transition-colors ${step >= s ? "bg-cyber-cyan" : "bg-cyber-border"}`} />
-            ))}
-          </div>
+          {/* Step indicator — only shown when adding */}
+          {!isEdit && (
+            <div className="flex gap-2 mt-4">
+              {[1, 2].map((s) => (
+                <div key={s} className={`h-1 flex-1 rounded-full transition-colors ${step >= s ? "bg-cyber-cyan" : "bg-cyber-border"}`} />
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Content */}
@@ -460,11 +476,14 @@ function AddSourceModal({
                   <label className="block text-sm font-medium text-muted-foreground mb-1.5">Source Name</label>
                   <Input
                     value={sourceName}
-                    onChange={(e) => setSourceName(e.target.value)}
+                    onChange={(e) => !isEdit && setSourceName(e.target.value)}
                     placeholder={`e.g. ${selectedType}_production`}
-                    className="bg-cyber-dark border-cyber-border"
+                    className={`bg-cyber-dark border-cyber-border ${isEdit ? "opacity-60 cursor-not-allowed" : ""}`}
+                    readOnly={isEdit}
                   />
-                  <p className="text-xs text-muted-foreground mt-1">Unique identifier for this source</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {isEdit ? "Source name cannot be changed" : "Unique identifier for this source"}
+                  </p>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   {(SOURCE_FIELDS[selectedType!] ?? []).filter((field) => {
@@ -517,14 +536,14 @@ function AddSourceModal({
 
         {/* Footer */}
         <div className="p-6 border-t border-cyber-border flex justify-between">
-          <Button variant="secondary" onClick={() => { reset(); onClose(); }}>Cancel</Button>
+          <Button variant="secondary" onClick={() => { if (!isEdit) reset(); onClose(); }}>Cancel</Button>
           <div className="flex gap-2">
-            {step === 2 && <Button variant="secondary" onClick={() => setStep(1)}>Back</Button>}
-            {step === 1 ? (
+            {step === 2 && !isEdit && <Button variant="secondary" onClick={() => setStep(1)}>Back</Button>}
+            {step === 1 && !isEdit ? (
               <Button onClick={() => setStep(2)} disabled={!selectedType}>Next</Button>
             ) : (
               <Button onClick={handleAdd} disabled={saving || !sourceName.trim()} leftIcon={saving ? <Loader2 className="h-4 w-4 animate-spin" /> : undefined}>
-                Add Source
+                {isEdit ? "Save Changes" : "Add Source"}
               </Button>
             )}
           </div>
@@ -546,6 +565,7 @@ export default function SourcesPage() {
   const [testingId, setTestingId]   = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ type: string; name: string } | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<{ type: string; name: string; config: Record<string, string> } | null>(null);
 
   const alertsBySource: Record<string, number> = statsData?.by_source ?? {};
 
@@ -613,6 +633,19 @@ export default function SourcesPage() {
     toast.success(`Source "${name}" added`);
   }, [refetch, refetchHealth]);
 
+  const handleEditSubmit = useCallback(async (type: string, name: string, config: Record<string, string>) => {
+    const res = await fetch(`/api/config/sources/${type}/${name}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ config }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed to update source");
+    refetch(); refetchHealth();
+    toast.success(`Source "${name}" updated`);
+    setEditTarget(null);
+  }, [refetch, refetchHealth]);
+
   return (
     <>
       <div className="space-y-6 max-w-[1600px] mx-auto">
@@ -670,6 +703,7 @@ export default function SourcesPage() {
                 onTest={() => handleTest(source.type, source.name)}
                 onDelete={() => setDeleteTarget({ type: source.type, name: source.name })}
                 onScan={() => handleScan(source.type)}
+                onEdit={() => setEditTarget({ type: source.type, name: source.name, config: source.config as Record<string, string> })}
               />
             ))}
           </div>
@@ -683,6 +717,19 @@ export default function SourcesPage() {
             isOpen={isModalOpen}
             onClose={() => setIsModalOpen(false)}
             onAdd={handleAdd}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Edit Modal */}
+      <AnimatePresence>
+        {editTarget && (
+          <AddSourceModal
+            key={editTarget.type + "_" + editTarget.name}
+            isOpen={!!editTarget}
+            onClose={() => setEditTarget(null)}
+            onAdd={handleEditSubmit}
+            editSource={editTarget}
           />
         )}
       </AnimatePresence>

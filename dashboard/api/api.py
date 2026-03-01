@@ -1056,6 +1056,27 @@ def add_config_source():
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/api/config/sources/<source_type>/<name>', methods=['PUT'])
+def update_config_source(source_type, name):
+    """Update an existing source configuration (replaces the JSON value in .env)"""
+    try:
+        data = request.json or {}
+        config = data.get('config')
+        if not config:
+            return jsonify({'error': 'config is required'}), 400
+
+        env_key = _source_env_key(source_type, name)
+        if not _env_get(env_key):
+            return jsonify({'error': f'Source "{source_type}/{name}" not found'}), 404
+
+        _env_set(env_key, json.dumps(config))
+        _build_connection_yml()
+
+        return jsonify({'message': f'Source "{name}" updated'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/api/config/sources/<source_type>/<name>', methods=['DELETE'])
 def delete_config_source(source_type, name):
     """Delete a source from .env"""
