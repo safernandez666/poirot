@@ -923,15 +923,21 @@ export default function ScansPage() {
     setTimeout(() => refetch(), 3000);
   }, [refetchStatus, refetch]);
 
-  // Sync with server scan status (polls every 2s).
+  // Sync with server scan status (polls every 1s).
   // - Detects ongoing scan on page refresh
   // - Fallback completion detection when SSE misses the "done" event
   useEffect(() => {
-    if (scanStatus?.running && scanStatus.scan_id && !completeCalledRef.current) {
+    if (!scanStatus) return;
+
+    if (scanStatus.running && scanStatus.scan_id && !completeCalledRef.current) {
       setCurrentScanId(scanStatus.scan_id);
       setRunning(true);
-    } else if (scanStatus && !scanStatus.running && running) {
+    } else if (!scanStatus.running && running && !completeCalledRef.current) {
+      // Scan finished but SSE didn't deliver the "done" event — force completion.
       handleScanComplete();
+    } else if (!scanStatus.running && running && completeCalledRef.current) {
+      // Safety net: completeCalledRef was set but running state didn't update yet
+      setRunning(false);
     }
   }, [scanStatus?.running, scanStatus?.scan_id, running, handleScanComplete]);
 
