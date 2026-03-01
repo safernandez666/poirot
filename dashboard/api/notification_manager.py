@@ -178,7 +178,12 @@ class NotificationManager:
         else:
             msg['From'] = from_address
             
-        msg['To'] = cfg.get('to_addresses', '')
+        raw_to = cfg.get('to_addresses', '')
+        if isinstance(raw_to, list):
+            to_list = [a.strip() for a in raw_to if a.strip()]
+        else:
+            to_list = [a.strip() for a in raw_to.split(',') if a.strip()]
+        msg['To'] = ', '.join(to_list)
         msg['Subject'] = 'Poirot DSPM - Scan Report'
 
         # Always attach plain text as fallback
@@ -203,7 +208,6 @@ class NotificationManager:
         password = cfg.get('password', '')
         if username and password:
             server.login(username, password)
-        to_list = [a.strip() for a in msg['To'].split(',') if a.strip()]
         server.sendmail(msg['From'], to_list, msg.as_string())
         server.quit()
 
