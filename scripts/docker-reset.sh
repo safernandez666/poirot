@@ -7,15 +7,18 @@ set -e
 
 DB_PATH="${ALERTS_DB_PATH:-hawk-scanner/data/alerts.db}"
 
-# Helper: run sqlite3 safely — prefers docker exec to avoid WAL lock issues
+# Helper: run SQL via Python's built-in sqlite3 (no sqlite3 CLI needed).
+# Runs inside the container to avoid WAL lock when Flask has the DB open.
 _sqlite3() {
     _db="$1"; shift
+    _sql="$1"
+    _py="import sqlite3,sys; c=sqlite3.connect('/app/data/alerts.db'); r=c.execute(sys.argv[1]); print(r.fetchone()[0] if r.description else ''); c.commit(); c.close()"
     if docker ps 2>/dev/null | grep -q hawk-dashboard; then
-        docker exec hawk-dashboard sqlite3 "/app/data/alerts.db" "$@"
+        docker exec hawk-dashboard python3 -c "$_py" "$_sql"
     elif docker ps 2>/dev/null | grep -q hawk-scanner; then
-        docker exec hawk-scanner sqlite3 "/app/data/alerts.db" "$@"
+        docker exec hawk-scanner python3 -c "$_py" "$_sql"
     else
-        sqlite3 "$_db" "$@"
+        sqlite3 "$_db" "$_sql"
     fi
 }
 
