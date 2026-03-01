@@ -64,5 +64,12 @@ scheduler:
   - mysql
   - s3
   interval_hours: 12.0
-sources: {}
+sources:
+  mysql:
+    poidb:
+      host: 192.168.1.20
+      port: '3306'
+      database: poidb
+      user: root
+      password: Marte2000
 scheduler_jobs: []

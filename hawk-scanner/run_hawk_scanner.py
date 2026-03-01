@@ -299,8 +299,19 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
     compat_fingerprint = prepare_fingerprint_for_scanner()
     
     # Crear connection file temporal solo con los sources seleccionados
+    # Coerce port to int — the UI may have stored it as a string
+    coerced_sources = {}
+    for sname, scfg in sources_to_scan.items():
+        scfg = dict(scfg)
+        if 'port' in scfg:
+            try:
+                scfg['port'] = int(scfg['port'])
+            except (ValueError, TypeError):
+                pass
+        coerced_sources[sname] = scfg
+
     temp_connection = f"/tmp/connection_compat_{source_type}.yml"
-    output_data = {'sources': {source_type: sources_to_scan}}
+    output_data = {'sources': {source_type: coerced_sources}}
     with open(temp_connection, 'w') as f:
         yaml.dump(output_data, f, default_flow_style=False, allow_unicode=True)
 
