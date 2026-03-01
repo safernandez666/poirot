@@ -906,6 +906,10 @@ export default function ScansPage() {
     setRunning(false);
     refetch();
     refetchStatus();
+    // The SSE "done" event arrives before the API updates the DB status,
+    // so the first refetch may still see "running". Refetch again after
+    // a short delay to pick up the final status.
+    setTimeout(() => refetch(), 2000);
   }, [refetch, refetchStatus]);
 
   // Sync with server scan status — handles page refresh mid-scan
