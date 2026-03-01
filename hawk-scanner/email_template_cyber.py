@@ -162,13 +162,10 @@ def generate_cyber_email_html(summary, analysis_text, recommendations_html, dash
     .logo-icon {{
       width: 48px;
       height: 48px;
-      background: linear-gradient(135deg, rgba(0,240,255,0.2), rgba(0,240,255,0.05));
-      border: 1px solid rgba(0,240,255,0.3);
-      border-radius: 12px;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 0 20px rgba(0,240,255,0.2);
+      filter: drop-shadow(0 0 8px rgba(0,240,255,0.3));
     }}
     
     .logo-text {{ text-align: left; }}
@@ -526,21 +523,28 @@ def generate_cyber_email_html(summary, analysis_text, recommendations_html, dash
     <div class="header">
       <div class="logo">
         <div class="logo-icon">
-          <svg viewBox="0 0 200 200" width="36" height="36" xmlns="http://www.w3.org/2000/svg">
+          <svg viewBox="0 0 200 200" width="48" height="48" xmlns="http://www.w3.org/2000/svg">
             <defs>
-              <linearGradient id="cHat" x1="0%" y1="0%" x2="0%" y2="100%">
+              <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" stop-color="#00f0ff"/>
                 <stop offset="100%" stop-color="#00a8cc"/>
               </linearGradient>
             </defs>
-            <circle cx="100" cy="100" r="90" fill="#0a0a0f" stroke="#00f0ff" stroke-width="2" opacity="0.6"/>
-            <circle cx="100" cy="100" r="82" fill="none" stroke="#00f0ff" stroke-width="0.5" opacity="0.3"/>
-            <ellipse cx="100" cy="72" rx="50" ry="12" fill="#1a1a2e" stroke="#00f0ff" stroke-width="2"/>
-            <path d="M 50 72 C 50 72, 48 45, 60 32 C 70 22, 85 18, 100 18 C 115 18, 130 22, 140 32 C 152 45, 150 72, 150 72 Z" fill="url(#cHat)"/>
-            <ellipse cx="85" cy="35" rx="15" ry="8" fill="white" opacity="0.2"/>
-            <ellipse cx="100" cy="108" rx="38" ry="42" fill="#1a1a2e" opacity="0.8"/>
-            <path d="M 100 100 L 95 98 Q 85 96, 75 98 Q 65 100, 55 96 Q 50 94, 48 90 Q 52 96, 62 100 Q 72 104, 82 102 Q 90 100, 95 101 L 100 102 L 105 101 Q 110 100, 118 102 Q 128 104, 138 100 Q 148 96, 152 90 Q 150 94, 145 96 Q 135 100, 125 98 Q 115 96, 105 98 Z" fill="white"/>
-            <ellipse cx="100" cy="101" rx="4" ry="2" fill="white"/>
+            <!-- Shield Outline -->
+            <path d="M 100 15 L 170 38 L 170 100 Q 170 150 100 185 Q 30 150 30 100 L 30 38 Z" 
+                  fill="none" stroke="#00f0ff" stroke-width="3" stroke-linejoin="round"/>
+            <!-- Inner Shield Line -->
+            <path d="M 100 28 L 158 46 L 158 100 Q 158 142 100 170 Q 42 142 42 100 L 42 46 Z" 
+                  fill="none" stroke="#00f0ff" stroke-width="1.5" opacity="0.5"/>
+            <!-- Hat -->
+            <ellipse cx="100" cy="70" rx="42" ry="10" fill="#0a0a0f" stroke="#00f0ff" stroke-width="2"/>
+            <path d="M 58 70 C 58 70, 56 45, 67 34 C 76 25, 88 22, 100 22 C 112 22, 124 25, 133 34 C 144 45, 142 70, 142 70 Z" 
+                  fill="url(#shieldGrad)"/>
+            <!-- Mustache -->
+            <path d="M 100 98 L 95 96 Q 87 94, 79 96 Q 70 98, 61 94 Q 56 92, 54 88 Q 58 94, 67 98 Q 76 102, 85 100 Q 93 98, 97 99 L 100 100 L 103 99 Q 107 98, 115 100 Q 124 102, 133 98 Q 142 94, 146 88 Q 144 92, 139 94 Q 130 98, 121 96 Q 113 94, 105 96 Z" 
+                  fill="white"/>
+            <!-- Checkmark -->
+            <path d="M 72 125 L 90 145 L 128 108" stroke="#22c55e" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
         <div class="logo-text">
