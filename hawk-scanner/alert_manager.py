@@ -12,9 +12,15 @@ class AlertManager:
         self.db_path = db_path
         self._init_db()
 
+    def _connect(self):
+        """Return a WAL-mode connection with a 30s busy timeout."""
+        conn = sqlite3.connect(self.db_path, timeout=30)
+        conn.execute('PRAGMA journal_mode=WAL')
+        return conn
+
     def _init_db(self):
         """Inicializa la base de datos SQLite con schema completo"""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             c = conn.cursor()
             c.execute('''
                 CREATE TABLE IF NOT EXISTS alerts (
@@ -63,7 +69,7 @@ class AlertManager:
         """Procesa un hallazgo: lo registra o actualiza si ya existe"""
         alert_hash = self._generate_hash(finding)
 
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             c = conn.cursor()
 
             # Verificar si ya existe
@@ -164,7 +170,7 @@ class AlertManager:
 
     def update_thehive_case(self, alert_hash: str, case_id: str, status: str = 'New'):
         """Actualiza el caso de TheHive asociado a una alerta"""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             c = conn.cursor()
             c.execute('''
                 UPDATE alerts
@@ -178,7 +184,7 @@ class AlertManager:
 
     def get_critical_with_cases(self):
         """Obtiene alertas críticas con sus case IDs de TheHive"""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             c = conn.cursor()
             c.execute('''
                 SELECT
@@ -197,7 +203,7 @@ class AlertManager:
 
     def get_stats(self):
         """Obtiene estadísticas de alertas"""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             c = conn.cursor()
 
             # Total de alertas
@@ -254,7 +260,7 @@ class AlertManager:
 
     def mark_as_false_positive(self, alert_hash: str, notes: str = ''):
         """Marca una alerta como falso positivo"""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             c = conn.cursor()
             c.execute('''
                 UPDATE alerts
@@ -266,7 +272,7 @@ class AlertManager:
 
     def mark_as_acknowledged(self, alert_hash: str, notes: str = ''):
         """Marca una alerta como reconocida"""
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             c = conn.cursor()
             c.execute('''
                 UPDATE alerts
