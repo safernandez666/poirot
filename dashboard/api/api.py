@@ -978,6 +978,14 @@ def add_config_source():
         if _env_get(env_key):
             return jsonify({'error': f'Source "{source_type}/{name}" already exists'}), 409
 
+        # Coerce numeric fields to proper types before storing
+        for field in ('port',):
+            if field in source_config:
+                try:
+                    source_config[field] = int(source_config[field])
+                except (ValueError, TypeError):
+                    pass
+
         # Write to .env
         _env_set(env_key, json.dumps(source_config))
 
