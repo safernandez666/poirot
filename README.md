@@ -300,7 +300,7 @@ After changing settings in the UI, restart containers: `docker compose restart`
 Clears alerts, scan history, TheHive cases and temp files. Does **not** touch containers or volumes.
 
 ```bash
-sh scripts/reset.sh
+sh scripts/docker-reset.sh
 ```
 
 ### Hard reset — tear down everything
@@ -387,8 +387,14 @@ API: `http://localhost:5001` | Frontend: `http://localhost:3000`
 │
 ├── data/                       # Legacy standalone data generator
 ├── scripts/
-│   ├── reset.sh                # Soft reset (clears alerts + TheHive cases)
-│   └── demo_setup.py           # Demo data seeder (MySQL + S3 + Kafka)
+│   ├── docker-reset.sh         # Soft reset (clears alerts + TheHive cases)
+│   ├── docker-cleanup.sh       # Full Docker teardown (containers + volumes)
+│   ├── docker-diagnostics.sh   # Collect diagnostics for troubleshooting
+│   ├── k8s-reset.sh            # Reset for Kubernetes deployments
+│   ├── thehive-setup.sh        # TheHive org/user/API key setup
+│   ├── demo-setup.py           # Demo data seeder (MySQL + S3 + Kafka)
+│   ├── mariadb-seed.py         # Seed standalone MariaDB with synthetic data
+│   └── mariadb-reseed.py       # Reset & reseed MariaDB data
 └── thehive-config/
 ```
 
