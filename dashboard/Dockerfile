@@ -61,6 +61,7 @@ COPY hawk-scanner/scanner_state.py /app/scanner/
 COPY hawk-scanner/s3_scanner.py /app/scanner/
 COPY hawk-scanner/kafka_scanner.py /app/scanner/
 COPY hawk-scanner/oracle_scanner.py /app/scanner/
+COPY hawk-scanner/mysql_scanner.py /app/scanner/
 COPY hawk-scanner/email_template_*.py /app/scanner/
 COPY hawk-scanner/connection.yml /app/scanner/
 COPY hawk-scanner/fingerprint.yml /app/scanner/

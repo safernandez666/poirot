@@ -292,7 +292,27 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
         print(f"✅ oracle completed: {len(all_findings)} findings")
         return True
 
-    # Para otros tipos (mysql, etc) usar hawk_scanner CLI
+    # MySQL / MariaDB: handled natively in Python (pymysql, no hawk_scanner CLI needed)
+    if source_type == 'mysql':
+        from mysql_scanner import execute as mysql_execute
+        all_findings = []
+        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), source_type):
+            if scanner_state.check_stop():
+                print(f"🛑 MySQL scan stopped after {src_name}")
+                break
+            emit_event({'type': 'scan_source', 'source': f'mysql:{src_name}', 'timestamp': datetime.now().isoformat()})
+            try:
+                findings = mysql_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
+                all_findings.extend(findings)
+                scanner_state.complete_source(f"mysql:{src_name}", len(findings))
+            except Exception as e:
+                print(f"  [mysql] Error scanning {src_name}: {e}")
+        with open(output_file, 'w') as f:
+            json.dump(all_findings, f, indent=2)
+        print(f"✅ mysql completed: {len(all_findings)} findings")
+        return True
+
+    # Para otros tipos usar hawk_scanner CLI
     emit_event({"type": "scan_source", "source": source_type, "timestamp": datetime.now().isoformat()})
 
     # Prepare compatible files for hawk_scanner - pero solo con los sources seleccionados
