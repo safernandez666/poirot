@@ -630,6 +630,15 @@ def add_config_source():
         if name in config['sources'][source_type]:
             return jsonify({'error': f'La fuente "{source_type}/{name}" ya existe'}), 409
 
+        # Coerce numeric fields to their proper types
+        int_fields = ('port',)
+        for field in int_fields:
+            if field in source_config:
+                try:
+                    source_config[field] = int(source_config[field])
+                except (ValueError, TypeError):
+                    pass
+
         config['sources'][source_type][name] = source_config
         write_yaml(CONNECTION_PATH, config)
         return jsonify({'message': f'Fuente "{source_type}/{name}" agregada'}), 201

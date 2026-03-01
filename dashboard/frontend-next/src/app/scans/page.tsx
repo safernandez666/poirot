@@ -899,14 +899,27 @@ export default function ScansPage() {
 
   const scans = historyData?.scans || [];
 
-  // Sync with server scan status — handles page refresh mid-scan.
-  // Does NOT call refetch() here; handleScanComplete owns history refresh.
+  // Called by LiveScanPanel when the "done" event arrives,
+  // or as fallback when polling detects scan stopped.
+  // useCallback + ref guard ensures refetch() runs exactly once per scan.
+  const handleScanComplete = useCallback(() => {
+    if (completeCalledRef.current) return;
+    completeCalledRef.current = true;
+    setRunning(false);
+    refetch();
+    refetchStatus();
+  }, [refetch, refetchStatus]);
+
+  // Sync with server scan status — handles page refresh mid-scan
+  // AND acts as fallback when the SSE "done" event is missed.
   useEffect(() => {
     if (scanStatus?.running && scanStatus.scan_id) {
       setCurrentScanId(scanStatus.scan_id);
       setRunning(true);
+    } else if (scanStatus && !scanStatus.running && running) {
+      handleScanComplete();
     }
-  }, [scanStatus?.running, scanStatus?.scan_id]);
+  }, [scanStatus?.running, scanStatus?.scan_id, running, handleScanComplete]);
 
   const handleStartScan = async (sourceTypes: string[], selectedInstances: SelectedSourcesMap) => {
     try {
@@ -938,16 +951,6 @@ export default function ScansPage() {
       toast.error("Failed to delete scan");
     }
   };
-
-  // Called by LiveScanPanel when the "done" event arrives.
-  // useCallback + ref guard ensures refetch() runs exactly once per scan.
-  const handleScanComplete = useCallback(() => {
-    if (completeCalledRef.current) return;
-    completeCalledRef.current = true;
-    setRunning(false);
-    refetch();
-    refetchStatus();
-  }, [refetch, refetchStatus]);
 
   return (
     <>
