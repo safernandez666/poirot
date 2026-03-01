@@ -1,7 +1,7 @@
 #!/bin/sh
 # Reset Poirot DSPM: clears alerts DB, scan history, TheHive cases, and temp files
 # Each step is independent — failures don't block the rest.
-# Usage: sh scripts/reset.sh
+# Usage: sh scripts/docker-reset.sh
 
 set -e
 
@@ -68,7 +68,7 @@ if [ "$THEHIVE_ENABLED" != "true" ]; then
     printf '  ℹ️  TheHive disabled (THEHIVE_ENABLED=%s) — skipping\n' "$THEHIVE_ENABLED"
 elif [ -z "$THEHIVE_API_KEY" ]; then
     printf '  ⚠️  No API key configured — skipping\n'
-    printf '      Run: sh scripts/get_thehive_apikey.sh\n'
+    printf '      Run: sh scripts/thehive-setup.sh\n'
 else
     HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
         -H "Authorization: Bearer $THEHIVE_API_KEY" \
@@ -124,7 +124,7 @@ EOF
             ;;
         401|403)
             printf '  ⚠️  Authentication failed (HTTP %s) — check THEHIVE_API_KEY\n' "$HTTP_CODE"
-            printf '      Run: sh scripts/get_thehive_apikey.sh\n'
+            printf '      Run: sh scripts/thehive-setup.sh\n'
             ;;
         000)
             printf '  ⚠️  Could not reach TheHive at %s\n' "$THEHIVE_URL"

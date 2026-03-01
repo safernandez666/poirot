@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────────────────
 # Poirot DSPM — Diagnostics collector
-# Usage:  bash scripts/diagnostics.sh
+# Usage:  bash scripts/docker-diagnostics.sh
 # Output: poirot-diagnostics-<timestamp>.log
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail

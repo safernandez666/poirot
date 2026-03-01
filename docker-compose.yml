@@ -172,7 +172,7 @@ services:
       - S3_ENDPOINT=http://localstack:4566
       - S3_BUCKET=poc-bucket
     volumes:
-      - ./scripts/demo_setup.py:/app/demo_setup.py
+      - ./scripts/demo-setup.py:/app/demo_setup.py
     command: python /app/demo_setup.py
     restart: "no"
     networks:

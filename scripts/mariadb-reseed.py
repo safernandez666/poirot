@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Script para poblar MariaDB con datos sintéticos sensibles.
+Script para limpiar y regenerar datos sintéticos sensibles en MariaDB.
 
 Uso:
-    python scripts/seed_mariadb.py
+    python scripts/mariadb-reseed.py
+
+O con variables de entorno:
+    DB_HOST=mariadb DB_USER=root DB_PASSWORD=secret python scripts/mariadb-reseed.py
 """
 
 import os
@@ -19,11 +22,22 @@ DB_USER = os.environ.get('DB_USER', 'root')
 DB_PASSWORD = os.environ.get('DB_PASSWORD', '***REMOVED***')
 DB_NAME = os.environ.get('DB_NAME', 'poidb')
 
+# Cantidad de registros (default: 50)
+NUM_RECORDS = int(os.environ.get('NUM_RECORDS', 50))
+
 # ─── Generadores de datos sintéticos ──────────────────────────────────────────
 
 def fake_cc():
-    """Genera número de tarjeta de crédito fake"""
+    """Genera número de tarjeta de crédito fake (formato con guiones)"""
     return f"4{random.randint(100,999)}-{random.randint(1000,9999)}-{random.randint(1000,9999)}-{random.randint(1000,9999)}"
+
+def fake_cc_mastercard():
+    """Genera Mastercard fake"""
+    return f"5{random.randint(1,5)}{random.randint(1000,9999)}{random.randint(1000,9999)}{random.randint(1000,9999)}"
+
+def fake_cc_amex():
+    """Genera American Express fake"""
+    return f"3{random.choice([4,7])}{random.randint(1000000000000,9999999999999)}"
 
 def fake_ssn():
     """Genera SSN fake"""
@@ -31,13 +45,17 @@ def fake_ssn():
 
 def fake_email():
     """Genera email fake"""
-    names = ["alice", "bob", "carol", "dave", "eve", "frank", "grace", "henry", "iris"]
-    domains = ["example.com", "test.org", "demo.net", "company.io", "mail.com"]
+    names = ["alice", "bob", "carol", "dave", "eve", "frank", "grace", "henry", "iris", "jack", "kate", "liam"]
+    domains = ["example.com", "test.org", "demo.net", "company.io", "mail.com", "gmail.com", "yahoo.com"]
     return f"{random.choice(names)}{random.randint(1,999)}@{random.choice(domains)}"
 
 def fake_phone():
     """Genera teléfono fake"""
     return f"+1-{random.randint(200,999)}-{random.randint(100,999)}-{random.randint(1000,9999)}"
+
+def fake_phone_intl():
+    """Genera teléfono internacional fake"""
+    return f"+{random.choice([34,44,49,33,39])}-{random.randint(100,999)}-{random.randint(100,999)}-{random.randint(100,999)}"
 
 def fake_aws_key():
     """Genera AWS Access Key fake"""
@@ -61,13 +79,40 @@ def fake_bitcoin():
         "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"
     ])
 
+def fake_ethereum():
+    """Genera dirección ethereum fake"""
+    return "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"
+
 def fake_jwt():
     """JWT de ejemplo"""
     return "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
 
 def fake_password():
     """Genera password fake"""
-    return random.choice(["hunter2", "P@ssw0rd!", "SecretABC123", "Tr0ub4dor&3", "***REMOVED***", "Admin123!"])
+    return random.choice(["hunter2", "P@ssw0rd!", "SecretABC123", "Tr0ub4dor&3", "***REMOVED***", "Admin123!", "Password1", "Qwerty123!"])
+
+def fake_private_key():
+    """Genera private key fake"""
+    return """-----BEGIN RSA PRIVATE KEY-----
+MIIEpAIBAAKCAQEA2Z3VS5JJcds3xfn/ygWyF8PbnGy0AHB7MhgwKVPSmwaFkYLv
+F8X3xRjEXAMPLEKEYNOTREALFORSECURITYDEMOONLY1PQIDAQAB
+-----END RSA PRIVATE KEY-----"""
+
+def fake_api_key():
+    """Genera API key genérica"""
+    return "".join(random.choices("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", k=32))
+
+def fake_url_with_creds():
+    """Genera URL con credenciales"""
+    return f"https://user{random.randint(1,100)}:pass{random.randint(100,999)}@api.example.com/data"
+
+def fake_private_ip():
+    """Genera IP privada fake"""
+    return f"192.168.{random.randint(1,255)}.{random.randint(2,254)}"
+
+def fake_db_password():
+    """Genera contraseña de base de datos fake"""
+    return f"DB_P@ss{random.randint(1000,9999)}!"
 
 # ─── Funciones de base de datos ───────────────────────────────────────────────
 
@@ -90,13 +135,17 @@ def wait_for_db(retries=10, delay=2):
             time.sleep(delay)
     return False
 
-def create_database(cur):
-    """Crea la base de datos si no existe"""
-    cur.execute(f"CREATE DATABASE IF NOT EXISTS {DB_NAME}")
+def drop_and_create_database(cur):
+    """Elimina y recrea la base de datos"""
+    print(f"🗑️  Eliminando base de datos {DB_NAME} si existe...")
+    cur.execute(f"DROP DATABASE IF EXISTS {DB_NAME}")
+    print(f"📦 Creando base de datos {DB_NAME}...")
+    cur.execute(f"CREATE DATABASE {DB_NAME}")
     cur.execute(f"USE {DB_NAME}")
 
 def create_tables(cur):
     """Crea las tablas de ejemplo"""
+    print("📋 Creando tablas...")
     
     # Tabla de clientes
     cur.execute("""
@@ -119,8 +168,7 @@ def create_tables(cur):
             customer_id INT,
             card_number VARCHAR(50),
             iban VARCHAR(60),
-            amount DECIMAL(10,2),
-            FOREIGN KEY (customer_id) REFERENCES customers(id)
+            amount DECIMAL(10,2)
         )
     """)
     
@@ -131,7 +179,8 @@ def create_tables(cur):
             username VARCHAR(255),
             password VARCHAR(255),
             jwt_token TEXT,
-            aws_key VARCHAR(100)
+            aws_key VARCHAR(100),
+            api_secret VARCHAR(255)
         )
     """)
     
@@ -156,22 +205,35 @@ def create_tables(cur):
             status VARCHAR(20)
         )
     """)
+    
+    # Tabla de configuración (con secretos)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS config (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            service_name VARCHAR(255),
+            db_password VARCHAR(255),
+            api_endpoint VARCHAR(500),
+            api_key VARCHAR(255),
+            aws_secret VARCHAR(255)
+        )
+    """)
+    
+    # Tabla de empleados
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS employees (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            full_name VARCHAR(255),
+            email VARCHAR(255),
+            phone VARCHAR(50),
+            ssn VARCHAR(20),
+            salary DECIMAL(12,2),
+            iban VARCHAR(60)
+        )
+    """)
 
-def seed_data(cur, num_records=30):
+def seed_data(cur, num_records=50):
     """Inserta datos sintéticos"""
-    
-    # Verificar si ya hay datos
-    cur.execute("SELECT COUNT(*) FROM customers")
-    if cur.fetchone()[0] > 0:
-        print("⚠️  La base de datos ya tiene datos. Saltando...")
-        return
-    
     print(f"🌱 Insertando {num_records} registros por tabla...")
-    
-    private_key = """-----BEGIN RSA PRIVATE KEY-----
-MIIEpQIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF8PbnGy0AHB7MhgwKVPSmwaFkYLv
-F8X3xRjEXAMPLEKEYNOTREALFORSECURITYDEMOONLYPQIDAQAB
------END RSA PRIVATE KEY-----"""
     
     for i in range(num_records):
         # Insertar cliente
@@ -182,9 +244,9 @@ F8X3xRjEXAMPLEKEYNOTREALFORSECURITYDEMOONLYPQIDAQAB
             (
                 f"Cliente {i}",
                 fake_email(),
-                fake_phone(),
+                random.choice([fake_phone(), fake_phone_intl()]),
                 fake_ssn(),
-                fake_cc(),
+                random.choice([fake_cc(), fake_cc_mastercard(), fake_cc_amex()]),
                 fake_aws_key(),
                 fake_bitcoin()
             )
@@ -198,7 +260,7 @@ F8X3xRjEXAMPLEKEYNOTREALFORSECURITYDEMOONLYPQIDAQAB
                VALUES (%s, %s, %s, %s)""",
             (
                 customer_id,
-                fake_cc(),
+                random.choice([fake_cc(), fake_cc_mastercard()]),
                 fake_iban(),
                 round(random.uniform(10, 5000), 2)
             )
@@ -207,25 +269,26 @@ F8X3xRjEXAMPLEKEYNOTREALFORSECURITYDEMOONLYPQIDAQAB
         # Insertar usuario
         cur.execute(
             """INSERT INTO users 
-               (username, password, jwt_token, aws_key) 
-               VALUES (%s, %s, %s, %s)""",
+               (username, password, jwt_token, aws_key, api_secret) 
+               VALUES (%s, %s, %s, %s, %s)""",
             (
                 f"usuario{i}",
                 fake_password(),
                 fake_jwt(),
-                fake_aws_key()
+                fake_aws_key(),
+                fake_aws_secret()
             )
         )
         
-        # Insertar servidor
+        # Insertar servidor (solo algunos con SSH key)
         cur.execute(
             """INSERT INTO servers 
                (name, private_ip, ssh_key) 
                VALUES (%s, %s, %s)""",
             (
                 f"srv{i}.internal",
-                f"192.168.{random.randint(1,255)}.{random.randint(2,254)}",
-                private_key if i % 5 == 0 else None  # Cada 5to tiene SSH key
+                fake_private_ip(),
+                fake_private_key() if i % 5 == 0 else None
             )
         )
         
@@ -242,15 +305,45 @@ F8X3xRjEXAMPLEKEYNOTREALFORSECURITYDEMOONLYPQIDAQAB
                 random.choice(["completed", "pending", "failed"])
             )
         )
+        
+        # Insertar configuración (con secretos)
+        cur.execute(
+            """INSERT INTO config 
+               (service_name, db_password, api_endpoint, api_key, aws_secret) 
+               VALUES (%s, %s, %s, %s, %s)""",
+            (
+                f"service{i}",
+                fake_db_password(),
+                fake_url_with_creds(),
+                fake_api_key(),
+                fake_aws_secret()
+            )
+        )
+        
+        # Insertar empleado
+        cur.execute(
+            """INSERT INTO employees 
+               (full_name, email, phone, ssn, salary, iban) 
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (
+                f"Empleado {i} Apellido{i}",
+                fake_email(),
+                fake_phone(),
+                fake_ssn(),
+                round(random.uniform(30000, 150000), 2),
+                fake_iban()
+            )
+        )
     
-    print(f"✅ {num_records * 5} registros totales insertados")
+    print(f"✅ {num_records * 7} registros totales insertados ({num_records} × 7 tablas)")
 
 def main():
     print("=" * 60)
-    print("  Poirot - MariaDB Data Seeder")
+    print("  Poirot - MariaDB Data Reset & Generator")
     print("=" * 60)
     print(f"  Host: {DB_HOST}")
     print(f"  Base de datos: {DB_NAME}")
+    print(f"  Registros por tabla: {NUM_RECORDS}")
     print("=" * 60)
     
     if not wait_for_db():
@@ -268,16 +361,25 @@ def main():
         )
         cur = conn.cursor()
         
-        create_database(cur)
+        drop_and_create_database(cur)
         create_tables(cur)
-        seed_data(cur, num_records=30)
+        seed_data(cur, num_records=NUM_RECORDS)
         
         conn.commit()
         cur.close()
         conn.close()
         
         print("=" * 60)
-        print("  ✅ Datos generados exitosamente")
+        print("  ✅ Datos regenerados exitosamente")
+        print("  Tablas creadas:")
+        print("    - customers (tarjetas, SSNs, emails)")
+        print("    - payments (tarjetas, IBANs)")
+        print("    - users (passwords, JWTs, AWS keys)")
+        print("    - servers (IPs privadas, SSH keys)")
+        print("    - transactions (emails, tarjetas)")
+        print("    - config (passwords DB, URLs con creds, AWS secrets)")
+        print("    - employees (SSNs, IBANs, emails)")
+        print("=" * 60)
         print("  Ahora podés correr un scan desde el dashboard")
         print("=" * 60)
         

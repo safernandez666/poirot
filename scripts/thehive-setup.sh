@@ -1,12 +1,12 @@
 #!/bin/sh
 # =============================================================================
-# get_thehive_apikey.sh
+# thehive-setup.sh
 # Configura TheHive 5: crea organización + usuario de servicio con rol analyst,
 # genera una API key y la escribe en .env.
 #
 # Uso:
-#   sh scripts/get_thehive_apikey.sh
-#   sh scripts/get_thehive_apikey.sh --url http://localhost:9000 --admin-pass secret
+#   sh scripts/thehive-setup.sh
+#   sh scripts/thehive-setup.sh --url http://localhost:9000 --admin-pass secret
 # =============================================================================
 
 # ── Defaults ──────────────────────────────────────────────────────────────────
