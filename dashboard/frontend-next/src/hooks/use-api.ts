@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import type { Alert, Stats, Pattern, PatternConfig, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry, ScanEvent, Report } from "@/types";
+import type { Alert, Stats, Pattern, PatternConfig, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry, ScanEvent, Report, SystemInfo } from "@/types";
 
 const API_BASE = "/api";
 
@@ -172,6 +172,10 @@ export function useScanStream(scanId: string | null) {
 
 export function useScanHistory() {
   return useApi<{ scans: ScanHistoryEntry[] }>(`${API_BASE}/scanner/history`);
+}
+
+export function useSystemInfo() {
+  return useApi<SystemInfo>(`${API_BASE}/system/info`);
 }
 
 // Mutations

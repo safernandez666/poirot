@@ -160,6 +160,22 @@ export interface ScanHistoryEntry {
   duration_seconds?: number;
 }
 
+export interface SystemInfo {
+  build_commit: string;
+  scanner_mode: 'docker' | 'local';
+  uptime_seconds: number;
+  db: {
+    available: boolean;
+    alerts: number;
+    scans: number;
+  };
+  containers: {
+    name: string;
+    status: string;
+    image: string;
+  }[];
+}
+
 export interface Report {
   id: string;
   type: 'executive' | 'alerts' | 'trends' | 'compliance';
