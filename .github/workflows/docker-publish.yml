@@ -2,7 +2,7 @@ name: Build & Push to GHCR
 
 on:
   push:
-    branches: [theme-cyber]
+    branches: [main]
     paths-ignore:
       - "**.md"
       - "screenshots/**"
