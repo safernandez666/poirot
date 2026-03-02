@@ -135,7 +135,7 @@ def _format_severity_filter(severity_list):
 # SOURCE ENV VAR HELPERS (.env-based sources)
 # ==========================================
 
-_KNOWN_SOURCE_TYPES = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE']
+_KNOWN_SOURCE_TYPES = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE', 'SHAREPOINT']
 
 
 def _source_env_key(source_type, name):
@@ -1027,6 +1027,7 @@ def add_config_source():
             'onedrive': ['client_id', 'client_secret', 'tenant_id', 'refresh_token'],
             'kafka': ['bootstrap_servers', 'topics'],
             'oracle': ['host', 'user', 'password'],
+            'sharepoint': ['client_id', 'client_secret', 'tenant_id', 'site_url'],
         }
         if source_type in required:
             missing = [f for f in required[source_type] if not source_config.get(f)]
@@ -2018,6 +2019,26 @@ def sources_health():
                     s.close()
                     entry['status'] = 'connected'
                     entry['message'] = f'{host}:{port} reachable'
+                elif source_type == 'sharepoint':
+                    # Health check: attempt real token acquisition
+                    sp_tenant = cfg.get('tenant_id', '')
+                    sp_client = cfg.get('client_id', '')
+                    sp_secret = cfg.get('client_secret', '')
+                    if sp_tenant and sp_client and sp_secret:
+                        token_url = f'https://login.microsoftonline.com/{sp_tenant}/oauth2/v2.0/token'
+                        r = requests.post(token_url, data={
+                            'grant_type': 'client_credentials',
+                            'client_id': sp_client,
+                            'client_secret': sp_secret,
+                            'scope': 'https://graph.microsoft.com/.default',
+                        }, timeout=10)
+                        if r.status_code == 200:
+                            entry['status'] = 'connected'
+                            entry['message'] = 'Token acquired successfully'
+                        else:
+                            entry['message'] = f'Token request failed ({r.status_code})'
+                    else:
+                        entry['message'] = 'Missing credentials'
                 else:
                     entry['message'] = 'Type not supported for health check'
             except Exception as e:

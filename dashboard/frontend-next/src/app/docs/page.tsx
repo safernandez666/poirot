@@ -91,6 +91,7 @@ const NAV = [
   { id: "kafka",           label: "Apache Kafka / MSK",     icon: <Radio className="h-3.5 w-3.5" /> },
   { id: "gdrive",          label: "Google Drive",           icon: <HardDrive className="h-3.5 w-3.5" /> },
   { id: "onedrive",        label: "Microsoft OneDrive",     icon: <Cloud className="h-3.5 w-3.5" /> },
+  { id: "sharepoint",      label: "SharePoint Online",      icon: <Cloud className="h-3.5 w-3.5" /> },
   { id: "troubleshooting", label: "Troubleshooting",        icon: <AlertTriangle className="h-3.5 w-3.5" /> },
 ];
 
@@ -425,6 +426,55 @@ SOURCE_ONEDRIVE_CORP={"client_id":"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx","tenant
               <div className="flex items-start gap-2 p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400">
                 <CheckCircle className="h-4 w-4 mt-0.5 shrink-0" />
                 <p className="text-xs">On first run, a browser authentication flow generates the refresh token. It is then cached automatically.</p>
+              </div>
+            </CardContent>
+          </Card>
+        </Section>
+
+        {/* ── SHAREPOINT ── */}
+        <Section id="sharepoint" icon={<Cloud className="h-5 w-5" />} title="SharePoint Online" color="#038387">
+          <Card>
+            <CardContent className="pt-6 space-y-5 text-sm text-muted-foreground">
+              <p>
+                Scans document libraries in SharePoint Online sites for sensitive data using Microsoft Graph API
+                with <strong>app-only authentication</strong> (client credentials). Completely independent of the OneDrive scanner.
+              </p>
+
+              <h3 className="font-semibold text-foreground">Setup — Azure Portal</h3>
+              <ol className="list-decimal list-inside space-y-2">
+                <li>Go to <a href="https://portal.azure.com" target="_blank" rel="noreferrer" className="text-cyber-cyan inline-flex items-center gap-1 hover:underline">portal.azure.com <ExternalLink className="h-3 w-3" /></a></li>
+                <li><em>Azure Active Directory &rarr; App registrations &rarr; New registration</em></li>
+                <li>Name: <strong>Poirot SharePoint Scanner</strong>, Supported account types: <em>Single tenant</em></li>
+                <li>Go to <em>API permissions &rarr; Add permission &rarr; Microsoft Graph &rarr; Application</em></li>
+                <li>Add: <code className="text-cyber-cyan">Sites.Read.All</code></li>
+                <li>Click <strong>Grant admin consent</strong> for your organization</li>
+                <li>Go to <em>Certificates &amp; secrets &rarr; New client secret</em> — copy the value</li>
+                <li>Note the <strong>Application (client) ID</strong> and <strong>Directory (tenant) ID</strong></li>
+              </ol>
+
+              <table className="w-full text-sm pt-2">
+                <tbody>
+                  <FieldRow name="site_url"      type="string" req  desc="Full SharePoint site URL (e.g. https://company.sharepoint.com/sites/ProjectName)" />
+                  <FieldRow name="client_id"     type="string" req  desc="Azure App Application (client) ID" />
+                  <FieldRow name="client_secret" type="string" req  desc="Azure App client secret value" />
+                  <FieldRow name="tenant_id"     type="string" req  desc="Azure Directory (tenant) ID" />
+                  <FieldRow name="folder_path"   type="string"      desc="Subfolder path to limit the scan (empty = entire library)" />
+                  <FieldRow name="drive_name"    type="string"      desc="Document library name (empty = default library)" />
+                </tbody>
+              </table>
+              <CodeBlock code={`
+SOURCE_SHAREPOINT_MYSITE={"client_id":"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx","client_secret":"your~secret","tenant_id":"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx","site_url":"https://company.sharepoint.com/sites/ProjectName"}
+              `} />
+              <CodeBlock code={`
+# Scan a specific folder in a named document library
+SOURCE_SHAREPOINT_FINANCE={"client_id":"...","client_secret":"...","tenant_id":"...","site_url":"https://company.sharepoint.com/sites/Finance","folder_path":"Reports/2024","drive_name":"Shared Documents"}
+              `} />
+              <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400">
+                <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                <p className="text-xs">
+                  SharePoint uses <strong>Application</strong> permissions (not Delegated). Admin consent is required.
+                  The app will have read access to all sites in the tenant — scope with <code>site_url</code> and <code>folder_path</code>.
+                </p>
               </div>
             </CardContent>
           </Card>

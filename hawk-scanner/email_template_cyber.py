@@ -77,6 +77,7 @@ def generate_cyber_email_html(summary, analysis_text, recommendations_html, dash
         's3': '☁️',
         'gdrive': '📁',
         'onedrive': '📁',
+        'sharepoint': '🏢',
         'postgres': '🐘',
         'mariadb': '🐬',
     }
@@ -85,6 +86,7 @@ def generate_cyber_email_html(summary, analysis_text, recommendations_html, dash
         's3': 'Amazon S3',
         'gdrive': 'Google Drive',
         'onedrive': 'OneDrive',
+        'sharepoint': 'SharePoint Online',
         'postgres': 'PostgreSQL',
         'mariadb': 'MariaDB',
     }

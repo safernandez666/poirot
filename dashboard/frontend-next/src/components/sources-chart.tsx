@@ -35,6 +35,7 @@ interface SourcesChartProps {
 
 function getSourceIcon(sourceName: string) {
   const name = sourceName.toLowerCase();
+  if (name.includes("sharepoint")) return Cloud;
   if (name.includes("s3") || name.includes("bucket") || name.includes("onedrive")) return Cloud;
   if (name.includes("mysql") || name.includes("postgres") || name.includes("db")) return Server;
   if (name.includes("gdrive") || name.includes("drive")) return HardDrive;

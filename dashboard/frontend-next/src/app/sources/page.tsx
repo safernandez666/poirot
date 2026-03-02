@@ -33,6 +33,7 @@ const SOURCE_TYPES: Record<string, { icon: React.ElementType; color: string; lab
   onedrive:{ icon: Cloud,     color: "#0ea5e9", label: "OneDrive",     description: "Microsoft storage" },
   kafka:   { icon: Radio,       color: "#ff6b35", label: "Apache Kafka", description: "Event streaming platform" },
   oracle:  { icon: CircleDot,  color: "#f80000", label: "Oracle DB",    description: "Oracle relational database" },
+  sharepoint: { icon: Cloud, color: "#038387", label: "SharePoint",  description: "SharePoint Online" },
 };
 
 const STATUS_CONFIG = {
@@ -141,6 +142,14 @@ const SOURCE_FIELDS: Record<string, FieldDef[]> = {
     { name: "password",     label: "Password",     type: "password", placeholder: "••••••••", required: true },
     { name: "schema",       label: "Schema",       type: "text",     placeholder: "(defaults to username)" },
     { name: "limit_rows",   label: "Limit Rows",   type: "number",   placeholder: "5000" },
+  ],
+  sharepoint: [
+    { name: "site_url",      label: "Site URL",      type: "text",     placeholder: "https://company.sharepoint.com/sites/ProjectName", required: true, colSpan: 2 },
+    { name: "client_id",     label: "Client ID",     type: "text",     placeholder: "azure-app-client-id",     required: true },
+    { name: "client_secret", label: "Client Secret", type: "password", placeholder: "••••••••",                required: true },
+    { name: "tenant_id",     label: "Tenant ID",     type: "text",     placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", required: true },
+    { name: "folder_path",   label: "Folder Path",   type: "text",     placeholder: "(empty = entire library)" },
+    { name: "drive_name",    label: "Drive Name",    type: "text",     placeholder: "(empty = default document library)" },
   ],
 };
 

@@ -288,7 +288,8 @@ class NotificationManager:
         top_patterns = sorted(by_pat.items(), key=lambda x: x[1], reverse=True)[:7]
 
         src_labels = {'mysql': 'MySQL database', 's3': 'S3 bucket',
-                      'gdrive': 'Google Drive', 'onedrive': 'OneDrive'}
+                      'gdrive': 'Google Drive', 'onedrive': 'OneDrive',
+                      'sharepoint': 'SharePoint Online'}
         source_lines = [f"- {src_labels.get(s, s)}: {c} findings" for s, c in by_src.items()]
         pattern_lines = [f"- {p}: {c} detections" for p, c in top_patterns]
 
@@ -606,7 +607,7 @@ RECOMMENDATIONS:
         ) or "▪️ No findings"
 
         # Source fields (pairs)
-        src_icons = {'mysql': '🗄️', 's3': '☁️', 'gdrive': '📁', 'onedrive': '📁', 'kafka': '📡'}
+        src_icons = {'mysql': '🗄️', 's3': '☁️', 'gdrive': '📁', 'onedrive': '📁', 'kafka': '📡', 'sharepoint': '🏢'}
         source_fields = [
             {"type": "mrkdwn", "text": f"{src_icons.get(src.lower(), '📂')} *{src.upper()}:*\n`{count}` findings"}
             for src, count in list(by_src.items())[:4]

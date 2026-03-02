@@ -14,6 +14,7 @@ const SOURCE_COLORS: Record<string, { bg: string; border: string; text: string }
   kafka:   { bg: "bg-amber-500/20", border: "border-amber-500", text: "text-amber-400" },
   gdrive:  { bg: "bg-green-500/20", border: "border-green-500", text: "text-green-400" },
   onedrive:{ bg: "bg-sky-500/20", border: "border-sky-500", text: "text-sky-400" },
+  sharepoint:{ bg: "bg-teal-500/20", border: "border-teal-500", text: "text-teal-400" },
 };
 
 const DEFAULT_COLOR = { bg: "bg-cyber-cyan/20", border: "border-cyber-cyan", text: "text-cyber-cyan" };

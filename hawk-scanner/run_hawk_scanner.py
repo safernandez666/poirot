@@ -67,7 +67,7 @@ def load_sources_from_env():
     """
     sources = {}
     prefix = 'SOURCE_'
-    known_types = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE']
+    known_types = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE', 'SHAREPOINT']
 
     for key, value in sorted(os.environ.items()):
         if not key.startswith(prefix):
@@ -312,6 +312,26 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
         print(f"✅ mysql completed: {len(all_findings)} findings")
         return True
 
+    # SharePoint: handled natively in Python
+    if source_type == 'sharepoint':
+        from sharepoint_scanner import execute as sharepoint_execute
+        all_findings = []
+        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), source_type):
+            if scanner_state.check_stop():
+                print(f"🛑 SharePoint scan stopped after {src_name}")
+                break
+            emit_event({'type': 'scan_source', 'source': f'sharepoint:{src_name}', 'timestamp': datetime.now().isoformat()})
+            try:
+                findings = sharepoint_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
+                all_findings.extend(findings)
+                scanner_state.complete_source(f"sharepoint:{src_name}", len(findings))
+            except Exception as e:
+                print(f"  [sharepoint] Error scanning {src_name}: {e}")
+        with open(output_file, 'w') as f:
+            json.dump(all_findings, f, indent=2)
+        print(f"✅ sharepoint completed: {len(all_findings)} findings")
+        return True
+
     # Para otros tipos usar hawk_scanner CLI
     emit_event({"type": "scan_source", "source": source_type, "timestamp": datetime.now().isoformat()})
 
@@ -442,6 +462,10 @@ def display_findings(results):
             elif finding.get('data_source') == 's3':
                 print(f"      Bucket: {finding.get('bucket', 'N/A')}")
                 print(f"      File: {finding.get('file_path', 'N/A')}")
+            elif finding.get('data_source') == 'sharepoint':
+                print(f"      Site: {finding.get('site_url', 'N/A')}")
+                print(f"      File: {finding.get('file_name', 'N/A')}")
+                print(f"      Path: {finding.get('file_path', 'N/A')}")
             elif finding.get('data_source') in ('gdrive', 'onedrive'):
                 print(f"      File: {finding.get('file_name', 'N/A')}")
                 print(f"      Path: {finding.get('file_path', 'N/A')}")
