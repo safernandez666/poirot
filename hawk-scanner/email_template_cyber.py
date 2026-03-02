@@ -523,28 +523,8 @@ def generate_cyber_email_html(summary, analysis_text, recommendations_html, dash
     <div class="header">
       <div class="logo">
         <div class="logo-icon">
-          <svg viewBox="0 0 200 200" width="48" height="48" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stop-color="#00f0ff"/>
-                <stop offset="100%" stop-color="#00a8cc"/>
-              </linearGradient>
-            </defs>
-            <!-- Shield Outline -->
-            <path d="M 100 15 L 170 38 L 170 100 Q 170 150 100 185 Q 30 150 30 100 L 30 38 Z" 
-                  fill="none" stroke="#00f0ff" stroke-width="3" stroke-linejoin="round"/>
-            <!-- Inner Shield Line -->
-            <path d="M 100 28 L 158 46 L 158 100 Q 158 142 100 170 Q 42 142 42 100 L 42 46 Z" 
-                  fill="none" stroke="#00f0ff" stroke-width="1.5" opacity="0.5"/>
-            <!-- Hat -->
-            <ellipse cx="100" cy="70" rx="42" ry="10" fill="#0a0a0f" stroke="#00f0ff" stroke-width="2"/>
-            <path d="M 58 70 C 58 70, 56 45, 67 34 C 76 25, 88 22, 100 22 C 112 22, 124 25, 133 34 C 144 45, 142 70, 142 70 Z" 
-                  fill="url(#shieldGrad)"/>
-            <!-- Mustache -->
-            <path d="M 100 98 L 95 96 Q 87 94, 79 96 Q 70 98, 61 94 Q 56 92, 54 88 Q 58 94, 67 98 Q 76 102, 85 100 Q 93 98, 97 99 L 100 100 L 103 99 Q 107 98, 115 100 Q 124 102, 133 98 Q 142 94, 146 88 Q 144 92, 139 94 Q 130 98, 121 96 Q 113 94, 105 96 Z" 
-                  fill="white"/>
-            <!-- Checkmark -->
-            <path d="M 72 125 L 90 145 L 128 108" stroke="#22c55e" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+          <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#00f0ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
           </svg>
         </div>
         <div class="logo-text">
