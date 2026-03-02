@@ -1495,7 +1495,18 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
         process.wait(timeout=300)
         duration = (datetime.now() - start_time).total_seconds()
 
-        final_status = 'completed' if process.returncode == 0 else 'failed'
+        # Determine status: prefer the scanner's own "done" event over exit code,
+        # because docker exec on macOS can return spurious non-zero codes (e.g. 135/SIGBUS).
+        done_status = None
+        if scan_id and scan_id in _scan_events:
+            for ev in reversed(_scan_events[scan_id]):
+                if ev.get('type') == 'done':
+                    done_status = ev.get('status')
+                    break
+        if done_status in ('completed', 'stopped'):
+            final_status = done_status
+        else:
+            final_status = 'completed' if process.returncode == 0 else 'failed'
 
         # Update DB BEFORE setting _scan_state['running'] = False
         # so that when the frontend polls /status and sees running=false,
