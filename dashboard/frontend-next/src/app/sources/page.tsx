@@ -472,7 +472,7 @@ function AddSourceModal({
                         selectedType === type ? "border-cyber-cyan bg-cyber-cyan/5" : "border-cyber-border hover:border-cyber-cyan/30"
                       }`}
                     >
-                      <config.icon className="h-8 w-8 mb-3" style={{ color: config.color }} />
+                      <config.icon className="h-5 w-5 mb-2" style={{ color: config.color }} />
                       <h3 className="font-semibold">{config.label}</h3>
                       <p className="text-sm text-muted-foreground">{config.description}</p>
                     </button>
