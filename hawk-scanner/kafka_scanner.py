@@ -141,16 +141,18 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
                     tp = TopicPartition(topic, partition)
                     consumer.assign([tp])
 
-                    # Get end offset
-                    end_offsets = consumer.end_offsets([tp])
-                    end_offset = end_offsets.get(tp, 0)
+                    # Seek directly to offset 0 — avoids list_offsets (timestamp)
+                    # API call which times out on newer Kafka brokers (kafka-python 2.x fix)
+                    consumer.seek(tp, 0)
 
-                    # Seek to tail
-                    start_offset = max(0, end_offset - per_partition_limit)
-                    consumer.seek(tp, start_offset)
+                    # Collect the tail per_partition_limit messages via sliding window
+                    from collections import deque
+                    tail_msgs = deque(maxlen=per_partition_limit)
+                    for _msg in consumer:
+                        tail_msgs.append(_msg)
 
-                    for msg in consumer:
-                        if msg.offset >= end_offset - 1:
+                    for msg in tail_msgs:
+                        if False:
                             break
 
                         # Decode value
