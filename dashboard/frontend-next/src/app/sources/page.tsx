@@ -19,7 +19,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
-import { useSources, useSourcesHealth, useStats, runScan } from "@/hooks/use-api";
+import { useSources, useSourcesHealth, useStats, runScan, addSource, deleteSource, testSourcesHealth, editSource } from "@/hooks/use-api";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
 
@@ -597,7 +597,7 @@ export default function SourcesPage() {
     const id = `${type}_${name}`;
     setTestingId(id);
     try {
-      await fetch("/api/config/sources/health");
+      await testSourcesHealth();
       refetchHealth();
       toast.success(`Connection test complete for ${name}`);
     } catch {
@@ -610,8 +610,7 @@ export default function SourcesPage() {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
-      const res = await fetch(`/api/config/sources/${deleteTarget.type}/${deleteTarget.name}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error);
+      await deleteSource(deleteTarget.type, deleteTarget.name);
       refetch(); refetchHealth();
       toast.success("Source deleted");
     } catch (e: unknown) {
@@ -631,25 +630,13 @@ export default function SourcesPage() {
   };
 
   const handleAdd = useCallback(async (type: string, name: string, config: Record<string, string>) => {
-    const res = await fetch("/api/config/sources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type, name, config }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Failed to add source");
+    await addSource(type, name, config);
     refetch(); refetchHealth();
     toast.success(`Source "${name}" added`);
   }, [refetch, refetchHealth]);
 
   const handleEditSubmit = useCallback(async (type: string, name: string, config: Record<string, string>) => {
-    const res = await fetch(`/api/config/sources/${type}/${name}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ config }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Failed to update source");
+    await editSource(type, name, config);
     refetch(); refetchHealth();
     toast.success(`Source "${name}" updated`);
     setEditTarget(null);

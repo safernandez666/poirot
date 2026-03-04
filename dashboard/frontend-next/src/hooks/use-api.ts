@@ -410,6 +410,33 @@ export async function deleteReport(reportId: string) {
   });
 }
 
+// Sources mutations
+export async function addSource(type: string, name: string, config: Record<string, string>) {
+  return fetcher<{ message: string }>(`${API_BASE}/config/sources`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type, name, config }),
+  });
+}
+
+export async function deleteSource(type: string, name: string) {
+  return fetcher<{ message: string }>(`${API_BASE}/config/sources/${type}/${name}`, {
+    method: "DELETE",
+  });
+}
+
+export async function testSourcesHealth() {
+  return fetcher<{ sources: Source[] }>(`${API_BASE}/config/sources/health`);
+}
+
+export async function editSource(type: string, name: string, config: Record<string, string>) {
+  return fetcher<{ message: string }>(`${API_BASE}/config/sources/${type}/${name}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ config }),
+  });
+}
+
 export async function generateAiAnalysis(params: {
   type: string;
   dateRange: string;
