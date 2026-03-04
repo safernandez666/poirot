@@ -1,5 +1,23 @@
 "use client";
 
+// Polyfill crypto.randomUUID for plain HTTP (non-localhost).
+// Keycloak-js uses it for state/nonce generation but it's only
+// available in secure contexts (HTTPS or localhost).
+if (
+  typeof globalThis.crypto !== "undefined" &&
+  typeof globalThis.crypto.randomUUID === "undefined" &&
+  typeof globalThis.crypto.getRandomValues !== "undefined"
+) {
+  globalThis.crypto.randomUUID = () =>
+    "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
+      (
+        +c ^
+        (globalThis.crypto.getRandomValues(new Uint8Array(1))[0] &
+          (15 >> (+c / 4)))
+      ).toString(16)
+    ) as `${string}-${string}-${string}-${string}-${string}`;
+}
+
 import {
   createContext,
   useContext,
