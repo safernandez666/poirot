@@ -9,6 +9,8 @@ given schema, scans every scannable column for sensitive-data patterns.
 import re
 import json
 import yaml
+from safe_regex import safe_findall
+from log_sanitizer import sanitize
 
 
 def _load_patterns(fingerprint_path):
@@ -32,8 +34,8 @@ def _scan_text(text, patterns):
     hits = []
     for name, info in patterns.items():
         try:
-            found = re.findall(info['regex'], text)
-        except re.error:
+            found = safe_findall(info['regex'], text)
+        except (re.error, TimeoutError):
             continue
         if found:
             hits.append({
@@ -164,10 +166,10 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
         conn.close()
 
     except oracledb.DatabaseError as db_err:
-        print(f"  [oracle] Database error: {db_err}")
+        print(f"  [oracle] Database error: {sanitize(str(db_err))}")
         return all_findings
     except Exception as e:
-        print(f"  [oracle] Error: {e}")
+        print(f"  [oracle] Error: {sanitize(str(e))}")
         return all_findings
 
     # Deduplicate: one finding per (pattern, schema.table.column)

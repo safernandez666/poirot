@@ -18,6 +18,7 @@ import requests
 import yaml
 from email_template_cyber import generate_cyber_email_html
 from email_template_dark_cyber import generate_dark_cyber_email_html
+from log_sanitizer import sanitize
 
 CONFIG_PATH = os.environ.get('CONNECTION_PATH', 'connection.yml')
 
@@ -34,7 +35,7 @@ class NotificationManager:
             self.channels = notify_config.get('channels', {})
             self.ollama_config = notify_config.get('ollama', {})
         except Exception as e:
-            print(f"[notifications] Could not read config: {e}")
+            print(f"[notifications] Could not read config: {sanitize(str(e))}")
 
     def send_fast_channels(self, summary, stats, new_alerts):
         """Send to all enabled channels EXCEPT TheHive (fast path, called before 'done' event)."""
@@ -67,7 +68,7 @@ class NotificationManager:
                 print(f"[notifications] {name}: sent OK")
             except Exception as e:
                 results[name] = {'status': 'error', 'error': str(e)}
-                print(f"[notifications] {name}: error - {e}")
+                print(f"[notifications] {name}: error - {sanitize(str(e))}")
         return results
 
     def send_thehive_channel(self, summary, stats, new_alerts, alert_mgr=None):
@@ -84,7 +85,7 @@ class NotificationManager:
             print(f"[notifications] thehive: {cases} cases created")
             return cases
         except Exception as e:
-            print(f"[notifications] thehive: error - {e}")
+            print(f"[notifications] thehive: error - {sanitize(str(e))}")
             return 0
 
     def send_all(self, summary, stats, new_alerts, alert_mgr=None):
@@ -126,7 +127,7 @@ class NotificationManager:
                 print(f"[notifications] {name}: sent OK")
             except Exception as e:
                 results[name] = {'status': 'error', 'error': str(e)}
-                print(f"[notifications] {name}: error - {e}")
+                print(f"[notifications] {name}: error - {sanitize(str(e))}")
         return results
 
     def send_test(self, channel_name, channel_config):
@@ -245,7 +246,7 @@ class NotificationManager:
                 html = self._generate_html_with_ollama(text, summary, email_theme)
                 msg.attach(MIMEText(html, 'html'))
             except Exception as e:
-                print(f"[ollama] HTML generation failed, using plain text: {e}")
+                print(f"[ollama] HTML generation failed, using plain text: {sanitize(str(e))}")
 
         host = cfg.get('host', 'localhost')
         port = int(cfg.get('port', 587))
@@ -355,7 +356,7 @@ RECOMMENDATIONS:
                 'recommendations': recommendations
             }
         except Exception as e:
-            print(f"[ollama] Slack analysis failed: {e}")
+            print(f"[ollama] Slack analysis failed: {sanitize(str(e))}")
             return None
     
     def _is_refusal_response(self, text):
@@ -755,7 +756,7 @@ RECOMMENDATIONS:
                 'recommendations': recommendations
             }
         except Exception as e:
-            print(f"[ollama] Teams analysis failed: {e}")
+            print(f"[ollama] Teams analysis failed: {sanitize(str(e))}")
             return None
 
     def _send_webhook(self, cfg, summary, stats, new_alerts):

@@ -8,6 +8,8 @@ Uses pymysql (pure-Python) so it works on Alpine without extra C libraries.
 import re
 import json
 import yaml
+from safe_regex import safe_findall
+from log_sanitizer import sanitize
 
 
 def _load_patterns(fingerprint_path):
@@ -31,8 +33,8 @@ def _scan_text(text, patterns):
     hits = []
     for name, info in patterns.items():
         try:
-            found = re.findall(info['regex'], text)
-        except re.error:
+            found = safe_findall(info['regex'], text)
+        except (re.error, TimeoutError):
             continue
         if found:
             hits.append({
@@ -137,10 +139,10 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
         conn.close()
 
     except pymysql.MySQLError as db_err:
-        print(f"  [mysql] Database error: {db_err}")
+        print(f"  [mysql] Database error: {sanitize(str(db_err))}")
         return all_findings
     except Exception as e:
-        print(f"  [mysql] Error: {e}")
+        print(f"  [mysql] Error: {sanitize(str(e))}")
         return all_findings
 
     # Deduplicate: one finding per (pattern, database.table.column)

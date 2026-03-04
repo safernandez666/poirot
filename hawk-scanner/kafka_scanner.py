@@ -8,6 +8,8 @@ Tails the last N messages from each topic/partition and applies fingerprint patt
 import json
 import re
 import yaml
+from safe_regex import safe_findall
+from log_sanitizer import sanitize
 
 
 def _load_fingerprint(fingerprint_path):
@@ -165,13 +167,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
                         scan_strings = _extract_strings(raw_value)
 
                         for pattern_name, pinfo in patterns.items():
-                            try:
-                                compiled = re.compile(pinfo['regex'], re.IGNORECASE)
-                            except re.error:
-                                continue
-
                             for s in scan_strings:
-                                matches = compiled.findall(s)
+                                try:
+                                    matches = safe_findall(pinfo['regex'], s)
+                                except (re.error, TimeoutError):
+                                    continue
                                 if not matches:
                                     continue
 
@@ -200,12 +200,12 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
                 findings.extend(topic_findings.values())
 
             except Exception as e:
-                print(f"  [kafka] Error scanning topic '{topic}': {e}")
+                print(f"  [kafka] Error scanning topic '{topic}': {sanitize(str(e))}")
 
         consumer.close()
 
     except Exception as e:
-        print(f"  [kafka] Consumer error: {e}")
+        print(f"  [kafka] Consumer error: {sanitize(str(e))}")
         raise
 
     if output_file:

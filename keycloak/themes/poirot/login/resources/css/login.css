@@ -1,0 +1,232 @@
+/* Poirot DSPM — Keycloak Login Theme */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+* {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Background ─────────────────────────────────────────────────────────── */
+.pf-v5-c-login,
+.pf-c-login,
+body {
+  background: #0a0a0f !important;
+  min-height: 100vh !important;
+}
+
+/* ── Layout: form a la izquierda ────────────────────────────────────────── */
+.pf-v5-c-login__container,
+.pf-c-login__container {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  align-items: flex-start !important;
+  padding: 3rem !important;
+  max-width: 460px !important;
+  min-height: 100vh !important;
+}
+
+/* ── Header: "Poirot Security" ──────────────────────────────────────────── */
+.pf-v5-c-login__header,
+.pf-c-login__header,
+#kc-header {
+  padding: 0 0 2rem 0 !important;
+  width: 100% !important;
+}
+
+#kc-header-wrapper {
+  color: #fafafa !important;
+  font-size: 1.5rem !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.02em !important;
+}
+
+/* Hide default logo */
+.pf-v5-c-brand,
+.pf-c-brand,
+#kc-logo {
+  display: none !important;
+}
+
+/* ── Login card ─────────────────────────────────────────────────────────── */
+.pf-v5-c-login__main,
+.pf-c-login__main,
+.card-pf {
+  background: #13131a !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4) !important;
+  width: 100% !important;
+  max-width: 400px !important;
+}
+
+.pf-v5-c-login__main-header,
+.pf-c-login__main-header {
+  padding: 1.75rem 1.75rem 0.5rem !important;
+}
+
+h1#kc-page-title,
+.pf-v5-c-title,
+.pf-c-title {
+  color: #fafafa !important;
+  font-weight: 600 !important;
+  font-size: 1.1rem !important;
+}
+
+.pf-v5-c-login__main-body,
+.pf-c-login__main-body {
+  padding: 1rem 1.75rem !important;
+}
+
+.pf-v5-c-login__main-footer,
+.pf-c-login__main-footer {
+  padding: 0.5rem 1.75rem 1.75rem !important;
+}
+
+/* ── Labels ──────────────────────────────────────────────────────────────── */
+.pf-v5-c-form__label-text,
+.pf-c-form__label-text,
+label {
+  color: rgba(255, 255, 255, 0.6) !important;
+  font-size: 0.8rem !important;
+  font-weight: 500 !important;
+}
+
+/* ── Inputs ──────────────────────────────────────────────────────────────── */
+.pf-v5-c-form-control,
+.pf-c-form-control,
+input[type="text"],
+input[type="password"],
+input[type="email"] {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 8px !important;
+  color: #fafafa !important;
+}
+
+.pf-v5-c-form-control > input,
+.pf-c-form-control > input {
+  background: transparent !important;
+  color: #fafafa !important;
+}
+
+.pf-v5-c-form-control:focus-within,
+input:focus {
+  border-color: #06b6d4 !important;
+  box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.15) !important;
+  outline: none !important;
+}
+
+input::placeholder {
+  color: rgba(255, 255, 255, 0.2) !important;
+}
+
+/* ── Primary button ──────────────────────────────────────────────────────── */
+.pf-v5-c-button.pf-m-primary,
+.pf-c-button.pf-m-primary,
+input[type="submit"],
+#kc-login {
+  background: #06b6d4 !important;
+  border: none !important;
+  border-radius: 8px !important;
+  color: #0a0a0f !important;
+  font-weight: 600 !important;
+  font-size: 0.85rem !important;
+  padding: 0.7rem 1.25rem !important;
+  cursor: pointer !important;
+  transition: background 0.15s ease !important;
+  text-shadow: none !important;
+}
+
+.pf-v5-c-button.pf-m-primary:hover,
+input[type="submit"]:hover {
+  background: #22d3ee !important;
+}
+
+/* ── Links ───────────────────────────────────────────────────────────────── */
+.pf-v5-c-button.pf-m-link,
+a, a:link {
+  color: #06b6d4 !important;
+  text-decoration: none !important;
+}
+
+a:hover {
+  color: #22d3ee !important;
+}
+
+/* ── Social login ────────────────────────────────────────────────────────── */
+.pf-v5-c-login__main-footer-links-item a,
+#kc-social-providers a,
+.kc-social-provider-link {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 8px !important;
+  color: #fafafa !important;
+  padding: 0.65rem 1rem !important;
+  font-size: 0.8rem !important;
+  font-weight: 500 !important;
+  text-decoration: none !important;
+  display: block !important;
+  text-align: center !important;
+  margin-bottom: 0.5rem !important;
+  transition: border-color 0.15s ease !important;
+}
+
+.pf-v5-c-login__main-footer-links-item a:hover,
+#kc-social-providers a:hover {
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+
+.pf-v5-c-login__main-footer-band,
+.pf-c-login__main-footer-band {
+  border-top: 1px solid rgba(255, 255, 255, 0.06) !important;
+}
+
+.pf-v5-c-login__main-footer-band-item {
+  color: rgba(255, 255, 255, 0.3) !important;
+  font-size: 0.75rem !important;
+}
+
+/* ── Checkbox ────────────────────────────────────────────────────────────── */
+.pf-v5-c-check__label,
+#kc-form-options label {
+  color: rgba(255, 255, 255, 0.4) !important;
+  font-size: 0.8rem !important;
+}
+
+/* ── Alerts ──────────────────────────────────────────────────────────────── */
+.pf-v5-c-alert,
+.alert {
+  background: rgba(239, 68, 68, 0.06) !important;
+  border: 1px solid rgba(239, 68, 68, 0.2) !important;
+  border-radius: 8px !important;
+  color: #fca5a5 !important;
+  font-size: 0.8rem !important;
+}
+
+.pf-v5-c-alert__icon,
+.pf-v5-c-alert__title {
+  color: #fca5a5 !important;
+}
+
+/* ── Info text ────────────────────────────────────────────────────────────── */
+#kc-info,
+#kc-info-wrapper,
+.kc-registration span {
+  color: rgba(255, 255, 255, 0.3) !important;
+  font-size: 0.8rem !important;
+}
+
+/* ── Hide footer ─────────────────────────────────────────────────────────── */
+.pf-v5-c-login__footer,
+#kc-footer {
+  display: none !important;
+}
+
+/* ── Mobile ──────────────────────────────────────────────────────────────── */
+@media (max-width: 480px) {
+  .pf-v5-c-login__container {
+    padding: 1.5rem !important;
+    align-items: stretch !important;
+  }
+}

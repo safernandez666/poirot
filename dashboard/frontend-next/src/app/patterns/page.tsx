@@ -51,6 +51,7 @@ import {
 import { useConfigPatterns, usePatterns } from "@/hooks/use-api";
 import type { PatternConfig } from "@/types";
 import { toast } from "sonner";
+import { useAuth } from "@/components/auth-provider";
 
 // ============================================================================
 // CONSTANTS
@@ -104,6 +105,7 @@ function PatternCard({
   index: number;
   onDelete: (name: string) => void;
 }) {
+  const { isAdmin } = useAuth();
   const category = CATEGORIES[pattern.category] ?? CATEGORIES.OTHER;
   const CategoryIcon = category.icon;
   const severity = SEVERITY_CONFIG[pattern.severity as keyof typeof SEVERITY_CONFIG] ?? SEVERITY_CONFIG.MEDIUM;
@@ -205,13 +207,17 @@ function PatternCard({
 
         {/* Actions */}
         <div className="flex items-center justify-between pt-3 border-t border-cyber-border">
-          <button
-            onClick={() => onDelete(pattern.name)}
-            className="p-1.5 rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400 transition-colors"
-            title="Delete pattern"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
+          {isAdmin ? (
+            <button
+              onClick={() => onDelete(pattern.name)}
+              className="p-1.5 rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400 transition-colors"
+              title="Delete pattern"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          ) : (
+            <div />
+          )}
 
           <div className="text-[10px] text-muted-foreground font-mono truncate max-w-[120px]">
             {pattern.name.slice(0, 20)}
@@ -504,6 +510,7 @@ function AddPatternModal({
 // ============================================================================
 
 export default function PatternsPage() {
+  const { isAdmin, isAnalyst } = useAuth();
   const { data: configData, loading: configLoading, refetch } = useConfigPatterns();
   const { data: alertData } = usePatterns();
 
@@ -595,9 +602,11 @@ export default function PatternsPage() {
             >
               <RotateCcw className="h-4 w-4" />
             </Button>
-            <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsModalOpen(true)}>
-              Add Pattern
-            </Button>
+            {isAnalyst && (
+              <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsModalOpen(true)}>
+                Add Pattern
+              </Button>
+            )}
           </div>
         </motion.div>
 

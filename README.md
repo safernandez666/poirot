@@ -107,6 +107,31 @@ Dashboard: **http://localhost:8080**
 
 Add your data sources at **Sources** and run your first scan.
 
+### Authentication
+
+Poirot uses **Keycloak** as identity provider. It starts automatically with `docker compose up`.
+
+| Service | URL | Credentials |
+|---------|-----|-------------|
+| Dashboard | http://localhost:8080 | Redirects to Keycloak login |
+| Keycloak Admin Console | http://localhost:8180 | `admin` / `admin` |
+
+#### Test Users
+
+Three pre-configured users are available for testing RBAC:
+
+| User | Password | Role | Permissions |
+|------|----------|------|-------------|
+| `admin-user` | `Test1234!` | **admin** | Full access — settings, sources, patterns, scans, delete |
+| `analyst-user` | `Test1234!` | **analyst** | Run scans, add sources/patterns — no settings or delete |
+| `viewer-user` | `Test1234!` | **viewer** | Read-only — dashboard, alerts, timeline, reports |
+
+> Passwords are temporary — Keycloak will prompt you to change them on first login.
+
+#### Disabling Authentication
+
+Set `AUTH_ENABLED=false` in `.env` to bypass authentication (default for backwards compatibility).
+
 ---
 
 ### Mode 2 — Full demo (with sample data)
@@ -132,14 +157,36 @@ Wait ~30 seconds for `demo-setup` to finish seeding data (check with `docker log
 | S3 `poc-bucket` | 5 files: customers.json, config/secrets.json, logs/app.json, finance/transactions.json, crypto/wallets.json |
 | Kafka | 3 topics (transactions, employee_data, app_logs) × 50 messages with credit cards, SSNs, credentials |
 
+### Mode 3 — Oracle demo
+
+Starts Oracle XE 21c with synthetic sensitive data for testing the Oracle scanner.
+
+```bash
+docker compose --profile oracle up -d
+```
+
+Wait ~2 minutes for Oracle XE to initialize, then the `oracle-setup` container seeds 4 tables:
+
+| Table | Contents |
+|---|---|
+| `CUSTOMERS` | 20 rows: credit cards, SSNs, AWS keys, emails, Bitcoin addresses |
+| `PAYMENTS` | 20 rows: credit cards, IBANs, amounts |
+| `EMPLOYEES` | 20 rows: SSNs, passwords, AWS access/secret keys |
+| `SERVERS` | 20 rows: SSH private keys, JWT tokens, internal IPs |
+
+The Oracle source is pre-configured: go to **Sources** in the dashboard and you'll see it, or run a scan directly.
+
+> **Note**: Oracle XE requires ~2GB RAM. On Apple Silicon, Docker will emulate x86_64 which may be slower.
+
 ---
 
 ## Compose Profiles
 
 | Command | What starts |
 |---|---|
-| `docker compose up -d` | scanner + dashboard |
+| `docker compose up -d` | scanner + dashboard + Keycloak |
 | `docker compose --profile demo up -d` | + MySQL + LocalStack S3 + Redpanda (Kafka) + auto data seeding |
+| `docker compose --profile oracle up -d` | + Oracle XE 21c + auto data seeding (4 tables, 80 rows) |
 | `docker compose --profile thehive up -d` | + TheHive + Cassandra + Elasticsearch |
 | `docker compose --profile ollama up -d` | + Ollama AI |
 
@@ -158,7 +205,9 @@ docker compose --profile demo --profile thehive --profile ollama up -d
 |---|---|---|---|
 | Scanner | Python 3.11 + hawk-eye | core | — |
 | Dashboard | Next.js + Flask | core | `:8080` |
+| Keycloak | Keycloak 26.1 | core | `:8180` |
 | Demo DB | MySQL 8.0 | demo | `:3306` |
+| Demo Oracle | Oracle XE 21c | oracle | `:1521` |
 | Demo Object Storage | LocalStack S3 | demo | `:4566` |
 | Demo Event Streaming | Redpanda (Kafka) | demo | `:19092` |
 | Case Management | TheHive 5.0 | thehive | `:9000` |

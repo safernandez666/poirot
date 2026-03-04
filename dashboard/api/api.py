@@ -27,9 +27,55 @@ import os
 # Load .env file if it exists
 load_dotenv('/app/.env', override=False)
 
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+
 app = Flask(__name__)
 _API_START_TIME = datetime.now()
-CORS(app)
+
+# CORS: restrict to dashboard origin (default localhost:8080, override via env)
+_cors_origins = os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:8080").split(",")
+CORS(app, origins=_cors_origins, supports_credentials=True)
+
+# ── Auth (Keycloak + API Keys) ──────────────────────────────────────────
+from auth_middleware import require_auth, require_role
+from auth_routes import auth_bp
+from auth_models import init_api_keys_table
+
+app.register_blueprint(auth_bp)
+init_api_keys_table()
+
+# ── Rate Limiting ────────────────────────────────────────────────────────
+limiter = Limiter(
+    get_remote_address,
+    app=app,
+    storage_uri="memory://",
+    default_limits=["200/minute"],
+)
+
+# Scan cooldown: track last scan completion time
+_last_scan_finished_at = 0.0  # epoch timestamp
+_SCAN_COOLDOWN_SECONDS = 60
+
+# ── Security Headers ───────────────────────────────────────────────────
+@app.after_request
+def set_security_headers(response):
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['X-Frame-Options'] = 'DENY'
+    response.headers['X-XSS-Protection'] = '1; mode=block'
+    response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+    response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
+    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
+    if request.is_secure or request.headers.get('X-Forwarded-Proto') == 'https':
+        response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
+    return response
+
+@app.errorhandler(429)
+def ratelimit_handler(e):
+    return jsonify({
+        "error": "too_many_requests",
+        "message": f"Rate limit exceeded: {e.description}. Please try again later."
+    }), 429
 
 scheduler = BackgroundScheduler()
 scheduler.start()
@@ -394,6 +440,7 @@ def system_info():
 
 
 @app.route('/api/stats', methods=['GET'])
+@require_auth
 def get_stats():
     """Obtiene estadísticas generales del dashboard"""
     try:
@@ -525,6 +572,7 @@ def get_stats():
 
 
 @app.route('/api/alerts', methods=['GET'])
+@require_auth
 def get_alerts():
     """Obtiene lista de alertas con filtros opcionales"""
     try:
@@ -601,6 +649,7 @@ def get_alerts():
 
 
 @app.route('/api/alerts/<alert_hash>', methods=['GET'])
+@require_auth
 def get_alert_detail(alert_hash):
     """Obtiene detalle de una alerta específica"""
     try:
@@ -639,6 +688,8 @@ def get_alert_detail(alert_hash):
 
 
 @app.route('/api/alerts/<alert_hash>/status', methods=['PATCH'])
+@limiter.limit("30 per minute")
+@require_role('admin', 'analyst')
 def update_alert_status(alert_hash):
     """Update alert status (Accept / False Positive / Ignore) and sync to TheHive if connected."""
     try:
@@ -706,6 +757,8 @@ def update_alert_status(alert_hash):
 
 
 @app.route('/api/thehive/cases/<case_id>/status', methods=['PATCH'])
+@limiter.limit("30 per minute")
+@require_role('admin', 'analyst')
 def update_thehive_case_status(case_id):
     """Update TheHive case status and sync back to local alert."""
     if not _is_thehive_enabled():
@@ -763,6 +816,7 @@ def update_thehive_case_status(case_id):
 
 
 @app.route('/api/patterns', methods=['GET'])
+@require_auth
 def get_patterns_summary():
     """Obtiene resumen de patrones detectados"""
     try:
@@ -801,6 +855,7 @@ def get_patterns_summary():
 
 
 @app.route('/api/timeline', methods=['GET'])
+@require_auth
 def get_timeline():
     """Obtiene timeline de detecciones por día"""
     try:
@@ -862,6 +917,7 @@ def write_yaml(path, data):
 
 
 @app.route('/api/config/patterns', methods=['GET'])
+@require_auth
 def get_config_patterns():
     """Lista patrones configurados en fingerprint.yml"""
     try:
@@ -895,6 +951,8 @@ def get_config_patterns():
 VALID_CATEGORIES = ['PCI', 'CREDENTIALS', 'PII', 'INFRA', 'CRYPTO', 'OTHER']
 
 @app.route('/api/config/patterns', methods=['POST'])
+@limiter.limit("10 per minute")
+@require_role('admin')
 def add_config_pattern():
     """Agrega un patrón a fingerprint.yml"""
     try:
@@ -907,10 +965,16 @@ def add_config_pattern():
         if not name or not regex:
             return jsonify({'error': 'name y regex son requeridos'}), 400
 
+        # Validate regex syntax + ReDoS safety
+        from safe_regex import validate_regex
+        is_safe, error_msg = validate_regex(regex)
+        if not is_safe:
+            return jsonify({'error': f'Regex inválida: {error_msg}'}), 400
+
         # Validar severidad
         if severity not in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']:
             severity = 'MEDIUM'
-        
+
         # Validar categoría
         if category not in VALID_CATEGORIES:
             category = 'OTHER'
@@ -926,9 +990,9 @@ def add_config_pattern():
             'severity': severity
         }
         write_yaml(FINGERPRINT_PATH, patterns)
-        
+
         return jsonify({
-            'message': f'Patrón "{name}" agregado', 
+            'message': f'Patrón "{name}" agregado',
             'severity': severity,
             'category': category
         }), 201
@@ -937,6 +1001,8 @@ def add_config_pattern():
 
 
 @app.route('/api/config/patterns/<name>', methods=['PUT'])
+@limiter.limit("10 per minute")
+@require_role('admin')
 def edit_config_pattern(name):
     """Edita la regex, categoría y severidad de un patrón en fingerprint.yml"""
     try:
@@ -947,6 +1013,12 @@ def edit_config_pattern(name):
         
         if not regex:
             return jsonify({'error': 'regex es requerido'}), 400
+
+        # Validate regex syntax + ReDoS safety
+        from safe_regex import validate_regex
+        is_safe, error_msg = validate_regex(regex)
+        if not is_safe:
+            return jsonify({'error': f'Regex inválida: {error_msg}'}), 400
 
         patterns = read_yaml(FINGERPRINT_PATH)
         if name not in patterns:
@@ -983,6 +1055,8 @@ def edit_config_pattern(name):
 
 
 @app.route('/api/config/patterns/<name>', methods=['DELETE'])
+@limiter.limit("10 per minute")
+@require_role('admin')
 def delete_config_pattern(name):
     """Elimina un patrón de fingerprint.yml"""
     try:
@@ -998,6 +1072,7 @@ def delete_config_pattern(name):
 
 
 @app.route('/api/config/sources', methods=['GET'])
+@require_auth
 def get_config_sources():
     """List configured sources from SOURCE_* env vars (.env is the single source of truth)"""
     try:
@@ -1008,6 +1083,8 @@ def get_config_sources():
 
 
 @app.route('/api/config/sources', methods=['POST'])
+@limiter.limit("10 per minute")
+@require_role('admin')
 def add_config_source():
     """Add a source — stores as SOURCE_{TYPE}_{NAME}=JSON in .env"""
     try:
@@ -1059,6 +1136,8 @@ def add_config_source():
 
 
 @app.route('/api/config/sources/<source_type>/<name>', methods=['PUT'])
+@limiter.limit("10 per minute")
+@require_role('admin')
 def update_config_source(source_type, name):
     """Update an existing source configuration (replaces the JSON value in .env)"""
     try:
@@ -1080,6 +1159,8 @@ def update_config_source(source_type, name):
 
 
 @app.route('/api/config/sources/<source_type>/<name>', methods=['DELETE'])
+@limiter.limit("10 per minute")
+@require_role('admin')
 def delete_config_source(source_type, name):
     """Delete a source from .env"""
     try:
@@ -1102,6 +1183,7 @@ def delete_config_source(source_type, name):
 # ==========================================
 
 @app.route('/api/config/features', methods=['GET'])
+@require_auth
 def get_features():
     """Retorna feature flags para el frontend"""
     return jsonify({'thehive_enabled': _is_thehive_enabled()})
@@ -1112,6 +1194,7 @@ def get_features():
 # ==========================================
 
 @app.route('/api/notifications/status', methods=['GET'])
+@require_auth
 def get_notifications_status():
     """Retorna el estado real de conectividad de cada canal de notificacion.
     Reads directly from env vars (.env is the single source of truth).
@@ -1229,6 +1312,7 @@ def thehive_headers():
 
 
 @app.route('/api/thehive/status', methods=['GET'])
+@require_auth
 def thehive_status():
     """Verifica conectividad con TheHive"""
     if not _is_thehive_enabled():
@@ -1255,6 +1339,7 @@ def thehive_status():
 
 
 @app.route('/api/thehive/cases', methods=['GET'])
+@require_auth
 def thehive_cases():
     """Lista casos de TheHive"""
     if not _is_thehive_enabled():
@@ -1271,6 +1356,7 @@ def thehive_cases():
 
 
 @app.route('/api/thehive/cases/<case_id>', methods=['GET'])
+@require_auth
 def thehive_case_detail(case_id):
     """Detalle de un caso de TheHive"""
     if not _is_thehive_enabled():
@@ -1286,6 +1372,8 @@ def thehive_case_detail(case_id):
 
 
 @app.route('/api/thehive/sync', methods=['POST'])
+@limiter.limit("30 per minute")
+@require_role('admin', 'analyst')
 def thehive_sync():
     """Envia todas las alertas sin caso a TheHive y actualiza la DB"""
     if not _is_thehive_enabled():
@@ -1394,7 +1482,7 @@ _scan_events = {}
 
 def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
     """Run the scanner in a background thread, update _scan_state and DB."""
-    global _scan_state
+    global _scan_state, _last_scan_finished_at
     start_time = datetime.now()
 
     # Update scanner_state singleton if available
@@ -1534,6 +1622,7 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
                 'status': final_status,
                 'returncode': process.returncode,
             }
+            _last_scan_finished_at = time.time()
 
     except subprocess.TimeoutExpired:
         try:
@@ -1555,6 +1644,7 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
         with _scan_lock:
             _scan_state['running'] = False
             _scan_state['result'] = {'status': 'timeout', 'message': 'Exceeded time limit (5min)'}
+            _last_scan_finished_at = time.time()
     except Exception as e:
         if scan_id:
             try:
@@ -1571,6 +1661,7 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
         with _scan_lock:
             _scan_state['running'] = False
             _scan_state['result'] = {'status': 'error', 'message': str(e)}
+            _last_scan_finished_at = time.time()
 
 
 def _start_scan(sources=None, selected_sources=None):
@@ -1649,9 +1740,21 @@ def _init_scheduler():
 
 
 @app.route('/api/scanner/run', methods=['POST'])
+@limiter.limit("1 per 60 seconds")
+@require_role('admin', 'analyst')
 def scanner_run():
     """Start the scanner in background, return scan_id immediately."""
-    global _scan_state
+    global _scan_state, _last_scan_finished_at
+
+    # Cooldown: reject if a scan finished less than 60s ago
+    elapsed = time.time() - _last_scan_finished_at
+    if _last_scan_finished_at > 0 and elapsed < _SCAN_COOLDOWN_SECONDS:
+        remaining = int(_SCAN_COOLDOWN_SECONDS - elapsed)
+        return jsonify({
+            'error': 'too_many_requests',
+            'message': f'Scan cooldown active. Please wait {remaining} seconds before triggering another scan.',
+            'retry_after': remaining
+        }), 429
 
     with _scan_lock:
         if _scan_state['running']:
@@ -1674,6 +1777,8 @@ def scanner_run():
 
 
 @app.route('/api/scanner/stop', methods=['POST'])
+@limiter.limit("30 per minute")
+@require_role('admin', 'analyst')
 def scanner_stop():
     """Request to stop the current scan."""
     global _scan_state
@@ -1711,6 +1816,7 @@ def scanner_stop():
 
 
 @app.route('/api/scanner/status', methods=['GET'])
+@require_auth
 def scanner_status():
     """Return scan status: running, new logs, result (backward-compat polling)"""
     since = request.args.get('since', 0, type=int)
@@ -1739,6 +1845,7 @@ def scanner_status():
 
 
 @app.route('/api/scanner/stream', methods=['GET'])
+@require_auth
 def scanner_stream():
     """SSE stream of scan events for a given scan_id."""
     scan_id = request.args.get('scan_id')
@@ -1800,6 +1907,7 @@ def scanner_stream():
 
 
 @app.route('/api/scanner/history', methods=['GET'])
+@require_auth
 def scanner_history():
     """List past scan runs."""
     try:
@@ -1830,6 +1938,8 @@ def scanner_history():
 
 
 @app.route('/api/scanner/history/<scan_id>', methods=['DELETE'])
+@limiter.limit("30 per minute")
+@require_role('admin')
 def scanner_history_delete(scan_id):
     """Delete a scan run from history."""
     try:
@@ -1847,6 +1957,7 @@ def scanner_history_delete(scan_id):
 
 
 @app.route('/api/scanner/history/<scan_id>', methods=['GET'])
+@require_auth
 def scanner_history_detail(scan_id):
     """Get detail of a specific scan run including events."""
     try:
@@ -1878,6 +1989,7 @@ def scanner_history_detail(scan_id):
 # ==========================================
 
 @app.route('/api/alerts/export', methods=['GET'])
+@require_auth
 def export_alerts():
     """Exporta alertas en CSV o JSON"""
     try:
@@ -1961,6 +2073,7 @@ def resolve_endpoint(url):
 
 
 @app.route('/api/config/sources/health', methods=['GET'])
+@require_auth
 def sources_health():
     """Check connectivity of each configured source (reads from SOURCE_* env vars)"""
     try:
@@ -2151,6 +2264,7 @@ def _set_channel_config_to_env(channel, data):
 
 
 @app.route('/api/config/notifications', methods=['GET'])
+@require_auth
 def get_notifications_config():
     """List notification channels configuration from .env"""
     try:
@@ -2165,6 +2279,8 @@ def get_notifications_config():
 
 
 @app.route('/api/config/notifications/<channel>', methods=['PUT'])
+@limiter.limit("10 per minute")
+@require_role('admin')
 def update_notification_channel(channel):
     """Update notification channel configuration in .env"""
     try:
@@ -2189,6 +2305,8 @@ def update_notification_channel(channel):
 
 
 @app.route('/api/config/notifications/<channel>/test', methods=['POST'])
+@limiter.limit("5 per minute")
+@require_role('admin')
 def test_notification_channel(channel):
     """Send test notification using current .env config"""
     try:
@@ -2233,6 +2351,8 @@ OLLAMA_ENV_MAP = {
 
 
 @app.route('/api/ollama/models', methods=['POST'])
+@limiter.limit("30 per minute")
+@require_role('admin')
 def get_ollama_models():
     """Fetch available models from an Ollama server."""
     try:
@@ -2247,6 +2367,7 @@ def get_ollama_models():
 
 
 @app.route('/api/config/ollama', methods=['GET'])
+@require_auth
 def get_ollama_config():
     """Read Ollama config from .env"""
     try:
@@ -2265,6 +2386,8 @@ def get_ollama_config():
 
 
 @app.route('/api/config/ollama', methods=['PUT'])
+@limiter.limit("10 per minute")
+@require_role('admin')
 def update_ollama_config():
     """Update Ollama config in .env"""
     try:
@@ -2301,6 +2424,7 @@ def update_ollama_config():
 # ==========================================
 
 @app.route('/api/config/connection', methods=['GET'])
+@require_auth
 def get_connection_config():
     """Read raw connection.yml (for debugging)"""
     try:
@@ -2331,6 +2455,7 @@ def _run_scheduled_scan_with_sources(sources=None):
 
 
 @app.route('/api/scheduler/jobs', methods=['GET'])
+@require_auth
 def get_scheduler_jobs():
     """Get all scheduled jobs"""
     try:
@@ -2355,6 +2480,8 @@ def get_scheduler_jobs():
 
 
 @app.route('/api/scheduler/jobs', methods=['POST'])
+@limiter.limit("30 per minute")
+@require_role('admin')
 def create_scheduler_job():
     """Create a new scheduled job"""
     try:
@@ -2416,6 +2543,8 @@ def create_scheduler_job():
 
 
 @app.route('/api/scheduler/jobs/<job_id>', methods=['DELETE'])
+@limiter.limit("30 per minute")
+@require_role('admin')
 def delete_scheduler_job(job_id):
     """Delete a specific scheduled job"""
     try:
@@ -2437,6 +2566,8 @@ def delete_scheduler_job(job_id):
 
 
 @app.route('/api/scheduler/jobs/<job_id>', methods=['PUT'])
+@limiter.limit("30 per minute")
+@require_role('admin')
 def update_scheduler_job(job_id):
     """Update a scheduled job"""
     try:
@@ -2464,47 +2595,58 @@ def update_scheduler_job(job_id):
 
 
 @app.route('/api/validate-regex', methods=['POST'])
-def validate_regex():
-    """Valida una expresión regular contra texto de prueba"""
+@limiter.limit("30 per minute")
+@require_auth
+def validate_regex_endpoint():
+    """Valida una expresión regular contra texto de prueba (ReDoS-safe)"""
     try:
         data = request.get_json()
         if not data:
             return jsonify({'error': 'Body JSON requerido'}), 400
-        
+
         regex = data.get('regex', '').strip()
         test_text = data.get('test_text', '')
-        
+
         if not regex:
             return jsonify({'error': 'Regex es requerido'}), 400
-        
-        import re
-        
-        # Intentar compilar la regex
-        try:
-            pattern = re.compile(regex)
-        except re.error as e:
+
+        from safe_regex import validate_regex, safe_finditer
+
+        # Validate syntax + ReDoS safety
+        is_safe, error_msg = validate_regex(regex)
+        if not is_safe:
             return jsonify({
                 'valid': False,
-                'error': f'Regex inválida: {str(e)}',
+                'error': error_msg,
                 'matches': []
             })
-        
-        # Buscar matches
+
+        # Find matches with timeout protection
+        try:
+            match_objects = safe_finditer(regex, test_text)
+        except TimeoutError:
+            return jsonify({
+                'valid': True,
+                'error': 'Regex execution timed out — pattern may be too complex for the input',
+                'matches': [],
+                'match_count': 0
+            })
+
         matches = []
-        for match in pattern.finditer(test_text):
+        for match in match_objects:
             matches.append({
                 'start': match.start(),
                 'end': match.end(),
                 'value': match.group(),
                 'groups': match.groups()
             })
-        
+
         return jsonify({
             'valid': True,
             'matches': matches,
             'match_count': len(matches)
         })
-        
+
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
@@ -2940,6 +3082,8 @@ def _generate_json_report(report_type, alerts, stats, title, date_range, filters
 
 
 @app.route('/api/reports/generate', methods=['POST'])
+@limiter.limit("30 per minute")
+@require_role('admin', 'analyst')
 def generate_report():
     try:
         data = request.get_json()
@@ -2979,6 +3123,7 @@ def generate_report():
 
 
 @app.route('/api/reports', methods=['GET'])
+@require_auth
 def list_reports():
     try:
         conn = sqlite3.connect(DB_PATH)
@@ -2997,6 +3142,7 @@ def list_reports():
 
 
 @app.route('/api/reports/<report_id>/download', methods=['GET'])
+@require_auth
 def download_report(report_id):
     from flask import send_file as _send_file
     try:
@@ -3022,6 +3168,8 @@ def download_report(report_id):
 
 
 @app.route('/api/reports/<report_id>', methods=['DELETE'])
+@limiter.limit("30 per minute")
+@require_role('admin')
 def delete_report(report_id):
     try:
         conn = sqlite3.connect(DB_PATH)
@@ -3038,6 +3186,8 @@ def delete_report(report_id):
 
 
 @app.route('/api/reports/analyze', methods=['POST'])
+@limiter.limit("30 per minute")
+@require_role('admin', 'analyst')
 def analyze_report():
     """Generate AI security analysis using Ollama."""
     import time as _time

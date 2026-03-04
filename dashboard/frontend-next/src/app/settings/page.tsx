@@ -13,6 +13,8 @@ import {
   useSchedulerJobs,
   createSchedulerJob,
   deleteSchedulerJob,
+  useKeycloakRealm,
+  updateKeycloakRealm,
 } from "@/hooks/use-api";
 import type { SchedulerJob } from "@/types";
 import type { NotificationChannel, OllamaConfig } from "@/types";
@@ -59,6 +61,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { useAuth } from "@/components/auth-provider";
 
 // ============================================================================
 // TYPES & CONSTANTS
@@ -592,14 +595,16 @@ function JobCard({ job, onDelete, deletingId }: { job: SchedulerJob; onDelete: (
 // MAIN PAGE
 // ============================================================================
 
-type Tab = "integrations" | "notifications" | "automations";
+type Tab = "integrations" | "notifications" | "automations" | "security";
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: "integrations",  label: "Integrations",  icon: Plug },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "automations",   label: "Automations",   icon: Cpu  },
+  { id: "security",      label: "Security",      icon: Shield },
 ];
 
 export default function SettingsPage() {
+  const { isAdmin } = useAuth();
   const { data, loading }                           = useNotifications();
   const { data: statusData, refetch: refetchStatus } = useNotificationsStatus();
   const { data: ollamaData, loading: ollamaLoading } = useOllamaConfig();
@@ -609,6 +614,11 @@ export default function SettingsPage() {
   const [savingChannel, setSavingChannel] = useState<string | null>(null);
   const [testingChannel, setTestingChannel] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("integrations");
+
+  // Security (Keycloak realm)
+  const { data: realmData, loading: realmLoading, refetch: refetchRealm } = useKeycloakRealm();
+  const [sslMode, setSslMode]     = useState("none");
+  const [savingSSL, setSavingSSL] = useState(false);
 
   // Ollama
   const [ollamaConfig, setOllamaConfig]   = useState<OllamaConfig>({ enabled: false, url: "http://ollama:11434", model: "llama3.2:3b" });
@@ -646,6 +656,10 @@ export default function SettingsPage() {
       setOllamaConfig({ enabled: ollamaData.enabled ?? false, url: ollamaData.url || "http://ollama:11434", model: ollamaData.model || "llama3.2:3b" });
     }
   }, [ollamaData]);
+
+  useEffect(() => {
+    if (realmData) setSslMode(realmData.ssl_required || "none");
+  }, [realmData]);
 
   // ── Notifications handlers ─────────────────────────────────────────────────
   const handleToggleNotification = async (key: string) => {
@@ -778,6 +792,20 @@ export default function SettingsPage() {
     }
   };
 
+  // ── Security handlers ──────────────────────────────────────────────────────
+  const handleSaveSSL = async () => {
+    setSavingSSL(true);
+    try {
+      await updateKeycloakRealm({ ssl_required: sslMode });
+      toast.success("SSL mode updated");
+      refetchRealm();
+    } catch (err: any) {
+      toast.error(err.message || "Error updating SSL mode");
+    } finally {
+      setSavingSSL(false);
+    }
+  };
+
   const handleDeleteJob = async () => {
     if (!jobToDelete) return;
     setDeletingJobId(jobToDelete.id);
@@ -807,11 +835,21 @@ export default function SettingsPage() {
   }
 
   // ── Render ─────────────────────────────────────────────────────────────────
+  if (!isAdmin) {
+    return (
+      <div className="flex flex-col items-center justify-center py-24 gap-4">
+        <Shield className="h-16 w-16 text-muted-foreground opacity-30" />
+        <h2 className="text-xl font-bold">Access Denied</h2>
+        <p className="text-muted-foreground text-sm">Settings are only available for administrators.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 max-w-[900px] mx-auto">
       <motion.div initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }}>
         <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-        <p className="text-muted-foreground text-sm mt-1">Configure integrations, notifications, and scheduled tasks</p>
+        <p className="text-muted-foreground text-sm mt-1">Configure integrations, notifications, automations, and security</p>
       </motion.div>
 
       {/* Tabs */}
@@ -1045,6 +1083,47 @@ export default function SettingsPage() {
                   <p className="text-xs text-muted-foreground/60 mt-1">Click &quot;Add Task&quot; to create one</p>
                 </CardContent>
               )}
+            </Card>
+          </motion.div>
+        )}
+
+        {/* ── SECURITY ── */}
+        {activeTab === "security" && (
+          <motion.div key="security" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-4">
+            <Card className="border-cyber-border">
+              <CardHeader icon={<Shield className="h-4 w-4 text-cyber-cyan" />}>
+                <CardTitle className="text-sm">Keycloak SSL Mode</CardTitle>
+              </CardHeader>
+              <CardContent className="px-4 pb-4 space-y-4">
+                <p className="text-xs text-muted-foreground">
+                  Controls whether Keycloak requires SSL/TLS for incoming connections. Changes apply immediately without rebuild.
+                </p>
+                <div className="space-y-1">
+                  <label className="text-xs text-muted-foreground">SSL Required</label>
+                  <Select value={sslMode} onValueChange={setSslMode}>
+                    <SelectTrigger className="h-8 bg-cyber-dark border-cyber-border text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None — No SSL (development)</SelectItem>
+                      <SelectItem value="external">External — SSL for external requests (recommended)</SelectItem>
+                      <SelectItem value="all">All — SSL for all requests</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {sslMode !== (realmData?.ssl_required || "none") && (
+                  <p className="text-xs text-amber-400 flex items-center gap-1">
+                    <AlertTriangle className="h-3 w-3" />
+                    Unsaved changes
+                  </p>
+                )}
+                <div className="flex justify-end pt-3 border-t border-cyber-border">
+                  <Button size="sm" onClick={handleSaveSSL} disabled={savingSSL || sslMode === (realmData?.ssl_required || "none")}
+                    leftIcon={savingSSL ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}>
+                    Apply
+                  </Button>
+                </div>
+              </CardContent>
             </Card>
           </motion.div>
         )}

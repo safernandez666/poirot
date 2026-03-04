@@ -15,6 +15,8 @@ import os
 import yaml
 import boto3
 from botocore.config import Config
+from safe_regex import safe_findall
+from log_sanitizer import sanitize
 
 
 # Text extensions we can scan; skip binaries
@@ -49,8 +51,8 @@ def _scan_text(text, patterns):
     hits = []
     for name, info in patterns.items():
         try:
-            found = re.findall(info['regex'], text)
-        except re.error:
+            found = safe_findall(info['regex'], text)
+        except (re.error, TimeoutError):
             continue
         if found:
             hits.append({
@@ -104,7 +106,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
         s3 = boto3.client('s3', **boto_kwargs)
         paginator = s3.get_paginator('list_objects_v2')
     except Exception as e:
-        print(f"  [s3] Failed to connect to bucket {bucket_name}: {e}")
+        print(f"  [s3] Failed to connect to bucket {bucket_name}: {sanitize(str(e))}")
         return []
 
     findings = []
@@ -149,7 +151,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
                         })
                     scanned += 1
                 except Exception as e:
-                    print(f"  [s3] Error scanning {key}: {e}")
+                    print(f"  [s3] Error scanning {key}: {sanitize(str(e))}")
                 finally:
                     try:
                         os.unlink(tmp_path)
@@ -157,7 +159,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
                         pass
 
     except Exception as e:
-        print(f"  [s3] Error listing bucket {bucket_name}: {e}")
+        print(f"  [s3] Error listing bucket {bucket_name}: {sanitize(str(e))}")
         return findings
 
     print(f"  [s3] {bucket_name}: scanned {scanned} files, skipped {skipped}, found {len(findings)} matches")

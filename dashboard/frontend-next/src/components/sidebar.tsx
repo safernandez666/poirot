@@ -21,8 +21,11 @@ import {
   FileText,
   BookOpen,
   Server,
+  LogOut,
+  User,
 } from "lucide-react";
 import { useFeatures, useNotifications, useScanStatus, useSystemInfo } from "@/hooks/use-api";
+import { useAuth } from "./auth-provider";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface NavItem {
@@ -30,6 +33,7 @@ interface NavItem {
   href: string;
   icon: React.ElementType;
   requiresTheHive?: boolean;
+  requiresAdmin?: boolean;
   badge?: React.ReactNode;
 }
 
@@ -65,7 +69,7 @@ const navSections: NavSection[] = [
   {
     label: "System",
     items: [
-      { title: "Settings", href: "/settings", icon: Settings },
+      { title: "Settings", href: "/settings", icon: Settings, requiresAdmin: true },
       { title: "Status",   href: "/status",   icon: Server },
       { title: "Docs",     href: "/docs",     icon: BookOpen },
     ],
@@ -80,6 +84,7 @@ interface SidebarProps {
 export function Sidebar({ open = true, className }: SidebarProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const { authEnabled, user: authUser, logout, isAdmin } = useAuth();
   const { data: features, refetch: refetchFeatures } = useFeatures();
   const { refetch: refetchNotifications } = useNotifications();
   const { data: scanStatus } = useScanStatus(5000);
@@ -166,7 +171,7 @@ export function Sidebar({ open = true, className }: SidebarProps) {
       <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-5">
         {navSections.map((section) => {
           const visibleItems = section.items.filter(
-            (item) => !item.requiresTheHive || thehiveEnabled
+            (item) => (!item.requiresTheHive || thehiveEnabled) && (!item.requiresAdmin || isAdmin)
           );
           if (visibleItems.length === 0) return null;
 
@@ -252,6 +257,33 @@ export function Sidebar({ open = true, className }: SidebarProps) {
           );
         })}
       </nav>
+
+      {/* User info + Logout (only when auth is enabled) */}
+      {authEnabled && authUser && (
+        <div className="border-t border-cyber-border p-3">
+          <div className={cn(
+            "flex items-center rounded-xl px-3 py-2",
+            collapsed ? "justify-center px-2" : "gap-3"
+          )}>
+            <div className="p-1.5 rounded-lg bg-cyber-cyan/10 shrink-0">
+              <User className="h-4 w-4 text-cyber-cyan" />
+            </div>
+            {!collapsed && (
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-medium text-foreground truncate">{authUser.name}</div>
+                <div className="text-[10px] text-muted-foreground truncate">{authUser.email}</div>
+              </div>
+            )}
+            <button
+              onClick={logout}
+              title="Logout"
+              className="p-1.5 rounded-lg hover:bg-red-500/10 text-muted-foreground hover:text-red-400 transition-colors shrink-0"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Collapse button */}
       <div className="border-t border-cyber-border p-3">

@@ -4,6 +4,35 @@ services:
   # CORE — always started (docker compose up -d)
   # ============================================================================
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1
+    container_name: keycloak
+    command: start-dev --import-realm --health-enabled=true
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:-admin}
+      KC_DB: dev-file
+      KC_HOSTNAME_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: 8080
+      KC_PROXY_HEADERS: xforwarded
+      KC_SSL_REQUIRED: ${KC_SSL_REQUIRED:-none}
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./keycloak/poirot-realm.json:/opt/keycloak/data/import/poirot-realm.json:ro
+      - ./keycloak/themes/poirot:/opt/keycloak/themes/poirot:ro
+      - keycloak_data:/opt/keycloak/data
+    networks:
+      - hawk-network
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /realms/master HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && timeout 1 cat <&3 | grep -q '200 OK'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+
   hawk-scanner:
     build: .
     container_name: hawk-scanner
@@ -34,6 +63,8 @@ services:
     depends_on:
       hawk-scanner:
         condition: service_started
+      keycloak:
+        condition: service_healthy
     ports:
       - "8080:80"
     environment:
@@ -44,6 +75,11 @@ services:
       - THEHIVE_ENABLED=${THEHIVE_ENABLED:-false}
       - THEHIVE_URL=http://thehive:9000
       - THEHIVE_API_KEY=${THEHIVE_API_KEY:-}
+      - AUTH_ENABLED=${AUTH_ENABLED:-false}
+      - KEYCLOAK_URL=http://keycloak:8080
+      - KEYCLOAK_REALM=poirot
+      - KEYCLOAK_CLIENT_ID=poirot-api
+      - KEYCLOAK_PUBLIC_URL=${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
     volumes:
       - ./hawk-scanner/data:/app/data
       - ./hawk-scanner/fingerprint.yml:/app/config/fingerprint.yml
@@ -55,19 +91,21 @@ services:
       - hawk-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost/api/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/api/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 60s
 
   # ============================================================================
-  # KAFKA — always started (Redpanda, Kafka-compatible, no ZooKeeper)
+  # DEMO — Kafka (docker compose --profile demo up -d)
+  # Redpanda (Kafka-compatible, no ZooKeeper) + demo producer
   # ============================================================================
 
   redpanda:
     image: redpandadata/redpanda:v23.3.21
     container_name: redpanda
+    profiles: ["demo"]
     command:
       - redpanda
       - start
@@ -96,6 +134,7 @@ services:
   kafka-setup:
     build: .
     container_name: kafka-setup
+    profiles: ["demo"]
     platform: linux/amd64
     depends_on:
       redpanda:
@@ -118,15 +157,16 @@ services:
     image: mysql:8.0
     container_name: hawk-mysql
     profiles: ["demo"]
+    env_file: .env
     environment:
-      MYSQL_ROOT_PASSWORD: rootpassword
-      MYSQL_DATABASE: pocdb
+      MYSQL_ROOT_PASSWORD: ${DEMO_MYSQL_PASSWORD:-changeme}
+      MYSQL_DATABASE: ${DEMO_MYSQL_DATABASE:-pocdb}
     ports:
       - "3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DEMO_MYSQL_PASSWORD:-changeme}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -163,17 +203,66 @@ services:
         condition: service_healthy
       localstack:
         condition: service_healthy
+    env_file: .env
     environment:
       - MYSQL_HOST=hawk-mysql
       - MYSQL_PORT=3306
       - MYSQL_USER=root
-      - MYSQL_PASSWORD=rootpassword
-      - MYSQL_DATABASE=pocdb
+      - MYSQL_PASSWORD=${DEMO_MYSQL_PASSWORD:-changeme}
+      - MYSQL_DATABASE=${DEMO_MYSQL_DATABASE:-pocdb}
       - S3_ENDPOINT=http://localstack:4566
       - S3_BUCKET=poc-bucket
+      - S3_ACCESS_KEY=${DEMO_S3_ACCESS_KEY:-test}
+      - S3_SECRET_KEY=${DEMO_S3_SECRET_KEY:-test}
     volumes:
       - ./scripts/demo-setup.py:/app/demo_setup.py
     command: python /app/demo_setup.py
+    restart: "no"
+    networks:
+      - hawk-network
+
+  # ============================================================================
+  # DEMO — Oracle XE (docker compose --profile oracle up -d)
+  # ============================================================================
+
+  oracle-xe:
+    image: gvenzl/oracle-xe:21-slim
+    container_name: oracle-xe
+    profiles: ["oracle"]
+    environment:
+      ORACLE_PASSWORD: ${DEMO_ORACLE_PASSWORD:-OracleDemo123}
+      APP_USER: poirot
+      APP_USER_PASSWORD: ${DEMO_ORACLE_APP_PASSWORD:-PoirotScan1}
+    ports:
+      - "1521:1521"
+    volumes:
+      - oracle_data:/opt/oracle/oradata
+    networks:
+      - hawk-network
+    healthcheck:
+      test: ["CMD-SHELL", "healthcheck.sh"]
+      interval: 20s
+      timeout: 10s
+      retries: 15
+      start_period: 120s
+
+  oracle-setup:
+    build: .
+    container_name: oracle-setup
+    profiles: ["oracle"]
+    platform: linux/amd64
+    depends_on:
+      oracle-xe:
+        condition: service_healthy
+    environment:
+      - ORACLE_HOST=oracle-xe
+      - ORACLE_PORT=1521
+      - ORACLE_SERVICE=XEPDB1
+      - ORACLE_USER=poirot
+      - ORACLE_PASSWORD=${DEMO_ORACLE_APP_PASSWORD:-PoirotScan1}
+    volumes:
+      - ./scripts/oracle-seed.py:/app/oracle_seed.py
+    command: python /app/oracle_seed.py
     restart: "no"
     networks:
       - hawk-network
@@ -286,7 +375,9 @@ networks:
     driver: bridge
 
 volumes:
+  keycloak_data:
   mysql_data:
+  oracle_data:
   cassandra_data:
   elasticsearch_data:
   thehive_data:

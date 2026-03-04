@@ -13,20 +13,25 @@ Run standalone:   python demo_setup.py
 import json
 import os
 import random
+import sys
 import time
+
+# Add parent dir so we can import shared modules
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'hawk-scanner'))
+from log_sanitizer import sanitize
 
 # ─── Config from environment ──────────────────────────────────────────────────
 
 MYSQL_HOST     = os.environ.get('MYSQL_HOST',     'hawk-mysql')
 MYSQL_PORT     = int(os.environ.get('MYSQL_PORT', 3306))
 MYSQL_USER     = os.environ.get('MYSQL_USER',     'root')
-MYSQL_PASSWORD = os.environ.get('MYSQL_PASSWORD', 'rootpassword')
+MYSQL_PASSWORD = os.environ.get('MYSQL_PASSWORD', '')
 MYSQL_DATABASE = os.environ.get('MYSQL_DATABASE', 'pocdb')
 
 S3_ENDPOINT    = os.environ.get('S3_ENDPOINT',    'http://localstack:4566')
 S3_BUCKET      = os.environ.get('S3_BUCKET',      'poc-bucket')
-S3_ACCESS_KEY  = os.environ.get('S3_ACCESS_KEY',  'test')
-S3_SECRET_KEY  = os.environ.get('S3_SECRET_KEY',  'test')
+S3_ACCESS_KEY  = os.environ.get('S3_ACCESS_KEY',  '')
+S3_SECRET_KEY  = os.environ.get('S3_SECRET_KEY',  '')
 S3_REGION      = os.environ.get('S3_REGION',      'us-east-1')
 
 KAFKA_SERVERS  = os.environ.get('KAFKA_BOOTSTRAP_SERVERS', 'redpanda:9092')
@@ -87,7 +92,7 @@ def wait_for_mysql(retries=30, delay=3):
             print(f"[mysql] Ready after {attempt} attempt(s)")
             return True
         except Exception as e:
-            print(f"[mysql] Attempt {attempt}/{retries}: {e}")
+            print(f"[mysql] Attempt {attempt}/{retries}: {sanitize(str(e))}")
             time.sleep(delay)
     return False
 
@@ -157,7 +162,7 @@ def setup_mysql():
         print("[mysql] ✅ 80 rows seeded (20 × 4 tables)")
 
     except Exception as e:
-        print(f"[mysql] ❌ Error: {e}")
+        print(f"[mysql] ❌ Error: {sanitize(str(e))}")
         raise
 
 
@@ -177,7 +182,7 @@ def wait_for_s3(retries=30, delay=3):
             print(f"[s3] Ready after {attempt} attempt(s)")
             return True
         except Exception as e:
-            print(f"[s3] Attempt {attempt}/{retries}: {e}")
+            print(f"[s3] Attempt {attempt}/{retries}: {sanitize(str(e))}")
             time.sleep(delay)
     return False
 
@@ -247,7 +252,7 @@ def setup_s3():
         print("[s3] ✅ 5 files uploaded to poc-bucket")
 
     except Exception as e:
-        print(f"[s3] ❌ Error: {e}")
+        print(f"[s3] ❌ Error: {sanitize(str(e))}")
         raise
 
 
@@ -269,7 +274,7 @@ def wait_for_kafka(retries=30, delay=3):
             print(f"[kafka] Attempt {attempt}/{retries}: broker not ready")
             time.sleep(delay)
         except Exception as e:
-            print(f"[kafka] Attempt {attempt}/{retries}: {e}")
+            print(f"[kafka] Attempt {attempt}/{retries}: {sanitize(str(e))}")
             time.sleep(delay)
     return False
 
@@ -333,7 +338,7 @@ def setup_kafka():
         print(f"[kafka] ✅ {total} total messages produced")
 
     except Exception as e:
-        print(f"[kafka] ❌ Error: {e}")
+        print(f"[kafka] ❌ Error: {sanitize(str(e))}")
         raise
 
 

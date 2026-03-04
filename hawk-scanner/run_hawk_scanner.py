@@ -15,6 +15,7 @@ from severity_classifier import reclassify_findings, get_critical_findings
 from alert_manager import AlertManager
 from notification_manager import NotificationManager
 from scanner_state import scanner_state, check_stop_on_each_iteration
+from log_sanitizer import sanitize
 
 ALERTS_DIR = "/app/alerts"
 RESULTS_DIR = "/app/alerts"
@@ -246,7 +247,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
                 all_findings.extend(findings)
                 scanner_state.complete_source(f"s3:{src_name}", len(findings))
             except Exception as e:
-                print(f"  [s3] Error scanning {src_name}: {e}")
+                print(f"  [s3] Error scanning {src_name}: {sanitize(str(e))}")
         with open(output_file, 'w') as f:
             json.dump(all_findings, f, indent=2)
         print(f"✅ s3 completed: {len(all_findings)} findings")
@@ -266,7 +267,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
                 all_findings.extend(findings)
                 scanner_state.complete_source(f"kafka:{src_name}", len(findings))
             except Exception as e:
-                print(f"  [kafka] Error scanning {src_name}: {e}")
+                print(f"  [kafka] Error scanning {src_name}: {sanitize(str(e))}")
         with open(output_file, 'w') as f:
             json.dump(all_findings, f, indent=2)
         print(f"✅ kafka completed: {len(all_findings)} findings")
@@ -286,7 +287,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
                 all_findings.extend(findings)
                 scanner_state.complete_source(f"oracle:{src_name}", len(findings))
             except Exception as e:
-                print(f"  [oracle] Error scanning {src_name}: {e}")
+                print(f"  [oracle] Error scanning {src_name}: {sanitize(str(e))}")
         with open(output_file, 'w') as f:
             json.dump(all_findings, f, indent=2)
         print(f"✅ oracle completed: {len(all_findings)} findings")
@@ -306,7 +307,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
                 all_findings.extend(findings)
                 scanner_state.complete_source(f"mysql:{src_name}", len(findings))
             except Exception as e:
-                print(f"  [mysql] Error scanning {src_name}: {e}")
+                print(f"  [mysql] Error scanning {src_name}: {sanitize(str(e))}")
         with open(output_file, 'w') as f:
             json.dump(all_findings, f, indent=2)
         print(f"✅ mysql completed: {len(all_findings)} findings")
@@ -364,7 +365,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
             print(result.stderr)
             return False
     except Exception as e:
-        print(f"❌ Exception in {source_type}: {e}")
+        print(f"❌ Exception in {source_type}: {sanitize(str(e))}")
         return False
 
 
@@ -758,7 +759,7 @@ if __name__ == "__main__":
                     print(f"[thehive] Background: {cases} case(s) created/synced")
                 except Exception as e:
                     emit_event({"type": "thehive_done", "cases": 0, "error": str(e), "timestamp": datetime.now().isoformat()})
-                    print(f"[thehive] Background error: {e}")
+                    print(f"[thehive] Background error: {sanitize(str(e))}")
 
             thehive_thread = threading.Thread(target=_run_thehive_background, daemon=False)
             thehive_thread.start()

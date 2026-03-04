@@ -2,12 +2,24 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { Alert, Stats, Pattern, PatternConfig, Source, TimelineEntry, TheHiveCase, ScannerStatus, NotificationChannel, OllamaConfig, SchedulerJob, ScanHistoryEntry, ScanEvent, Report, SystemInfo } from "@/types";
+import { getValidToken } from "@/lib/keycloak";
+import { toast } from "sonner";
 
 const API_BASE = "/api";
 
 async function fetcher<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, { cache: "no-store", ...options });
+  const token = await getValidToken();
+  const headers: Record<string, string> = {
+    ...(options?.headers as Record<string, string>),
+  };
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  const res = await fetch(url, { cache: "no-store", ...options, headers });
   if (!res.ok) {
+    if (res.status === 403) {
+      toast.error("You don't have permission to perform this action");
+    }
     throw new Error(`API error: ${res.status}`);
   }
   return res.json();
@@ -218,6 +230,19 @@ export function useSystemInfo() {
   return useApi<SystemInfo>(`${API_BASE}/system/info`);
 }
 
+// Keycloak realm
+export function useKeycloakRealm() {
+  return useApi<{ ssl_required: string; brute_force_protected: boolean }>(`${API_BASE}/auth/keycloak/realm`);
+}
+
+export async function updateKeycloakRealm(config: { ssl_required: string }) {
+  return fetcher<{ message: string; ssl_required: string }>(`${API_BASE}/auth/keycloak/realm`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+}
+
 // Mutations
 export async function runScanner() {
   return fetcher<{ 
@@ -349,7 +374,10 @@ export async function generateReport(params: {
 }
 
 export async function downloadReport(reportId: string, format: string, filename: string) {
-  const response = await fetch(`${API_BASE}/reports/${reportId}/download?format=${format}`);
+  const token = await getValidToken();
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const response = await fetch(`${API_BASE}/reports/${reportId}/download?format=${format}`, { headers });
   if (!response.ok) throw new Error("Failed to download report");
   const blob = await response.blob();
   const url = window.URL.createObjectURL(blob);

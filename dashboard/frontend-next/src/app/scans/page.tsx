@@ -42,6 +42,7 @@ import {
   useScanStream,
 } from "@/hooks/use-api";
 import { toast } from "sonner";
+import { useAuth } from "@/components/auth-provider";
 import type { ScanHistoryEntry, ScanEvent } from "@/types";
 
 // ============================================================================
@@ -474,6 +475,7 @@ function ScanHistoryTable({
   onSelect: (scanId: string) => void;
   onDelete: (scanId: string) => void;
 }) {
+  const { isAdmin } = useAuth();
   if (loading) {
     return (
       <div className="space-y-3">
@@ -550,12 +552,14 @@ function ScanHistoryTable({
                 {formatDuration(scan.duration_seconds)}
               </td>
               <td className="py-3 px-4">
-                <button
-                  onClick={(e) => { e.stopPropagation(); onDelete(scan.scan_id); }}
-                  className="p-2 hover:bg-red-500/10 hover:text-red-400 rounded-lg transition-colors"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                {isAdmin && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); onDelete(scan.scan_id); }}
+                    className="p-2 hover:bg-red-500/10 hover:text-red-400 rounded-lg transition-colors"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
               </td>
             </motion.tr>
           ))}
@@ -900,6 +904,7 @@ function SourceSelectorModal({
 // ============================================================================
 
 export default function ScansPage() {
+  const { isAdmin, isAnalyst } = useAuth();
   const { data: scanStatus, refetch: refetchStatus } = useScanStatus(1000);
   const isScanRunning = scanStatus?.running ?? false;
   // Poll history every 2 seconds when scan is running to keep status updated
@@ -1009,7 +1014,7 @@ export default function ScansPage() {
             >
               Refresh
             </Button>
-            {running && (
+            {running && isAnalyst && (
               <Button
                 variant="destructive"
                 leftIcon={<Square className="h-4 w-4" />}
@@ -1018,14 +1023,16 @@ export default function ScansPage() {
                 Stop Scan
               </Button>
             )}
-            <Button
-              leftIcon={running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-              onClick={() => setShowSourceSelector(true)}
-              disabled={running}
-              glow={!running}
-            >
-              {running ? "Scanning..." : "New Scan"}
-            </Button>
+            {isAnalyst && (
+              <Button
+                leftIcon={running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                onClick={() => setShowSourceSelector(true)}
+                disabled={running}
+                glow={!running}
+              >
+                {running ? "Scanning..." : "New Scan"}
+              </Button>
+            )}
           </div>
         </motion.div>
 

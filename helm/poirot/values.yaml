@@ -59,11 +59,11 @@ persistence:
     accessMode: ReadWriteOnce
 
 # ── Docker socket ─────────────────────────────────────────────────────────────
-# Required to trigger scans via `docker exec hawk-scanner`.
-# Disable on containerd-only clusters (CRI-O, K3s without Docker) and adapt
-# the scan trigger mechanism accordingly.
+# NOT required in Kubernetes — the dashboard bundles the scanner and runs scans
+# as a local subprocess (auto-detected via KUBERNETES_SERVICE_HOST).
+# Only enable for Docker Compose deployments using `docker exec`.
 dockerSocket:
-  enabled: true
+  enabled: false
   path: /var/run/docker.sock
 
 # ── Notifications ─────────────────────────────────────────────────────────────

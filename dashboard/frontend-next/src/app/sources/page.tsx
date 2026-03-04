@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { useSources, useSourcesHealth, useStats, runScan } from "@/hooks/use-api";
 import { toast } from "sonner";
+import { useAuth } from "@/components/auth-provider";
 
 // ============================================================================
 // SOURCE TYPE & STATUS CONFIGS
@@ -178,6 +179,7 @@ function SourceCard({
   onScan: () => void;
   onEdit: () => void;
 }) {
+  const { isAdmin, isAnalyst } = useAuth();
   const typeConfig = SOURCE_TYPES[source.type] ?? SOURCE_TYPES.mysql;
   const Icon = typeConfig.icon;
   const statusCfg = STATUS_CONFIG[source.status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.configured;
@@ -305,22 +307,28 @@ function SourceCard({
             </button>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" leftIcon={<Terminal className="h-3.5 w-3.5" />} onClick={onScan}>
-              Scan
-            </Button>
-            <button
-              onClick={onEdit}
-              className="p-2 rounded-lg text-muted-foreground hover:bg-cyber-cyan/10 hover:text-cyber-cyan transition-colors"
-              title="Edit source"
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-            <button
-              onClick={onDelete}
-              className="p-2 rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400 transition-colors"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            {isAnalyst && (
+              <Button variant="secondary" size="sm" leftIcon={<Terminal className="h-3.5 w-3.5" />} onClick={onScan}>
+                Scan
+              </Button>
+            )}
+            {isAnalyst && (
+              <button
+                onClick={onEdit}
+                className="p-2 rounded-lg text-muted-foreground hover:bg-cyber-cyan/10 hover:text-cyber-cyan transition-colors"
+                title="Edit source"
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                onClick={onDelete}
+                className="p-2 rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400 transition-colors"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -558,6 +566,7 @@ function AddSourceModal({
 // ============================================================================
 
 export default function SourcesPage() {
+  const { isAdmin, isAnalyst } = useAuth();
   const { data: sourcesData, loading: sourcesLoading, refetch } = useSources();
   const { data: healthData, loading: healthLoading, refetch: refetchHealth } = useSourcesHealth();
   const { data: statsData } = useStats();
@@ -670,9 +679,11 @@ export default function SourcesPage() {
             >
               Refresh
             </Button>
-            <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsModalOpen(true)}>
-              Add Source
-            </Button>
+            {isAnalyst && (
+              <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsModalOpen(true)}>
+                Add Source
+              </Button>
+            )}
           </div>
         </motion.div>
 
@@ -688,9 +699,11 @@ export default function SourcesPage() {
           <div className="text-center py-16">
             <Database className="h-16 w-16 mx-auto mb-4 text-muted-foreground opacity-30" />
             <p className="text-muted-foreground">No sources configured</p>
-            <Button className="mt-4" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsModalOpen(true)}>
-              Add your first source
-            </Button>
+            {isAnalyst && (
+              <Button className="mt-4" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsModalOpen(true)}>
+                Add your first source
+              </Button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

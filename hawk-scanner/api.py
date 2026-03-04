@@ -19,6 +19,10 @@ from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 from apscheduler.schedulers.background import BackgroundScheduler
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(__file__))
+from safe_regex import validate_regex, safe_finditer
 
 app = Flask(__name__)
 CORS(app)
@@ -485,10 +489,15 @@ def add_config_pattern():
         if not name or not regex:
             return jsonify({'error': 'name y regex son requeridos'}), 400
 
+        # Validar regex contra ReDoS
+        is_safe, error_msg = validate_regex(regex)
+        if not is_safe:
+            return jsonify({'error': error_msg}), 400
+
         # Validar severidad
         if severity not in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']:
             severity = 'MEDIUM'
-        
+
         # Validar categoría
         if category not in VALID_CATEGORIES:
             category = 'OTHER'
@@ -504,9 +513,9 @@ def add_config_pattern():
             'severity': severity
         }
         write_yaml(FINGERPRINT_PATH, patterns)
-        
+
         return jsonify({
-            'message': f'Patrón "{name}" agregado', 
+            'message': f'Patrón "{name}" agregado',
             'severity': severity,
             'category': category
         }), 201
@@ -525,6 +534,11 @@ def edit_config_pattern(name):
         
         if not regex:
             return jsonify({'error': 'regex es requerido'}), 400
+
+        # Validar regex contra ReDoS
+        is_safe, error_msg = validate_regex(regex)
+        if not is_safe:
+            return jsonify({'error': error_msg}), 400
 
         patterns = read_yaml(FINGERPRINT_PATH)
         if name not in patterns:
@@ -1505,47 +1519,53 @@ def update_scheduler_job(job_id):
 
 
 @app.route('/api/validate-regex', methods=['POST'])
-def validate_regex():
-    """Valida una expresión regular contra texto de prueba"""
+def validate_regex_endpoint():
+    """Valida una expresión regular contra texto de prueba con protección anti-ReDoS"""
     try:
         data = request.get_json()
         if not data:
             return jsonify({'error': 'Body JSON requerido'}), 400
-        
+
         regex = data.get('regex', '').strip()
         test_text = data.get('test_text', '')
-        
+
         if not regex:
             return jsonify({'error': 'Regex es requerido'}), 400
-        
-        import re
-        
-        # Intentar compilar la regex
-        try:
-            pattern = re.compile(regex)
-        except re.error as e:
+
+        # Validar sintaxis y seguridad anti-ReDoS
+        is_safe, error_msg = validate_regex(regex)
+        if not is_safe:
             return jsonify({
                 'valid': False,
-                'error': f'Regex inválida: {str(e)}',
+                'error': error_msg,
                 'matches': []
             })
-        
-        # Buscar matches
+
+        # Buscar matches con timeout
+        try:
+            match_objects = safe_finditer(regex, test_text, timeout=3)
+        except TimeoutError:
+            return jsonify({
+                'valid': False,
+                'error': 'Regex execution timed out — pattern may be vulnerable to ReDoS',
+                'matches': []
+            })
+
         matches = []
-        for match in pattern.finditer(test_text):
+        for match in match_objects:
             matches.append({
                 'start': match.start(),
                 'end': match.end(),
                 'value': match.group(),
                 'groups': match.groups()
             })
-        
+
         return jsonify({
             'valid': True,
             'matches': matches,
             'match_count': len(matches)
         })
-        
+
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
