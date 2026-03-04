@@ -80,7 +80,7 @@ export interface ScannerStatus {
 }
 
 export interface ScanEvent {
-  type: 'start' | 'scan_source' | 'finding' | 'notify' | 'summary' | 'done' | 'error' | 'thehive_start' | 'thehive_done';
+  type: 'start' | 'scan_source' | 'scan_progress' | 'finding' | 'notify' | 'summary' | 'done' | 'error' | 'thehive_start' | 'thehive_done' | 'stopped';
   timestamp?: string;
   // start
   scan_id?: string;

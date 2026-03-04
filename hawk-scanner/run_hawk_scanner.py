@@ -8,6 +8,7 @@ import yaml
 import re as regex_module
 import argparse
 import threading
+import time
 from datetime import datetime
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -243,7 +244,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
                 break
             emit_event({'type': 'scan_source', 'source': f's3:{src_name}', 'timestamp': datetime.now().isoformat()})
             try:
-                findings = s3_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
+                findings = s3_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name, event_callback=emit_event)
                 all_findings.extend(findings)
                 scanner_state.complete_source(f"s3:{src_name}", len(findings))
             except Exception as e:
@@ -263,7 +264,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
                 break
             emit_event({'type': 'scan_source', 'source': f'kafka:{src_name}', 'timestamp': datetime.now().isoformat()})
             try:
-                findings = kafka_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
+                findings = kafka_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name, event_callback=emit_event)
                 all_findings.extend(findings)
                 scanner_state.complete_source(f"kafka:{src_name}", len(findings))
             except Exception as e:
@@ -283,7 +284,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
                 break
             emit_event({'type': 'scan_source', 'source': f'oracle:{src_name}', 'timestamp': datetime.now().isoformat()})
             try:
-                findings = oracle_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
+                findings = oracle_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name, event_callback=emit_event)
                 all_findings.extend(findings)
                 scanner_state.complete_source(f"oracle:{src_name}", len(findings))
             except Exception as e:
@@ -303,7 +304,7 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
                 break
             emit_event({'type': 'scan_source', 'source': f'mysql:{src_name}', 'timestamp': datetime.now().isoformat()})
             try:
-                findings = mysql_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name)
+                findings = mysql_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name, event_callback=emit_event)
                 all_findings.extend(findings)
                 scanner_state.complete_source(f"mysql:{src_name}", len(findings))
             except Exception as e:
@@ -672,7 +673,7 @@ if __name__ == "__main__":
                 new_alerts.append(processed)
                 if processed.get('is_reopen'):
                     reopen_count += 1
-                # Emit finding event
+                # Emit finding event with micro-delay so Live Monitor renders them one by one
                 finding_data = processed.get('finding', representative_finding)
                 emit_event({
                     "type": "finding",
@@ -684,6 +685,7 @@ if __name__ == "__main__":
                     "is_reopen": processed.get('is_reopen', False),
                     "timestamp": datetime.now().isoformat()
                 })
+                time.sleep(0.05)
             else:
                 duplicate_count += 1
 

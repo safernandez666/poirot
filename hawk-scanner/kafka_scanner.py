@@ -8,6 +8,7 @@ Tails the last N messages from each topic/partition and applies fingerprint patt
 import json
 import re
 import yaml
+from datetime import datetime
 from safe_regex import safe_findall
 from log_sanitizer import sanitize
 
@@ -63,7 +64,7 @@ def _walk_json(obj):
     return strings
 
 
-def execute(config, fingerprint_path, output_file=None, source_name=None):
+def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None):
     """
     Scan Kafka topics for sensitive data patterns.
 
@@ -120,11 +121,22 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
         consumer_kwargs['security_protocol'] = config.get('security_protocol', 'SASL_PLAINTEXT')
 
     patterns = _load_fingerprint(fingerprint_path)
+    src_label = source_name or 'kafka'
+
+    def _emit(event):
+        if event_callback:
+            event_callback(event)
 
     findings = []
 
     try:
         consumer = KafkaConsumer(**consumer_kwargs)
+        _emit({
+            'type': 'scan_progress',
+            'source': f'kafka:{src_label}',
+            'message': f'Connected to {bootstrap_servers}',
+            'timestamp': datetime.now().isoformat(),
+        })
 
         for topic in topics:
             try:
@@ -133,6 +145,13 @@ def execute(config, fingerprint_path, output_file=None, source_name=None):
                 if not partitions:
                     print(f"  [kafka] Topic '{topic}' has no partitions or doesn't exist, skipping")
                     continue
+
+                _emit({
+                    'type': 'scan_progress',
+                    'source': f'kafka:{src_label}',
+                    'message': f'Scanning topic {topic} ({len(partitions)} partitions)',
+                    'timestamp': datetime.now().isoformat(),
+                })
 
                 # Calculate per-partition message limit
                 per_partition_limit = max(1, max_messages // len(partitions))

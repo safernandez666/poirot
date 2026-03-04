@@ -13,6 +13,7 @@ import json
 import tempfile
 import os
 import yaml
+from datetime import datetime
 import boto3
 from botocore.config import Config
 from safe_regex import safe_findall
@@ -64,7 +65,7 @@ def _scan_text(text, patterns):
     return hits
 
 
-def execute(config, fingerprint_path, output_file=None, source_name=None) -> list:
+def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None) -> list:
     """
     Scan an S3 / S3-compatible bucket for sensitive data patterns.
 
@@ -90,6 +91,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
         return []
 
     patterns = _load_patterns(fingerprint_path)
+    src_label = source_name or 's3'
+
+    def _emit(event):
+        if event_callback:
+            event_callback(event)
 
     boto_kwargs = dict(
         region_name=region,
@@ -105,6 +111,12 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
     try:
         s3 = boto3.client('s3', **boto_kwargs)
         paginator = s3.get_paginator('list_objects_v2')
+        _emit({
+            'type': 'scan_progress',
+            'source': f's3:{src_label}',
+            'message': f'Connected to bucket {bucket_name}',
+            'timestamp': datetime.now().isoformat(),
+        })
     except Exception as e:
         print(f"  [s3] Failed to connect to bucket {bucket_name}: {sanitize(str(e))}")
         return []
@@ -133,6 +145,12 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
 
                 try:
                     s3.download_file(bucket_name, key, tmp_path)
+                    _emit({
+                        'type': 'scan_progress',
+                        'source': f's3:{src_label}',
+                        'message': f'Scanning {key}',
+                        'timestamp': datetime.now().isoformat(),
+                    })
                     with open(tmp_path, 'r', errors='replace') as f:
                         text = f.read()
 

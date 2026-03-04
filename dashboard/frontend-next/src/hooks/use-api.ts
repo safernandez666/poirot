@@ -160,26 +160,34 @@ export function useScanStream(scanId: string | null, onStreamEnd?: () => void) {
     }
 
     setEvents([]);
-    const es = new EventSource(`${API_BASE}/scanner/stream?scan_id=${scanId}`);
+    let cancelled = false;
+    let es: EventSource | null = null;
 
-    es.onopen = () => setConnected(true);
+    // EventSource can't send Authorization headers, so pass token as query param
+    getValidToken().then((token) => {
+      if (cancelled) return;
+      const tokenParam = token ? `&token=${encodeURIComponent(token)}` : "";
+      es = new EventSource(`${API_BASE}/scanner/stream?scan_id=${scanId}${tokenParam}`);
 
-    es.onmessage = (e) => {
-      try {
-        const event = JSON.parse(e.data) as ScanEvent;
-        setEvents((prev) => [...prev, event]);
-      } catch {}
-    };
+      es.onopen = () => setConnected(true);
 
-    es.onerror = () => {
-      setConnected(false);
-      es.close();
-      // Notify parent so it can force a status poll when SSE closes unexpectedly
-      onStreamEndRef.current?.();
-    };
+      es.onmessage = (e) => {
+        try {
+          const event = JSON.parse(e.data) as ScanEvent;
+          setEvents((prev) => [...prev, event]);
+        } catch {}
+      };
+
+      es.onerror = () => {
+        setConnected(false);
+        es?.close();
+        onStreamEndRef.current?.();
+      };
+    });
 
     return () => {
-      es.close();
+      cancelled = true;
+      es?.close();
       setConnected(false);
     };
   }, [scanId]);
@@ -268,6 +276,12 @@ export async function stopScan() {
   return fetcher<{ status: string; scan_id: string; message: string }>(`${API_BASE}/scanner/stop`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+  });
+}
+
+export async function deleteScan(scanId: string) {
+  return fetcher<{ message: string }>(`${API_BASE}/scanner/history/${scanId}`, {
+    method: "DELETE",
   });
 }
 

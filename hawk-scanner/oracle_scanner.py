@@ -9,6 +9,7 @@ given schema, scans every scannable column for sensitive-data patterns.
 import re
 import json
 import yaml
+from datetime import datetime
 from safe_regex import safe_findall
 from log_sanitizer import sanitize
 
@@ -47,7 +48,7 @@ def _scan_text(text, patterns):
     return hits
 
 
-def execute(config, fingerprint_path, output_file=None, source_name=None) -> list:
+def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None) -> list:
     """
     Scan an Oracle database for sensitive data patterns.
 
@@ -81,6 +82,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
 
     patterns = _load_patterns(fingerprint_path)
     all_findings = []
+    src_label = source_name or 'oracle'
+
+    def _emit(event):
+        if event_callback:
+            event_callback(event)
 
     try:
         # Build DSN
@@ -92,6 +98,12 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
         print(f"  [oracle] Connecting to {host}:{port} ({service_name or sid})...")
         conn = oracledb.connect(user=user, password=password, dsn=dsn)
         cursor = conn.cursor()
+        _emit({
+            'type': 'scan_progress',
+            'source': f'oracle:{src_label}',
+            'message': f'Connected to {host}:{port}',
+            'timestamp': datetime.now().isoformat(),
+        })
 
         # Get all tables in schema
         cursor.execute(
@@ -105,24 +117,31 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
             # Get scannable columns (VARCHAR2, NVARCHAR2, CHAR, NCHAR, CLOB)
             cursor.execute(
                 """SELECT column_name FROM all_tab_columns
-                   WHERE owner = :schema AND table_name = :table
+                   WHERE owner = :sch AND table_name = :tbl
                    AND data_type IN ('VARCHAR2','NVARCHAR2','CHAR','NCHAR','CLOB','VARCHAR')
                    ORDER BY column_id""",
-                schema=schema, table=table
+                sch=schema, tbl=table
             )
             columns = [row[0] for row in cursor.fetchall()]
             if not columns:
                 continue
 
+            _emit({
+                'type': 'scan_progress',
+                'source': f'oracle:{src_label}',
+                'message': f'Scanning table {table} ({len(columns)} columns)',
+                'timestamp': datetime.now().isoformat(),
+            })
+
             # Build SELECT — CLOB columns need TO_CHAR() conversion
             cursor.execute(
                 """SELECT column_name, data_type FROM all_tab_columns
-                   WHERE owner = :schema AND table_name = :table
+                   WHERE owner = :sch AND table_name = :tbl
                    AND column_name IN ({})
                    ORDER BY column_id""".format(
                     ','.join(f"'{c}'" for c in columns)
                 ),
-                schema=schema, table=table
+                sch=schema, tbl=table
             )
             col_types = {row[0]: row[1] for row in cursor.fetchall()}
 
@@ -149,6 +168,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
                     text = str(value)
                     hits = _scan_text(text, patterns)
                     for hit in hits:
+                        location = f'{schema}.{table}.{col_name}'
                         all_findings.append({
                             'data_source': 'oracle',
                             'source_name': source_name or 'oracle',
@@ -157,7 +177,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
                             'schema': schema,
                             'table': table,
                             'column': col_name,
-                            'location': f'{schema}.{table}.{col_name}',
+                            'location': location,
                             'matches': hit['matches'],
                             'sample_text': hit['sample_text'],
                         })

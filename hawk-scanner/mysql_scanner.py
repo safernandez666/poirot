@@ -8,6 +8,7 @@ Uses pymysql (pure-Python) so it works on Alpine without extra C libraries.
 import re
 import json
 import yaml
+from datetime import datetime
 from safe_regex import safe_findall
 from log_sanitizer import sanitize
 
@@ -46,7 +47,7 @@ def _scan_text(text, patterns):
     return hits
 
 
-def execute(config, fingerprint_path, output_file=None, source_name=None) -> list:
+def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None) -> list:
     """
     Scan a MySQL / MariaDB database for sensitive data patterns.
 
@@ -73,6 +74,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
 
     patterns = _load_patterns(fingerprint_path)
     all_findings = []
+    src_label = source_name or 'mysql'
+
+    def _emit(event):
+        if event_callback:
+            event_callback(event)
 
     try:
         print(f"  [mysql] Connecting to {host}:{port}/{database}...")
@@ -86,6 +92,12 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
             connect_timeout=10,
         )
         cursor = conn.cursor()
+        _emit({
+            'type': 'scan_progress',
+            'source': f'mysql:{src_label}',
+            'message': f'Connected to {host}:{port}/{database}',
+            'timestamp': datetime.now().isoformat(),
+        })
 
         # Get all tables
         cursor.execute("SHOW TABLES")
@@ -105,6 +117,13 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
             if not columns:
                 continue
 
+            _emit({
+                'type': 'scan_progress',
+                'source': f'mysql:{src_label}',
+                'message': f'Scanning table {table} ({len(columns)} columns)',
+                'timestamp': datetime.now().isoformat(),
+            })
+
             # Query rows
             quoted_cols = ', '.join(f'`{c}`' for c in columns)
             try:
@@ -122,6 +141,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
                     text = str(value)
                     hits = _scan_text(text, patterns)
                     for hit in hits:
+                        location = f'{database}.{table}.{col_name}'
                         all_findings.append({
                             'data_source': 'mysql',
                             'source_name': source_name or 'mysql',
@@ -130,7 +150,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None) -> lis
                             'database': database,
                             'table': table,
                             'column': col_name,
-                            'location': f'{database}.{table}.{col_name}',
+                            'location': location,
                             'matches': hit['matches'],
                             'sample_text': hit['sample_text'],
                         })

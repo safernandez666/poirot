@@ -46,10 +46,14 @@ def require_auth(f):
             g.auth_method = "none"
             return f(*args, **kwargs)
 
-        # 1. Try JWT (Keycloak)
+        # 1. Try JWT (Keycloak) — from header or query param (for SSE/EventSource)
         auth_header = request.headers.get("Authorization", "")
+        token = None
         if auth_header.startswith("Bearer "):
             token = auth_header[7:]
+        elif request.args.get("token"):
+            token = request.args.get("token")
+        if token:
             try:
                 jwks_client = _get_jwks_client()
                 signing_key = jwks_client.get_signing_key_from_jwt(token)

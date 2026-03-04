@@ -39,6 +39,7 @@ import {
   useSources,
   runScan,
   stopScan,
+  deleteScan,
   useScanStream,
 } from "@/hooks/use-api";
 import { toast } from "sonner";
@@ -85,6 +86,7 @@ function EventLine({ event, index, allEvents }: { event: ScanEvent; index: numbe
 
   const icons: Record<string, React.ReactNode> = {
     start:          <Play className="h-4 w-4 text-cyber-cyan" />,
+    scan_progress:  <Activity className="h-4 w-4 text-cyan-400" />,
     scan_source:    <Database className="h-4 w-4 text-purple-400" />,
     finding:        <AlertTriangle className="h-4 w-4 text-amber-400" />,
     notify:         <Radio className="h-4 w-4 text-muted-foreground" />,
@@ -176,6 +178,10 @@ function EventLine({ event, index, allEvents }: { event: ScanEvent; index: numbe
 
         {event.type === "start" && (
           <span className="text-sm text-cyber-cyan">Initializing scan sequence...</span>
+        )}
+
+        {event.type === "scan_progress" && (
+          <span className="text-sm text-muted-foreground">{event.message}</span>
         )}
 
         {event.type === "notify" && (
@@ -983,7 +989,7 @@ export default function ScansPage() {
 
   const handleDeleteScan = async (scanId: string) => {
     try {
-      await fetch(`/api/scanner/history/${scanId}`, { method: "DELETE" });
+      await deleteScan(scanId);
       refetch();
       toast.success("Scan deleted");
     } catch {
