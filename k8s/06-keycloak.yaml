@@ -47,7 +47,7 @@ spec:
                   key: KC_ADMIN_PASSWORD
             - name: KC_DB
               value: dev-file
-            - name: KC_HOSTNAME_URL
+            - name: KC_HOSTNAME
               valueFrom:
                 secretKeyRef:
                   name: poirot-secret

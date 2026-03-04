@@ -34,7 +34,7 @@ spec:
               value: {{ .Values.keycloak.adminPassword | quote }}
             - name: KC_DB
               value: dev-file
-            - name: KC_HOSTNAME_URL
+            - name: KC_HOSTNAME
               value: {{ .Values.keycloak.publicUrl | quote }}
             - name: KC_HTTP_ENABLED
               value: "true"
