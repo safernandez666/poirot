@@ -112,7 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const isAuth = await kc.init({
           onLoad: "login-required",
           checkLoginIframe: false,
-          ...(window.crypto?.subtle ? { pkceMethod: "S256" } : {}),
+          pkceMethod: window.crypto?.subtle ? "S256" : false,
         });
 
         if (!mounted) return;
