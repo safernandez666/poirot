@@ -128,6 +128,37 @@ Three pre-configured users are available for testing RBAC:
 
 > Passwords are temporary — Keycloak will prompt you to change them on first login.
 
+#### API Keys
+
+Admins can create API keys at **Settings → Security** (or via API) for programmatic access. Each key is scoped to a role (admin, analyst, viewer).
+
+```bash
+# Use an API key instead of JWT
+curl -H "X-API-Key: poirot_abc123..." http://localhost:8080/api/stats
+```
+
+#### SSL Mode
+
+Configure Keycloak SSL requirements at **Settings → Security** without editing files or rebuilding:
+
+| Mode | Description |
+|------|-------------|
+| `none` | No SSL required (development) |
+| `external` | SSL for external requests only (recommended for production) |
+| `all` | SSL for all requests |
+
+Changes apply immediately to Keycloak and are persisted in `.env` (`KC_SSL_REQUIRED`) for restart survival.
+
+#### Keycloak Details
+
+| Setting | Value |
+|---------|-------|
+| Realm | `poirot` |
+| Dashboard client | `poirot-dashboard` (public, PKCE S256) |
+| API client | `poirot-api` (confidential, service account) |
+| Roles | `admin`, `analyst`, `viewer` |
+| Brute force protection | Enabled (5 failures → 5 min lockout) |
+
 #### Disabling Authentication
 
 Set `AUTH_ENABLED=false` in `.env` to bypass authentication (default for backwards compatibility).
@@ -371,6 +402,12 @@ rm -rf localstack_data/*
 |---|---|---|
 | `/api/health` | GET | Health check |
 | `/api/stats` | GET | Dashboard KPIs |
+| `/api/auth/config` | GET | Auth configuration (public) |
+| `/api/auth/me` | GET | Current user info |
+| `/api/auth/api-keys` | GET/POST | List/create API keys (admin) |
+| `/api/auth/api-keys/<id>` | DELETE | Revoke API key (admin) |
+| `/api/auth/users` | GET | List Keycloak users (admin) |
+| `/api/auth/keycloak/realm` | GET/PUT | Get/update realm settings — SSL mode (admin) |
 | `/api/alerts` | GET | Alerts with filters |
 | `/api/alerts/export` | GET | Export CSV/JSON |
 | `/api/config/patterns` | GET/POST | List/add patterns |
