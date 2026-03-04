@@ -124,14 +124,26 @@ jobs:
       # ── Run tests ───────────────────────────────────────────────────────
       - name: Run unit tests
         run: |
-          pytest tests/ -m unit -v --tb=short --junitxml=test-results/unit.xml || true
+          if [ -d tests/ ] && find tests/ -name '*.py' | grep -q .; then
+            mkdir -p test-results
+            pytest tests/ -m unit -v --tb=short --junitxml=test-results/unit.xml || true
+          else
+            echo "No test files found in tests/ — skipping unit tests"
+            mkdir -p test-results
+          fi
         env:
           API_BASE_URL: http://localhost:8080
           KEYCLOAK_URL: http://localhost:8180
 
       - name: Run integration and RBAC tests
         run: |
-          pytest tests/ -m "integration or rbac" -v --tb=short --junitxml=test-results/integration.xml
+          if [ -d tests/ ] && find tests/ -name '*.py' | grep -q .; then
+            mkdir -p test-results
+            pytest tests/ -m "integration or rbac" -v --tb=short --junitxml=test-results/integration.xml
+          else
+            echo "No test files found in tests/ — skipping integration/RBAC tests"
+            mkdir -p test-results
+          fi
         env:
           API_BASE_URL: http://localhost:8080
           KEYCLOAK_URL: http://localhost:8180
