@@ -33,6 +33,16 @@ spec:
               value: /app/config/connection.yml
             - name: FLASK_DEBUG
               value: "false"
+            {{- if .Values.keycloak.enabled }}
+            - name: AUTH_ENABLED
+              value: {{ .Values.auth.enabled | toString | quote }}
+            - name: KEYCLOAK_URL
+              value: {{ .Values.auth.keycloakUrl | quote }}
+            - name: KEYCLOAK_REALM
+              value: {{ .Values.auth.realm | quote }}
+            - name: KEYCLOAK_CLIENT_ID
+              value: {{ .Values.auth.clientId | quote }}
+            {{- end }}
           envFrom:
             - secretRef:
                 name: {{ include "poirot.fullname" . }}-secret

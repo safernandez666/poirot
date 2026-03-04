@@ -76,6 +76,26 @@ spec:
               value: "false"
             - name: THEHIVE_URL
               value: "http://thehive:9000"
+            - name: AUTH_ENABLED
+              valueFrom:
+                secretKeyRef:
+                  name: poirot-secret
+                  key: AUTH_ENABLED
+            - name: KEYCLOAK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: poirot-secret
+                  key: KEYCLOAK_URL
+            - name: KEYCLOAK_REALM
+              valueFrom:
+                secretKeyRef:
+                  name: poirot-secret
+                  key: KEYCLOAK_REALM
+            - name: KEYCLOAK_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: poirot-secret
+                  key: KEYCLOAK_CLIENT_ID
           envFrom:
             - secretRef:
                 name: poirot-secret
