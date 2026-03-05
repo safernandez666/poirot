@@ -46,8 +46,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # skip hawk_scanner pip package — it drags in opencv-python which won't
 # build on Alpine, and oracledb which also needs glibc)
 RUN pip install --no-cache-dir \
-    boto3 botocore pyyaml requests kafka-python>=2.0.0 \
-    aws-msk-iam-sasl-signer-python pymysql pandas
+    boto3 botocore "pyyaml>=6.0.1" requests kafka-python>=2.0.0 \
+    aws-msk-iam-sasl-signer-python "pymysql>=1.1.1" pandas
 
 # numpy gets pulled as optional dep by openpyxl/reportlab but segfaults
 # on Alpine (musl libc vs glibc wheel mismatch) — remove it.

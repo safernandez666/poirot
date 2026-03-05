@@ -1,7 +1,7 @@
 boto3
-pymysql
+pymysql>=1.1.1
 pandas
-pyyaml
+pyyaml>=6.0.1
 requests
 tqdm
 termcolor
