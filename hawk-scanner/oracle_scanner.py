@@ -60,7 +60,8 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
       user          — required
       password      — required
       schema        — schema to scan (defaults to user)
-      limit_rows    — max rows per table (default 5000)
+      limit_rows    — max rows per table (default 5000, 0 = no limit)
+      batch_size    — rows per fetch chunk (default 1000)
     """
     import oracledb
 
@@ -72,6 +73,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     password = config.get('password', '')
     schema = (config.get('schema', '') or user).upper()
     limit_rows = int(config.get('limit_rows', 5000))
+    batch_size = int(config.get('batch_size', 1000))
 
     if not host or not user or not password:
         print("  [oracle] Missing required fields: host, user, password")
@@ -153,34 +155,50 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                     select_cols.append(f'"{col}"')
 
             try:
-                query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}" FETCH FIRST {limit_rows} ROWS ONLY'
+                if limit_rows > 0:
+                    query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}" FETCH FIRST {limit_rows} ROWS ONLY'
+                else:
+                    query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}"'
                 cursor.execute(query)
-                rows = cursor.fetchall()
+                cursor.arraysize = batch_size
             except Exception as tbl_err:
                 print(f"  [oracle]   Skip {table}: {tbl_err}")
                 continue
 
-            # Scan each row
-            for row in rows:
-                for col_name, value in zip(columns, row):
-                    if value is None:
-                        continue
-                    text = str(value)
-                    hits = _scan_text(text, patterns)
-                    for hit in hits:
-                        location = f'{schema}.{table}.{col_name}'
-                        all_findings.append({
-                            'data_source': 'oracle',
-                            'source_name': source_name or 'oracle',
-                            'pattern_name': hit['pattern_name'],
-                            'severity': hit['severity'],
-                            'schema': schema,
-                            'table': table,
-                            'column': col_name,
-                            'location': location,
-                            'matches': hit['matches'],
-                            'sample_text': hit['sample_text'],
-                        })
+            # Scan in chunks to avoid OOM on large tables
+            rows_scanned = 0
+            while True:
+                rows = cursor.fetchmany(batch_size)
+                if not rows:
+                    break
+                rows_scanned += len(rows)
+                for row in rows:
+                    for col_name, value in zip(columns, row):
+                        if value is None:
+                            continue
+                        text = str(value)
+                        hits = _scan_text(text, patterns)
+                        for hit in hits:
+                            location = f'{schema}.{table}.{col_name}'
+                            all_findings.append({
+                                'data_source': 'oracle',
+                                'source_name': source_name or 'oracle',
+                                'pattern_name': hit['pattern_name'],
+                                'severity': hit['severity'],
+                                'schema': schema,
+                                'table': table,
+                                'column': col_name,
+                                'location': location,
+                                'matches': hit['matches'],
+                                'sample_text': hit['sample_text'],
+                            })
+                # Emit progress per batch for Live Monitor
+                _emit({
+                    'type': 'scan_progress',
+                    'source': f'oracle:{src_label}',
+                    'message': f'{table}: scanned {rows_scanned} rows',
+                    'timestamp': datetime.now().isoformat(),
+                })
 
         cursor.close()
         conn.close()

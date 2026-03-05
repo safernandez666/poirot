@@ -52,14 +52,16 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     Scan a MySQL / MariaDB database for sensitive data patterns.
 
     config keys:
-      host      — required
-      port      — default 3306
-      user      — required
-      password  — required
-      database  — required
-      limit_rows — max rows per table (default 5000)
+      host       — required
+      port       — default 3306
+      user       — required
+      password   — required
+      database   — required
+      limit_rows — max rows per table (default 5000, 0 = no limit)
+      batch_size — rows per fetch chunk (default 1000)
     """
     import pymysql
+    import pymysql.cursors
 
     host = config.get('host', 'localhost')
     port = int(config.get('port', 3306))
@@ -67,6 +69,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     password = config.get('password', '')
     database = config.get('database', '')
     limit_rows = int(config.get('limit_rows', 5000))
+    batch_size = int(config.get('batch_size', 1000))
 
     if not host or not user or not password or not database:
         print("  [mysql] Missing required fields: host, user, password, database")
@@ -90,6 +93,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             database=database,
             charset='utf8mb4',
             connect_timeout=10,
+            cursorclass=pymysql.cursors.SSCursor,
         )
         cursor = conn.cursor()
         _emit({
@@ -124,36 +128,51 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 'timestamp': datetime.now().isoformat(),
             })
 
-            # Query rows
+            # Query rows — use LIMIT if limit_rows > 0, otherwise scan all
             quoted_cols = ', '.join(f'`{c}`' for c in columns)
             try:
-                cursor.execute(f"SELECT {quoted_cols} FROM `{table}` LIMIT %s", (limit_rows,))
-                rows = cursor.fetchall()
+                if limit_rows > 0:
+                    cursor.execute(f"SELECT {quoted_cols} FROM `{table}` LIMIT %s", (limit_rows,))
+                else:
+                    cursor.execute(f"SELECT {quoted_cols} FROM `{table}`")
             except Exception as tbl_err:
                 print(f"  [mysql]   Skip {table}: {tbl_err}")
                 continue
 
-            # Scan each row
-            for row in rows:
-                for col_name, value in zip(columns, row):
-                    if value is None:
-                        continue
-                    text = str(value)
-                    hits = _scan_text(text, patterns)
-                    for hit in hits:
-                        location = f'{database}.{table}.{col_name}'
-                        all_findings.append({
-                            'data_source': 'mysql',
-                            'source_name': source_name or 'mysql',
-                            'pattern_name': hit['pattern_name'],
-                            'severity': hit['severity'],
-                            'database': database,
-                            'table': table,
-                            'column': col_name,
-                            'location': location,
-                            'matches': hit['matches'],
-                            'sample_text': hit['sample_text'],
-                        })
+            # Scan in chunks to avoid OOM on large tables
+            rows_scanned = 0
+            while True:
+                rows = cursor.fetchmany(batch_size)
+                if not rows:
+                    break
+                rows_scanned += len(rows)
+                for row in rows:
+                    for col_name, value in zip(columns, row):
+                        if value is None:
+                            continue
+                        text = str(value)
+                        hits = _scan_text(text, patterns)
+                        for hit in hits:
+                            location = f'{database}.{table}.{col_name}'
+                            all_findings.append({
+                                'data_source': 'mysql',
+                                'source_name': source_name or 'mysql',
+                                'pattern_name': hit['pattern_name'],
+                                'severity': hit['severity'],
+                                'database': database,
+                                'table': table,
+                                'column': col_name,
+                                'location': location,
+                                'matches': hit['matches'],
+                                'sample_text': hit['sample_text'],
+                            })
+                # Emit progress per batch for Live Monitor
+                _emit({
+                    'type': 'scan_progress',
+                    'source': f'mysql:{src_label}',
+                    'message': f'{table}: scanned {rows_scanned} rows',
+                    'timestamp': datetime.now().isoformat(),
+                })
 
         cursor.close()
         conn.close()
