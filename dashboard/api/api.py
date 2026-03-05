@@ -2087,14 +2087,20 @@ def sources_health():
             entry = {'type': source_type, 'name': name, 'status': 'error', 'message': ''}
             try:
                 if source_type == 'mysql':
+                    import pymysql
                     host = resolve_host(cfg.get('host', 'localhost'))
                     port = int(cfg.get('port', 3306))
-                    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                    s.settimeout(3)
-                    s.connect((host, port))
-                    s.close()
+                    conn = pymysql.connect(
+                        host=host,
+                        port=port,
+                        user=cfg.get('user', ''),
+                        password=cfg.get('password', ''),
+                        database=cfg.get('database', ''),
+                        connect_timeout=5,
+                    )
+                    conn.close()
                     entry['status'] = 'connected'
-                    entry['message'] = f'{host}:{port} reachable'
+                    entry['message'] = f'Authenticated to {host}:{port}/{cfg.get("database", "")}'
                 elif source_type == 's3':
                     endpoint = cfg.get('endpoint_url', '')
                     bucket = cfg.get('bucket_name', '')
@@ -2134,14 +2140,25 @@ def sources_health():
                     except Exception as kafka_err:
                         entry['message'] = str(kafka_err)
                 elif source_type == 'oracle':
+                    import oracledb
                     host = resolve_host(cfg.get('host', 'localhost'))
                     port = int(cfg.get('port', 1521))
-                    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                    s.settimeout(3)
-                    s.connect((host, port))
-                    s.close()
+                    service_name = (cfg.get('service_name') or '').strip()
+                    sid = (cfg.get('sid') or '').strip()
+                    if service_name:
+                        dsn = oracledb.makedsn(host, port, service_name=service_name)
+                    elif sid:
+                        dsn = oracledb.makedsn(host, port, sid=sid)
+                    else:
+                        raise ValueError('Missing service_name or sid')
+                    conn = oracledb.connect(
+                        user=cfg.get('user', ''),
+                        password=cfg.get('password', ''),
+                        dsn=dsn,
+                    )
+                    conn.close()
                     entry['status'] = 'connected'
-                    entry['message'] = f'{host}:{port} reachable'
+                    entry['message'] = f'Authenticated to {host}:{port} ({service_name or sid})'
                 else:
                     entry['message'] = 'Type not supported for health check'
             except Exception as e:
