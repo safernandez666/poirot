@@ -28,10 +28,12 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HTTP_PORT: 8080
       KC_PROXY_HEADERS: xforwarded
+      KC_SSL_REQUIRED: ${KC_SSL_REQUIRED:-none}
     ports:
       - "8180:8080"
     volumes:
       - ./keycloak/poirot-realm.json:/opt/keycloak/data/import/poirot-realm.json:ro
+      - ./keycloak/themes/poirot:/opt/keycloak/themes/poirot:ro
       - keycloak_data:/opt/keycloak/data
     networks:
       - poirot-network
