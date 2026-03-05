@@ -31,3 +31,4 @@ trap cleanup SIGTERM SIGINT
 # Esperar a que cualquiera de los procesos termine
 wait $API_PID
 wait $NGINX_PID
+
