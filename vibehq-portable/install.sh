@@ -17,6 +17,18 @@ INSTALL_DIR="${1:-$SCRIPT_DIR}"
 echo "📁 Install directory: $INSTALL_DIR"
 echo ""
 
+# --- Detect OS ---
+OS="$(uname -s)"
+echo "OS detected: $OS"
+if [ "$OS" = "Darwin" ]; then
+    LAUNCH_SCRIPT="launch-poirot.sh"
+    echo "  Using iTerm2 launcher (macOS)"
+else
+    LAUNCH_SCRIPT="launch-poirot-linux.sh"
+    echo "  Using tmux launcher (Linux)"
+fi
+echo ""
+
 # --- Check prerequisites ---
 echo "🔍 Checking prerequisites..."
 
@@ -35,6 +47,11 @@ check_cmd node || MISSING=1
 check_cmd npm || MISSING=1
 check_cmd claude || { echo "     Install: npm install -g @anthropic-ai/claude-code"; MISSING=1; }
 check_cmd kimi || { echo "     Install: npm install -g kimi (or adjust vibehq.config.json to use claude for all agents)"; MISSING=1; }
+
+# Check tmux on Linux
+if [ "$OS" != "Darwin" ]; then
+    check_cmd tmux || { echo "     Install: sudo apt install tmux"; MISSING=1; }
+fi
 
 if [ "$MISSING" -eq 1 ]; then
     echo ""
@@ -116,8 +133,12 @@ echo "✅ Installation complete!"
 echo ""
 echo "📋 Next steps:"
 echo "  1. Edit $TEAM_DIR/.env with your Telegram bot token and chat ID"
+if [ "$OS" = "Darwin" ]; then
 echo "  2. Restart your shell: source ~/.zshrc"
-echo "  3. Launch the team: bash $TEAM_DIR/launch-poirot.sh"
+else
+echo "  2. Restart your shell: source ~/.bashrc"
+fi
+echo "  3. Launch the team: bash $TEAM_DIR/$LAUNCH_SCRIPT"
 echo ""
 echo "📂 Directory structure:"
 echo "  $INSTALL_DIR/"
