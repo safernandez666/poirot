@@ -113,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!config.auth_enabled) {
           setAuthEnabled(false);
           setAuthenticated(true);
+          setUser({ name: "admin", email: "", roles: ["admin"] });
           setLoading(false);
           return;
         }
