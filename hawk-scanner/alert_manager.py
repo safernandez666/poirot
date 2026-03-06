@@ -49,11 +49,15 @@ class AlertManager:
             c.execute('CREATE INDEX IF NOT EXISTS idx_status ON alerts(status)')
             c.execute('CREATE INDEX IF NOT EXISTS idx_thehive_case ON alerts(thehive_case_id)')
 
-            # Add confidence column if upgrading from older schema
-            try:
-                c.execute('ALTER TABLE alerts ADD COLUMN confidence REAL DEFAULT 0.5')
-            except sqlite3.OperationalError:
-                pass  # column already exists
+            # Add columns if upgrading from older schema
+            for col_sql in [
+                'ALTER TABLE alerts ADD COLUMN confidence REAL DEFAULT 0.5',
+                'ALTER TABLE alerts ADD COLUMN ai_review TEXT',
+            ]:
+                try:
+                    c.execute(col_sql)
+                except sqlite3.OperationalError:
+                    pass  # column already exists
 
             conn.commit()
 
@@ -143,17 +147,19 @@ class AlertManager:
                 # Nuevo: insertar
                 location = self._get_location(finding)
 
+                ai_review_json = json.dumps(finding['ai_review']) if finding.get('ai_review') else None
                 c.execute('''
                     INSERT INTO alerts
-                    (alert_hash, pattern_name, data_source, location, severity, confidence, status)
-                    VALUES (?, ?, ?, ?, ?, ?, 'NEW')
+                    (alert_hash, pattern_name, data_source, location, severity, confidence, ai_review, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'NEW')
                 ''', (
                     alert_hash,
                     finding.get('pattern_name', 'Unknown'),
                     finding.get('data_source', 'unknown'),
                     location,
                     finding.get('severity', 'LOW'),
-                    finding.get('confidence', 0.5)
+                    finding.get('confidence', 0.5),
+                    ai_review_json,
                 ))
                 conn.commit()
 

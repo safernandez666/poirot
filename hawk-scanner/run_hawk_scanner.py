@@ -634,6 +634,21 @@ if __name__ == "__main__":
     if any_success:
         results = consolidate_results(scan_results, consolidated_output)
 
+        # 1.5. AI CLASSIFICATION — review low-confidence findings with Ollama
+        if not stopped_by_user:
+            from ai_classifier import classify_findings, OLLAMA_ENABLED
+            if OLLAMA_ENABLED:
+                print(f"\n{'='*70}")
+                print("🤖 AI Classification (Ollama)...")
+                print(f"{'='*70}")
+                ai_count = classify_findings(results)
+                if ai_count > 0:
+                    emit_event({
+                        "type": "ai_classify",
+                        "classified": ai_count,
+                        "timestamp": datetime.now().isoformat()
+                    })
+
         # 2. TRACKING (grouped by hash)
         print(f"\n{'='*70}")
         print("🔄 Processing with tracking system...")

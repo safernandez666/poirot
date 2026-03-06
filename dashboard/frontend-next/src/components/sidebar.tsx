@@ -23,6 +23,7 @@ import {
   Server,
   LogOut,
   User,
+  BarChart3,
 } from "lucide-react";
 import { useFeatures, useNotifications, useScanStatus, useSystemInfo } from "@/hooks/use-api";
 import { useAuth } from "./auth-provider";
@@ -57,6 +58,7 @@ const navSections: NavSection[] = [
       { title: "Patterns", href: "/patterns", icon: Fingerprint },
       { title: "Timeline", href: "/timeline", icon: Activity },
       { title: "Sources", href: "/sources", icon: Database },
+      { title: "Compare", href: "/compare", icon: BarChart3 },
       { title: "Reports", href: "/reports", icon: FileText },
     ],
   },

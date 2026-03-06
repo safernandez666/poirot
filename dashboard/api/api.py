@@ -632,6 +632,7 @@ def get_alerts():
                 'thehive_status': row['thehive_status'],
                 'reopen_count': row['reopen_count'],
                 'confidence': row['confidence'] if 'confidence' in row.keys() else 0.5,
+                'ai_review': json.loads(row['ai_review']) if 'ai_review' in row.keys() and row['ai_review'] else None,
                 'notes': row['notes']
             }
             alerts.append(alert)
@@ -682,13 +683,15 @@ def get_alert_detail(alert_hash):
             'thehive_case_id': row['thehive_case_id'],
             'thehive_status': row['thehive_status'],
             'reopen_count': row['reopen_count'],
+            'confidence': row['confidence'] if 'confidence' in row.keys() else 0.5,
+            'ai_review': json.loads(row['ai_review']) if 'ai_review' in row.keys() and row['ai_review'] else None,
             'notes': row['notes']
         }
-        
+
         conn.close()
-        
+
         return jsonify(alert)
-        
+
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
