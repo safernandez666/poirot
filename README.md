@@ -159,6 +159,19 @@ Changes apply immediately to Keycloak and are persisted in `.env` (`KC_SSL_REQUI
 | Roles | `admin`, `analyst`, `viewer` |
 | Brute force protection | Enabled (5 failures → 5 min lockout) |
 
+#### Remote Access (non-localhost)
+
+If you access Poirot from a remote machine (e.g. `http://192.168.1.100:8080` instead of `localhost`), you **must** update `KEYCLOAK_PUBLIC_URL` in your `.env` to match the server's IP:
+
+```bash
+# .env — set to your server's IP/hostname, NOT localhost
+KEYCLOAK_PUBLIC_URL=http://192.168.1.100:8180
+```
+
+Without this, JWT tokens will fail validation with a 401 error because the token issuer (`http://192.168.1.100:8180/...`) won't match the backend's expected issuer (`http://localhost:8180/...`).
+
+You also need to ensure the `poirot-api` client in Keycloak has an **audience mapper** configured so tokens include `aud: "poirot-api"`. This is pre-configured in the default realm export, but if you recreated the realm manually, add it at: **Keycloak Admin → Clients → poirot-api → Client scopes → poirot-api-dedicated → Add mapper → Audience**.
+
 #### Disabling Authentication
 
 Set `AUTH_ENABLED=false` in `.env` to bypass authentication (default for backwards compatibility).
