@@ -69,6 +69,7 @@ services:
     container_name: hawk-scanner
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    dns: ${DNS_SERVERS:-8.8.8.8}
     depends_on:
       init:
         condition: service_completed_successfully
@@ -90,6 +91,7 @@ services:
     container_name: hawk-dashboard
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    dns: ${DNS_SERVERS:-8.8.8.8}
     depends_on:
       init:
         condition: service_completed_successfully

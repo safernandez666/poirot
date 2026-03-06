@@ -2053,12 +2053,9 @@ def export_alerts():
 # ==========================================
 
 def resolve_host(host):
-    """Intenta resolver hostname; si falla (Docker hostname fuera de Docker), usa localhost"""
-    try:
-        socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)
-        return host
-    except socket.gaierror:
-        return 'localhost'
+    """Resolve hostname; raises if DNS fails so the real error is visible."""
+    socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)
+    return host
 
 
 def resolve_endpoint(url):
