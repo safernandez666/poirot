@@ -5,6 +5,7 @@ Validates Keycloak-issued JWTs (RS256/JWKS) and Poirot-managed API Keys.
 Feature flag AUTH_ENABLED controls whether auth is enforced.
 """
 
+import logging
 import os
 from functools import wraps
 
@@ -15,6 +16,8 @@ from jwt.exceptions import ExpiredSignatureError, InvalidTokenError
 
 from auth_models import get_api_key_by_hash, update_api_key_last_used
 
+logger = logging.getLogger("poirot.auth")
+
 # ── Config ───────────────────────────────────────────────────────────────────
 
 KEYCLOAK_URL = os.environ.get("KEYCLOAK_URL", "http://keycloak:8080")
@@ -24,6 +27,18 @@ AUTH_ENABLED = os.environ.get("AUTH_ENABLED", "false").lower() == "true"
 
 JWKS_URL = f"{KEYCLOAK_URL}/realms/{KEYCLOAK_REALM}/protocol/openid-connect/certs"
 ISSUER = f"{KEYCLOAK_PUBLIC_URL}/realms/{KEYCLOAK_REALM}"
+
+# ── Fix 3: Startup warning for localhost KEYCLOAK_PUBLIC_URL ─────────────────
+
+if AUTH_ENABLED:
+    if "localhost" in KEYCLOAK_PUBLIC_URL or "127.0.0.1" in KEYCLOAK_PUBLIC_URL:
+        logger.warning(
+            "AUTH_ENABLED=true but KEYCLOAK_PUBLIC_URL=%s contains localhost. "
+            "Browsers on remote machines won't be able to reach Keycloak for login. "
+            "Set KEYCLOAK_PUBLIC_URL=http://<your-server-ip>:8180 in your .env file.",
+            KEYCLOAK_PUBLIC_URL,
+        )
+    logger.info("Auth enabled — JWKS_URL=%s, ISSUER=%s", JWKS_URL, ISSUER)
 
 _jwks_client = None
 
@@ -55,6 +70,7 @@ def require_auth(f):
             token = request.args.get("token")
         if token:
             try:
+                logger.debug("JWT validation: JWKS_URL=%s, ISSUER=%s, audience=poirot-api", JWKS_URL, ISSUER)
                 jwks_client = _get_jwks_client()
                 signing_key = jwks_client.get_signing_key_from_jwt(token)
                 payload = jwt_decode(
@@ -82,10 +98,13 @@ def require_auth(f):
                 g.auth_method = "jwt"
                 return f(*args, **kwargs)
             except ExpiredSignatureError:
+                logger.warning("JWT expired (token prefix: %s...)", token[:8])
                 return jsonify({"error": "token_expired", "message": "Token expirado"}), 401
-            except InvalidTokenError:
+            except InvalidTokenError as e:
+                logger.warning("JWT invalid: %s", e)
                 return jsonify({"error": "invalid_token", "message": "Token inválido"}), 401
             except Exception:
+                logger.exception("Unexpected auth error (JWKS_URL=%s, ISSUER=%s)", JWKS_URL, ISSUER)
                 return jsonify({"error": "auth_error", "message": "Error de autenticación"}), 401
 
         # 2. Try API Key (Poirot-managed)
