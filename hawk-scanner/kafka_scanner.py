@@ -7,26 +7,12 @@ Tails the last N messages from each topic/partition and applies fingerprint patt
 
 import json
 import re
-import yaml
 from datetime import datetime
+from scanner_base import load_patterns
 from safe_regex import safe_findall
+from validators import get_validator
+from confidence import calculate_confidence
 from log_sanitizer import sanitize
-
-
-def _load_fingerprint(fingerprint_path):
-    """Load patterns from fingerprint YAML. Returns {name: {regex, severity}} dict."""
-    with open(fingerprint_path, 'r') as f:
-        data = yaml.safe_load(f) or {}
-    patterns = {}
-    for name, config in data.items():
-        if isinstance(config, dict) and 'regex' in config:
-            patterns[name] = {
-                'regex': config['regex'],
-                'severity': config.get('severity', 'MEDIUM'),
-            }
-        elif isinstance(config, str):
-            patterns[name] = {'regex': config, 'severity': 'MEDIUM'}
-    return patterns
 
 
 def _extract_strings(value):
@@ -120,7 +106,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
         consumer_kwargs['sasl_mechanism'] = sasl_mechanism or 'PLAIN'
         consumer_kwargs['security_protocol'] = config.get('security_protocol', 'SASL_PLAINTEXT')
 
-    patterns = _load_fingerprint(fingerprint_path)
+    patterns = load_patterns(fingerprint_path)
     src_label = source_name or 'kafka'
 
     def _emit(event):
@@ -186,6 +172,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                         scan_strings = _extract_strings(raw_value)
 
                         for pattern_name, pinfo in patterns.items():
+                            validator_fn = get_validator(pinfo.get('validator')) if pinfo.get('validator') else None
                             for s in scan_strings:
                                 try:
                                     matches = safe_findall(pinfo['regex'], s)
@@ -193,14 +180,25 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                                     continue
                                 if not matches:
                                     continue
+                                if validator_fn:
+                                    matches = [m for m in matches if validator_fn(str(m))]
+                                    if not matches:
+                                        continue
 
                                 # Deduplicate per (topic, pattern_name)
                                 key = (topic, pattern_name)
                                 if key not in topic_findings:
+                                    conf = calculate_confidence(
+                                        str(matches[0]), pattern_name,
+                                        {'has_validator': bool(validator_fn),
+                                         'validator_passed': bool(validator_fn),
+                                         'category': pinfo.get('category', '')}
+                                    )
                                     topic_findings[key] = {
                                         'data_source': 'kafka',
                                         'pattern_name': pattern_name,
                                         'severity': pinfo['severity'],
+                                        'confidence': conf,
                                         'topic': topic,
                                         'partition': msg.partition,
                                         'offset': msg.offset,

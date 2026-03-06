@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import {
   AlertTriangle, Filter, RefreshCw, Search, Shield,
   CheckCircle2, XCircle, EyeOff, RotateCcw, ExternalLink,
-  FileText, Clock, Cloud, Database,
+  FileText, Clock, Cloud, Database, Target, ArrowUpDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, getSeverityBgColor, formatRelativeTime } from "@/lib/utils";
@@ -24,6 +24,25 @@ const STATUSES = ["ALL", "NEW", "SENT", "ACKNOWLEDGED", "REOPENED", "CLOSED", "F
 const SEVERITY_VARIANTS = {
   CRITICAL: "critical", HIGH: "high", MEDIUM: "medium", LOW: "low",
 } as const;
+
+const SORT_OPTIONS = [
+  { value: "severity", label: "Severity" },
+  { value: "confidence", label: "Confidence" },
+  { value: "last_seen", label: "Last Seen" },
+  { value: "count", label: "Count" },
+] as const;
+
+type SortField = typeof SORT_OPTIONS[number]["value"];
+type SortDirection = "asc" | "desc";
+
+// Confidence filter options
+const CONFIDENCE_FILTERS = [
+  { value: 0, label: "All" },
+  { value: 0.5, label: "≥ 50%" },
+  { value: 0.7, label: "≥ 70%" },
+  { value: 0.8, label: "≥ 80%" },
+  { value: 0.9, label: "≥ 90%" },
+] as const;
 
 // ─── Detail Modal ──────────────────────────────────────────────────────────────
 
@@ -79,6 +98,18 @@ function DetailModal({ alert, thehiveEnabled, onClose, onUpdate }: DetailModalPr
               <Badge variant={SEVERITY_VARIANTS[alert.severity as keyof typeof SEVERITY_VARIANTS] ?? "low"}>
                 {alert.severity}
               </Badge>
+              {alert.confidence !== undefined && (
+                <Badge
+                  className="text-[10px]"
+                  style={{
+                    backgroundColor: `${alert.confidence >= 0.8 ? "#22c55e" : alert.confidence >= 0.5 ? "#eab308" : "#ef4444"}20`,
+                    color: alert.confidence >= 0.8 ? "#22c55e" : alert.confidence >= 0.5 ? "#eab308" : "#ef4444",
+                    borderColor: `${alert.confidence >= 0.8 ? "#22c55e" : alert.confidence >= 0.5 ? "#eab308" : "#ef4444"}40`,
+                  }}
+                >
+                  {(alert.confidence * 100).toFixed(0)}% confidence
+                </Badge>
+              )}
               {alert.reopen_count > 0 && (
                 <span className="text-xs text-orange-400 font-mono">↺{alert.reopen_count} reopened</span>
               )}
@@ -120,6 +151,18 @@ function DetailModal({ alert, thehiveEnabled, onClose, onUpdate }: DetailModalPr
               <p className="text-[10px] text-muted-foreground mb-1 uppercase tracking-wider">Count</p>
               <p className="text-sm font-mono font-medium">×{alert.count}</p>
             </div>
+            {alert.confidence !== undefined && (
+              <div className="p-3 rounded-lg bg-cyber-dark border border-cyber-border">
+                <p className="text-[10px] text-muted-foreground mb-1 uppercase tracking-wider">Confidence</p>
+                <p className={cn(
+                  "text-sm font-medium",
+                  alert.confidence >= 0.8 ? "text-green-400" :
+                  alert.confidence >= 0.5 ? "text-yellow-400" : "text-red-400"
+                )}>
+                  {(alert.confidence * 100).toFixed(0)}%
+                </p>
+              </div>
+            )}
             <div className="p-3 rounded-lg bg-cyber-dark border border-cyber-border">
               <p className="text-[10px] text-muted-foreground mb-1 uppercase tracking-wider">Last Seen</p>
               <p className="text-sm font-medium flex items-center gap-1">
@@ -197,6 +240,11 @@ export default function AlertsPage() {
   const [search, setSearch]       = useState("");
   const [selected, setSelected]   = useState<Alert | null>(null);
   const [optimisticStatuses, setOptimisticStatuses] = useState<Record<string, string>>({});
+  
+  // Confidence filter and sort
+  const [minConfidence, setMinConfidence] = useState<number>(0);
+  const [sortBy, setSortBy] = useState<SortField>("severity");
+  const [sortDir, setSortDir] = useState<SortDirection>("desc");
 
   const { data: features }    = useFeatures();
   const { data: sourcesData } = useSources();
@@ -207,7 +255,9 @@ export default function AlertsPage() {
   const { data, loading, refetch } = useAlerts(
     severity !== "ALL" ? severity : undefined,
     status !== "ALL" ? status : undefined,
-    source !== "ALL" ? source : undefined
+    source !== "ALL" ? source : undefined,
+    false, // latest
+    minConfidence > 0 ? minConfidence : undefined
   );
 
   const alerts: Alert[] = (data?.alerts ?? []).map((a) =>
@@ -216,16 +266,35 @@ export default function AlertsPage() {
       : a
   );
 
-  // Apply search filter client-side
-  const filtered = alerts.filter((a) => {
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return (
-      a.pattern_name.toLowerCase().includes(q) ||
-      a.location.toLowerCase().includes(q) ||
-      a.data_source.toLowerCase().includes(q)
-    );
-  });
+  // Apply search filter and sorting client-side
+  const filtered = alerts
+    .filter((a) => {
+      if (!search) return true;
+      const q = search.toLowerCase();
+      return (
+        a.pattern_name.toLowerCase().includes(q) ||
+        a.location.toLowerCase().includes(q) ||
+        a.data_source.toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => {
+      let comparison = 0;
+      
+      if (sortBy === "severity") {
+        const severityOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+        comparison = severityOrder[a.severity] - severityOrder[b.severity];
+      } else if (sortBy === "confidence") {
+        const confA = a.confidence ?? 0;
+        const confB = b.confidence ?? 0;
+        comparison = confA - confB;
+      } else if (sortBy === "last_seen") {
+        comparison = new Date(a.last_seen).getTime() - new Date(b.last_seen).getTime();
+      } else if (sortBy === "count") {
+        comparison = a.count - b.count;
+      }
+      
+      return sortDir === "desc" ? -comparison : comparison;
+    });
 
   // Count per severity (from unfiltered)
   const bySeverity = SEVERITIES.reduce((acc, s) => {
@@ -249,10 +318,13 @@ export default function AlertsPage() {
 
   const resetFilters = () => {
     setSeverity("ALL"); setStatus("ALL"); setSource("ALL"); setSearch("");
+    setMinConfidence(0);
+    setSortBy("severity");
+    setSortDir("desc");
     setOptimisticStatuses({});
   };
 
-  const hasFilters = severity !== "ALL" || status !== "ALL" || source !== "ALL" || search !== "";
+  const hasFilters = severity !== "ALL" || status !== "ALL" || source !== "ALL" || search !== "" || minConfidence > 0 || sortBy !== "severity";
 
   return (
     <>
@@ -340,6 +412,41 @@ export default function AlertsPage() {
                   ))}
                 </div>
               )}
+
+              {/* Confidence filter */}
+              <div className="flex items-center gap-1">
+                <Target className="h-3.5 w-3.5 text-muted-foreground" />
+                <select
+                  value={minConfidence}
+                  onChange={(e) => { setMinConfidence(Number(e.target.value)); setOptimisticStatuses({}); }}
+                  className="px-2 py-1 rounded-md bg-cyber-dark border border-cyber-border text-xs text-muted-foreground focus:outline-none focus:border-cyber-cyan/50"
+                >
+                  {CONFIDENCE_FILTERS.map((f) => (
+                    <option key={f.value} value={f.value}>{f.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Sort dropdown */}
+              <div className="flex items-center gap-1">
+                <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground" />
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortField)}
+                  className="px-2 py-1 rounded-md bg-cyber-dark border border-cyber-border text-xs text-muted-foreground focus:outline-none focus:border-cyber-cyan/50"
+                >
+                  {SORT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>Sort by {opt.label}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => setSortDir(sortDir === "desc" ? "asc" : "desc")}
+                  className="p-1 rounded-md hover:bg-cyber-dark text-muted-foreground hover:text-foreground transition-colors"
+                  title={sortDir === "desc" ? "Descending" : "Ascending"}
+                >
+                  {sortDir === "desc" ? "↓" : "↑"}
+                </button>
+              </div>
 
               <div className="flex-1" />
 

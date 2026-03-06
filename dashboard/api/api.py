@@ -583,13 +583,14 @@ def get_alerts():
         severity = request.args.get('severity')
         status = request.args.get('status')
         data_source = request.args.get('source')
+        min_confidence = request.args.get('min_confidence', type=float)
         limit = request.args.get('limit', 100, type=int)
         latest = request.args.get('latest', 'false').lower() == 'true'
-        
+
         # Construir query dinámicamente
         where_clauses = []
         params = []
-        
+
         if severity:
             where_clauses.append('severity = ?')
             params.append(severity)
@@ -599,6 +600,9 @@ def get_alerts():
         if data_source:
             where_clauses.append('data_source = ?')
             params.append(data_source)
+        if min_confidence is not None:
+            where_clauses.append('COALESCE(confidence, 0.5) >= ?')
+            params.append(min_confidence)
         
         query = 'SELECT * FROM alerts'
         if where_clauses:
@@ -627,6 +631,7 @@ def get_alerts():
                 'thehive_case_id': row['thehive_case_id'],
                 'thehive_status': row['thehive_status'],
                 'reopen_count': row['reopen_count'],
+                'confidence': row['confidence'] if 'confidence' in row.keys() else 0.5,
                 'notes': row['notes']
             }
             alerts.append(alert)
@@ -640,6 +645,7 @@ def get_alerts():
                 'severity': severity,
                 'status': status,
                 'source': data_source,
+                'min_confidence': min_confidence,
                 'latest': latest
             }
         })

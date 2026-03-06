@@ -9,6 +9,7 @@ export interface Alert {
   first_seen: string;
   last_seen: string;
   count: number;
+  confidence?: number; // 0.0-1.0
   thehive_case_id?: string;
   thehive_status?: string;
   reopen_count: number;

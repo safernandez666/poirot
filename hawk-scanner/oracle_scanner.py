@@ -6,46 +6,10 @@ Connects in thin mode (no Instant Client needed), lists accessible tables in the
 given schema, scans every scannable column for sensitive-data patterns.
 """
 
-import re
 import json
-import yaml
 from datetime import datetime
-from safe_regex import safe_findall
+from scanner_base import load_patterns, scan_text, build_finding
 from log_sanitizer import sanitize
-
-
-def _load_patterns(fingerprint_path):
-    """Load patterns from fingerprint.yml. Returns {name: {regex, severity}}."""
-    with open(fingerprint_path, 'r') as f:
-        data = yaml.safe_load(f) or {}
-    patterns = {}
-    for name, config in data.items():
-        if isinstance(config, dict) and 'regex' in config:
-            patterns[name] = {
-                'regex': config['regex'],
-                'severity': config.get('severity', 'MEDIUM'),
-            }
-        elif isinstance(config, str):
-            patterns[name] = {'regex': config, 'severity': 'MEDIUM'}
-    return patterns
-
-
-def _scan_text(text, patterns):
-    """Return list of {pattern_name, severity, matches, sample_text} for all hits."""
-    hits = []
-    for name, info in patterns.items():
-        try:
-            found = safe_findall(info['regex'], text)
-        except (re.error, TimeoutError):
-            continue
-        if found:
-            hits.append({
-                'pattern_name': name,
-                'severity': info['severity'],
-                'matches': list(dict.fromkeys(str(m) for m in found[:5])),
-                'sample_text': text[:200],
-            })
-    return hits
 
 
 def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None) -> list:
@@ -82,7 +46,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
         print("  [oracle] Missing service_name or sid")
         return []
 
-    patterns = _load_patterns(fingerprint_path)
+    patterns = load_patterns(fingerprint_path)
     all_findings = []
     src_label = source_name or 'oracle'
 
@@ -177,21 +141,17 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                         if value is None:
                             continue
                         text = str(value)
-                        hits = _scan_text(text, patterns)
+                        hits = scan_text(text, patterns, context={'column_name': col_name})
                         for hit in hits:
                             location = f'{schema}.{table}.{col_name}'
-                            all_findings.append({
-                                'data_source': 'oracle',
-                                'source_name': source_name or 'oracle',
-                                'pattern_name': hit['pattern_name'],
-                                'severity': hit['severity'],
-                                'schema': schema,
-                                'table': table,
-                                'column': col_name,
-                                'location': location,
-                                'matches': hit['matches'],
-                                'sample_text': hit['sample_text'],
-                            })
+                            all_findings.append(build_finding(
+                                'oracle', hit,
+                                source_name=source_name,
+                                schema=schema,
+                                table=table,
+                                column=col_name,
+                                location=location,
+                            ))
                 # Emit progress per batch for Live Monitor
                 _emit({
                     'type': 'scan_progress',

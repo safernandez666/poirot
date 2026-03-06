@@ -38,6 +38,7 @@ class AlertManager:
                     thehive_case_id TEXT,
                     thehive_status TEXT,
                     reopen_count INTEGER DEFAULT 0,
+                    confidence REAL DEFAULT 0.5,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             ''')
@@ -47,6 +48,12 @@ class AlertManager:
             c.execute('CREATE INDEX IF NOT EXISTS idx_severity ON alerts(severity)')
             c.execute('CREATE INDEX IF NOT EXISTS idx_status ON alerts(status)')
             c.execute('CREATE INDEX IF NOT EXISTS idx_thehive_case ON alerts(thehive_case_id)')
+
+            # Add confidence column if upgrading from older schema
+            try:
+                c.execute('ALTER TABLE alerts ADD COLUMN confidence REAL DEFAULT 0.5')
+            except sqlite3.OperationalError:
+                pass  # column already exists
 
             conn.commit()
 
@@ -138,14 +145,15 @@ class AlertManager:
 
                 c.execute('''
                     INSERT INTO alerts
-                    (alert_hash, pattern_name, data_source, location, severity, status)
-                    VALUES (?, ?, ?, ?, ?, 'NEW')
+                    (alert_hash, pattern_name, data_source, location, severity, confidence, status)
+                    VALUES (?, ?, ?, ?, ?, ?, 'NEW')
                 ''', (
                     alert_hash,
                     finding.get('pattern_name', 'Unknown'),
                     finding.get('data_source', 'unknown'),
                     location,
-                    finding.get('severity', 'LOW')
+                    finding.get('severity', 'LOW'),
+                    finding.get('confidence', 0.5)
                 ))
                 conn.commit()
 

@@ -17,6 +17,15 @@ async function fetcher<T>(url: string, options?: RequestInit): Promise<T> {
   }
   const res = await fetch(url, { cache: "no-store", ...options, headers });
   if (!res.ok) {
+    if (res.status === 401) {
+      // Token expired or invalid - redirect to login
+      toast.error("Session expired. Please log in again.");
+      // Give toast time to show before redirect
+      setTimeout(() => {
+        window.location.href = "/";
+      }, 1500);
+      throw new Error("API error: 401 Unauthorized");
+    }
     if (res.status === 403) {
       toast.error("You don't have permission to perform this action");
     }
@@ -69,12 +78,21 @@ export function useStats() {
   return useApi<Stats>(`${API_BASE}/stats`);
 }
 
-export function useAlerts(severity?: string, status?: string, source?: string, latest?: boolean) {
+export function useAlerts(
+  severity?: string,
+  status?: string,
+  source?: string,
+  latest?: boolean,
+  minConfidence?: number
+) {
   const params = new URLSearchParams();
   if (severity) params.append("severity", severity);
   if (status) params.append("status", status);
   if (source) params.append("source", source);
   if (latest) params.append("latest", "true");
+  if (minConfidence !== undefined && minConfidence > 0) {
+    params.append("min_confidence", minConfidence.toString());
+  }
   const query = params.toString() ? `?${params.toString()}` : "";
   return useApi<{ alerts: Alert[]; count: number }>(`${API_BASE}/alerts${query}`);
 }

@@ -8,15 +8,13 @@ Each object in the bucket is downloaded to a temp file, scanned line-by-line
 against all fingerprint patterns, then deleted.
 """
 
-import re
 import json
 import tempfile
 import os
-import yaml
 from datetime import datetime
 import boto3
 from botocore.config import Config
-from safe_regex import safe_findall
+from scanner_base import load_patterns, scan_text, build_finding
 from log_sanitizer import sanitize
 
 
@@ -28,41 +26,6 @@ _SCANNABLE_EXTENSIONS = {
 }
 
 _MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
-
-
-def _load_patterns(fingerprint_path):
-    """Load patterns from fingerprint.yml — supports both flat and structured formats."""
-    with open(fingerprint_path, 'r') as f:
-        data = yaml.safe_load(f)
-
-    patterns = {}
-    for name, val in data.items():
-        if isinstance(val, dict) and 'regex' in val:
-            patterns[name] = {
-                'regex': val['regex'],
-                'severity': val.get('severity', 'MEDIUM'),
-            }
-        elif isinstance(val, str):
-            patterns[name] = {'regex': val, 'severity': 'MEDIUM'}
-    return patterns
-
-
-def _scan_text(text, patterns):
-    """Return list of {pattern_name, severity, matches, sample_text} for all hits."""
-    hits = []
-    for name, info in patterns.items():
-        try:
-            found = safe_findall(info['regex'], text)
-        except (re.error, TimeoutError):
-            continue
-        if found:
-            hits.append({
-                'pattern_name': name,
-                'severity': info['severity'],
-                'matches': list(dict.fromkeys(str(m) for m in found[:5])),
-                'sample_text': text[:200],
-            })
-    return hits
 
 
 def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None) -> list:
@@ -90,7 +53,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
         print(f"  [s3] Missing access_key/secret_key for {source_name or 'unknown'}. Use auth_method=iam_role to use instance profile.")
         return []
 
-    patterns = _load_patterns(fingerprint_path)
+    patterns = load_patterns(fingerprint_path)
     src_label = source_name or 's3'
 
     def _emit(event):
@@ -154,19 +117,15 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                     with open(tmp_path, 'r', errors='replace') as f:
                         text = f.read()
 
-                    hits = _scan_text(text, patterns)
+                    hits = scan_text(text, patterns, context={'file_path': key})
                     for hit in hits:
-                        findings.append({
-                            'data_source': 's3',
-                            'source': source_name or 's3',
-                            'bucket': bucket_name,
-                            'file_path': key,
-                            'location': key,
-                            'pattern_name': hit['pattern_name'],
-                            'severity': hit['severity'],
-                            'matches': hit['matches'],
-                            'sample_text': hit['sample_text'],
-                        })
+                        findings.append(build_finding(
+                            's3', hit,
+                            source_name=source_name,
+                            bucket=bucket_name,
+                            file_path=key,
+                            location=key,
+                        ))
                     scanned += 1
                 except Exception as e:
                     print(f"  [s3] Error scanning {key}: {sanitize(str(e))}")

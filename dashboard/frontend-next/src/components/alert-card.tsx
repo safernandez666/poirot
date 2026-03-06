@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { AlertTriangle, Clock, FileText, Cloud, Database } from "lucide-react";
+import { AlertTriangle, Clock, FileText, Cloud, Database, Target } from "lucide-react";
 import type { Alert } from "@/types";
 import { cn, getSeverityIconColor, formatRelativeTime } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +30,27 @@ const SEVERITY_COLOR: Record<string, string> = {
   MEDIUM:   "#eab308",
   LOW:      "#22c55e",
 };
+
+// Confidence level helpers
+function getConfidenceLevel(confidence: number): 'high' | 'medium' | 'low' {
+  if (confidence >= 0.8) return 'high';
+  if (confidence >= 0.5) return 'medium';
+  return 'low';
+}
+
+function getConfidenceColor(confidence: number): string {
+  const level = getConfidenceLevel(confidence);
+  if (level === 'high') return "#22c55e";   // green
+  if (level === 'medium') return "#eab308"; // yellow
+  return "#ef4444";                         // red
+}
+
+function getConfidenceLabel(confidence: number): string {
+  const level = getConfidenceLevel(confidence);
+  if (level === 'high') return "High";
+  if (level === 'medium') return "Medium";
+  return "Low";
+}
 
 interface AlertCardProps {
   alert: Alert;
@@ -75,7 +96,7 @@ export function AlertCard({ alert, onClick, index = 0 }: AlertCardProps) {
 
       {/* Header row */}
       <div className="flex items-start justify-between gap-2 mb-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Badge
             className="text-[10px] uppercase font-bold"
             style={{
@@ -86,6 +107,20 @@ export function AlertCard({ alert, onClick, index = 0 }: AlertCardProps) {
           >
             {alert.severity}
           </Badge>
+          {alert.confidence !== undefined && (
+            <Badge
+              className="text-[10px] font-bold"
+              title={`Confidence: ${(alert.confidence * 100).toFixed(0)}%`}
+              style={{
+                backgroundColor: `${getConfidenceColor(alert.confidence)}20`,
+                color: getConfidenceColor(alert.confidence),
+                borderColor: `${getConfidenceColor(alert.confidence)}40`,
+              }}
+            >
+              <Target className="h-3 w-3 mr-1 inline" />
+              {getConfidenceLabel(alert.confidence)}
+            </Badge>
+          )}
           {alert.reopen_count > 0 && (
             <span className="text-[10px] text-orange-400 font-mono">↺{alert.reopen_count}</span>
           )}
