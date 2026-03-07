@@ -668,8 +668,8 @@ if __name__ == "__main__":
 
         # 1.5. AI CLASSIFICATION — review low-confidence findings with Ollama
         if not stopped_by_user:
-            from ai_classifier import classify_findings, OLLAMA_ENABLED
-            if OLLAMA_ENABLED:
+            from ai_classifier import classify_findings, is_available
+            if is_available():
                 print(f"\n{'='*70}")
                 print("🤖 AI Classification (Ollama)...")
                 print(f"{'='*70}")
