@@ -371,8 +371,8 @@ services:
       sh -c "
         /bin/ollama serve &
         sleep 5
-        echo 'Downloading llama3.2:3b...'
-        ollama pull llama3.2:3b
+        echo 'Downloading ${OLLAMA_MODEL:-phi4-mini}...'
+        ollama pull ${OLLAMA_MODEL:-phi4-mini}
         echo 'Model ready'
         wait
       "
