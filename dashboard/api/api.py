@@ -930,6 +930,133 @@ def get_patterns_summary():
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/api/patterns/generate-regex', methods=['POST'])
+@limiter.limit("10 per minute")
+@require_role('admin')
+def generate_regex():
+    """Use Ollama to generate a regex pattern from a natural language description."""
+    data = request.get_json()
+    if not data or not data.get('description'):
+        return jsonify({'error': 'description is required'}), 400
+
+    description = data['description'][:500]
+    url = _get_ollama_url()
+    model = _env_get('OLLAMA_MODEL') or 'llama3.2:3b'
+
+    prompt = f"""You are a regex expert for a data security scanner. Generate a regex pattern to detect the following:
+
+"{description}"
+
+Available post-match validators (suggest one ONLY if it directly applies):
+- luhn_check: credit card checksum
+- ssn_range_check: US SSN area/group/serial validation
+- aws_secret_key_entropy: Shannon entropy > 4.5
+- iban_check: ISO 7064 Mod 97-10
+- bitcoin_base58check: Bitcoin address checksum
+- has_password_in_url: password present in connection string
+
+Respond in EXACTLY this JSON format (no markdown, no extra text):
+{{"regex": "the regex pattern", "explanation": "what it detects", "examples": ["example1", "example2"], "severity_suggestion": "CRITICAL or HIGH or MEDIUM or LOW", "validator_suggestion": "validator_name or null"}}
+
+Rules:
+- Use \\b word boundaries where appropriate
+- Use non-capturing groups (?:...) not capturing groups (...)
+- Escape backslashes for JSON (use \\\\b not \\b)
+- The regex must be valid Python re syntax
+- severity_suggestion: CRITICAL for financial/PCI, HIGH for PII/credentials, MEDIUM for contact info, LOW for general"""
+
+    try:
+        resp = requests.post(
+            f"{url}/api/generate",
+            json={'model': model, 'prompt': prompt, 'stream': False,
+                  'options': {'temperature': 0.1, 'num_predict': 500}},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        response_text = resp.json().get('response', '').strip()
+
+        # Parse JSON from response
+        parsed = None
+        try:
+            parsed = json.loads(response_text)
+        except json.JSONDecodeError:
+            start = response_text.find('{')
+            end = response_text.rfind('}')
+            if start != -1 and end > start:
+                try:
+                    parsed = json.loads(response_text[start:end + 1])
+                except json.JSONDecodeError:
+                    pass
+
+        if not parsed or 'regex' not in parsed:
+            return jsonify({'error': 'Could not parse AI response', 'raw': response_text[:500]}), 502
+
+        # Validate the regex
+        regex_str = parsed['regex']
+        try:
+            re.compile(regex_str)
+        except re.error as e:
+            return jsonify({'error': f'Generated regex is invalid: {e}', 'regex': regex_str}), 422
+
+        # Validate severity
+        sev = parsed.get('severity_suggestion', 'MEDIUM').upper()
+        if sev not in ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW'):
+            sev = 'MEDIUM'
+
+        # Validate validator
+        valid_validators = {'luhn_check', 'ssn_range_check', 'aws_secret_key_entropy',
+                           'iban_check', 'bitcoin_base58check', 'has_password_in_url'}
+        validator = parsed.get('validator_suggestion')
+        if validator and validator not in valid_validators:
+            validator = None
+
+        return jsonify({
+            'regex': regex_str,
+            'explanation': str(parsed.get('explanation', ''))[:500],
+            'examples': parsed.get('examples', [])[:5],
+            'severity_suggestion': sev,
+            'validator_suggestion': validator,
+            'model': model,
+        })
+
+    except requests.exceptions.ConnectionError:
+        return jsonify({'error': f'Cannot connect to Ollama at {url}'}), 502
+    except requests.exceptions.Timeout:
+        return jsonify({'error': 'Ollama request timed out (30s)'}), 504
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/patterns/test-regex', methods=['POST'])
+@limiter.limit("30 per minute")
+@require_auth
+def test_regex():
+    """Test a regex pattern against sample text."""
+    data = request.get_json()
+    if not data or not data.get('regex'):
+        return jsonify({'error': 'regex is required'}), 400
+
+    regex_str = data['regex']
+    test_text = data.get('test_text', '')[:10000]
+
+    try:
+        pattern = re.compile(regex_str)
+    except re.error as e:
+        return jsonify({'valid': False, 'error': f'Invalid regex: {e}', 'matches': [], 'match_count': 0})
+
+    matches = pattern.findall(test_text)
+    # Flatten tuples from groups
+    flat = []
+    for m in matches[:50]:
+        flat.append(m if isinstance(m, str) else m[0] if m else '')
+
+    return jsonify({
+        'valid': True,
+        'matches': flat,
+        'match_count': len(matches),
+    })
+
+
 @app.route('/api/timeline', methods=['GET'])
 @require_auth
 def get_timeline():
