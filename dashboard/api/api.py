@@ -439,7 +439,7 @@ def auth_debug():
     kc_public_url = os.environ.get('KEYCLOAK_PUBLIC_URL', kc_url)
     kc_realm = os.environ.get('KEYCLOAK_REALM', 'poirot')
     kc_client_id = os.environ.get('KEYCLOAK_CLIENT_ID', 'poirot-api')
-    auth_enabled = os.environ.get('AUTH_ENABLED', 'false').lower() == 'true'
+    auth_enabled = os.environ.get('AUTH_ENABLED', 'true').lower() == 'true'
 
     # Check if backend can reach Keycloak internally
     kc_reachable = False
