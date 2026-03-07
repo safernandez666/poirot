@@ -356,11 +356,11 @@ export async function updateOllamaConfig(config: OllamaConfig) {
   });
 }
 
-export async function fetchOllamaModels(url: string) {
+export async function fetchOllamaModels() {
   return fetcher<{ models: string[] }>(`${API_BASE}/ollama/models`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
+    body: JSON.stringify({}),
   });
 }
 

@@ -82,6 +82,7 @@ services:
       - ./config/connection.yml:/app/connection.yml
       - ./config/fingerprint.yml:/app/fingerprint.yml
       - poirot_data:/app/data
+      - scanner_sources:/app/sources
     command: tail -f /dev/null
     networks:
       - hawk-network
@@ -116,6 +117,7 @@ services:
       - ./config/connection.yml:/app/config/connection.yml
       - ./config/fingerprint.yml:/app/config/fingerprint.yml
       - poirot_data:/app/data
+      - scanner_sources:/app/sources
       - ./.env:/app/.env
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
@@ -245,6 +247,7 @@ services:
       - S3_SECRET_KEY=${DEMO_S3_SECRET_KEY:-test}
     volumes:
       - ./scripts/demo-setup.py:/app/demo_setup.py
+      - scanner_sources:/app/sources
     command: python /app/demo_setup.py
     restart: "no"
     networks:
@@ -291,7 +294,11 @@ services:
       - ORACLE_PASSWORD=${DEMO_ORACLE_APP_PASSWORD:-PoirotScan1}
     volumes:
       - ./scripts/oracle-seed.py:/app/oracle_seed.py
-    command: python /app/oracle_seed.py
+      - scanner_sources:/app/sources
+    command: >
+      sh -c "python /app/oracle_seed.py &&
+             mkdir -p /app/sources &&
+             echo 'SOURCE_ORACLE_DEMO={\"host\": \"oracle-xe\", \"password\": \"${DEMO_ORACLE_APP_PASSWORD:-PoirotScan1}\", \"port\": 1521, \"service_name\": \"XEPDB1\", \"user\": \"poirot\", \"connect_via\": \"service_name\"}' > /app/sources/oracle.env"
     restart: "no"
     networks:
       - hawk-network
@@ -409,3 +416,4 @@ volumes:
   elasticsearch_data:
   thehive_data:
   ollama_data:
+  scanner_sources:

@@ -80,7 +80,8 @@ const CHANNEL_META: Record<string, { label: string; icon: React.ElementType; col
   smtp:    { label: "SMTP (Email)",       icon: Mail,         color: "#3b82f6", description: "Send reports via email" },
   slack:   { label: "Slack",             icon: MessageSquare, color: "#a855f7", description: "Notifications via Slack webhook" },
   teams:   { label: "Microsoft Teams",  icon: MessageSquare, color: "#0ea5e9", description: "Notifications via Teams webhook" },
-  webhook: { label: "Webhook",           icon: Globe,         color: "#22c55e", description: "Generic POST/PUT to any URL" },
+  webhook:   { label: "Webhook",           icon: Globe,         color: "#22c55e", description: "Generic POST/PUT to any URL" },
+  pagerduty: { label: "PagerDuty",         icon: AlertCircle,   color: "#06b44c", description: "Create PagerDuty incidents for critical findings" },
 };
 
 // Fields with secret flag
@@ -108,6 +109,9 @@ const CONFIG_FIELDS: Record<string, { name: string; label: string; placeholder: 
     { name: "url",    label: "URL",         placeholder: "https://api.example.com/alerts", fullWidth: true },
     { name: "method", label: "HTTP Method", placeholder: "POST" },
   ],
+  pagerduty: [
+    { name: "routing_key", label: "Routing Key (Integration Key)", placeholder: "Your PagerDuty Events API v2 routing key", fullWidth: true, secret: true },
+  ],
 };
 
 const THEHIVE_FIELDS = [
@@ -128,6 +132,7 @@ function getDefaultChannel(name: string): NotificationChannel {
   if (name === "thehive") return { ...base, url: "http://thehive:9000", api_key: "", create_cases: true, severity_filter: ["CRITICAL", "HIGH"] };
   if (name === "smtp")    return { ...base, host: "", port: 587, use_tls: true, username: "", password: "", from_address: "", from_name: "", to_addresses: "", severity_filter: ["CRITICAL", "HIGH"], email_theme: "dark_cyber" };
   if (name === "slack" || name === "teams") return { ...base, webhook_url: "" };
+  if (name === "pagerduty") return { ...base, routing_key: "", severity_filter: ["CRITICAL"] };
   return { ...base, url: "", method: "POST", headers: { "Content-Type": "application/json" }, severity_filter: ["CRITICAL", "HIGH", "MEDIUM", "LOW"] };
 }
 
@@ -418,6 +423,18 @@ function NotificationCard({
                 </div>
               </div>
 
+              {/* Min confidence filter */}
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                  Min confidence <span className="text-cyber-cyan">{(draft.min_confidence ?? 0).toFixed(2)}</span>
+                </p>
+                <p className="text-[10px] text-muted-foreground/60">Only notify for findings above this confidence level</p>
+                <input type="range" min="0" max="1" step="0.05"
+                  value={draft.min_confidence ?? 0}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, min_confidence: parseFloat(e.target.value) }))}
+                  className="w-full h-1.5 accent-cyber-cyan" />
+              </div>
+
               {/* Actions */}
               <div className="flex items-center justify-between pt-3 border-t border-cyber-border">
                 <Button
@@ -621,7 +638,7 @@ export default function SettingsPage() {
   const [savingSSL, setSavingSSL] = useState(false);
 
   // Ollama
-  const [ollamaConfig, setOllamaConfig]   = useState<OllamaConfig>({ enabled: false, url: "http://ollama:11434", model: "llama3.2:3b" });
+  const [ollamaConfig, setOllamaConfig]   = useState<OllamaConfig>({ enabled: false, url: "http://ollama:11434", model: "llama3.2:3b", ai_confidence_threshold: 0.65 });
   const [ollamaModels, setOllamaModels]   = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [savingOllama, setSavingOllama]   = useState(false);
@@ -644,7 +661,7 @@ export default function SettingsPage() {
     if (data?.channels) {
       hasLoaded.current = true;
       const merged: Record<string, NotificationChannel> = {};
-      for (const name of ["thehive", "smtp", "slack", "teams", "webhook"]) {
+      for (const name of ["thehive", "smtp", "slack", "teams", "webhook", "pagerduty"]) {
         merged[name] = { ...getDefaultChannel(name), ...data.channels[name] };
       }
       setLocalChannels(merged);
@@ -653,7 +670,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (ollamaData) {
-      setOllamaConfig({ enabled: ollamaData.enabled ?? false, url: ollamaData.url || "http://ollama:11434", model: ollamaData.model || "llama3.2:3b" });
+      setOllamaConfig({ enabled: ollamaData.enabled ?? false, url: ollamaData.url || "http://ollama:11434", model: ollamaData.model || "llama3.2:3b", ai_confidence_threshold: ollamaData.ai_confidence_threshold ?? 0.65 });
     }
   }, [ollamaData]);
 
@@ -746,7 +763,7 @@ export default function SettingsPage() {
   const handleLoadModels = async () => {
     setLoadingModels(true);
     try {
-      const result = await fetchOllamaModels(ollamaConfig.url);
+      const result = await fetchOllamaModels();
       setOllamaModels(result.models || []);
       if (result.models?.length > 0) toast.success(`${result.models.length} models found`);
       else toast.warning("No models found on the server");
@@ -927,7 +944,7 @@ export default function SettingsPage() {
               title="AI (Ollama)"
               icon={Bot}
               iconColor="#00f0ff"
-              description="Generates professional HTML emails with contextual analysis using AI"
+              description="AI-powered report generation and low-confidence finding classification"
               enabled={ollamaConfig.enabled}
               onToggle={() => setOllamaConfig((p) => ({ ...p, enabled: !p.enabled }))}
             >
@@ -955,7 +972,17 @@ export default function SettingsPage() {
                       className="bg-cyber-dark border-cyber-border text-sm h-8" />
                   )}
                 </div>
-                <div className="flex justify-end pt-3 border-t border-cyber-border">
+                <div className="space-y-1">
+                  <label className="text-xs text-muted-foreground">AI confidence threshold <span className="text-cyber-cyan">{ollamaConfig.ai_confidence_threshold?.toFixed(2) ?? "0.65"}</span></label>
+                  <p className="text-[10px] text-muted-foreground/60">Findings below this confidence are sent to AI for classification</p>
+                  <input type="range" min="0" max="1" step="0.05"
+                    value={ollamaConfig.ai_confidence_threshold ?? 0.65}
+                    onChange={(e) => setOllamaConfig((p) => ({ ...p, ai_confidence_threshold: parseFloat(e.target.value) }))}
+                    className="w-full h-1.5 accent-cyber-cyan" />
+                </div>
+                <div className="flex justify-end gap-2 pt-3 border-t border-cyber-border">
+                  <Button size="sm" variant="secondary" onClick={handleLoadModels} disabled={loadingModels}
+                    leftIcon={loadingModels ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}>Test Connection</Button>
                   <Button size="sm" onClick={handleSaveOllama} disabled={savingOllama}
                     leftIcon={savingOllama ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}>Save</Button>
                 </div>

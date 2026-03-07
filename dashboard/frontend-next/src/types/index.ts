@@ -112,6 +112,7 @@ export interface OllamaConfig {
   enabled: boolean;
   url: string;
   model: string;
+  ai_confidence_threshold?: number;
 }
 
 export interface SchedulerJob {
@@ -147,6 +148,10 @@ export interface NotificationChannel {
   // Webhook
   method?: string;
   headers?: Record<string, string>;
+  // PagerDuty
+  routing_key?: string;
+  // Confidence filter (all channels)
+  min_confidence?: number;
 }
 
 export interface ScanHistoryEntry {

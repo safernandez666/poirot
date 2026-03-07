@@ -11,27 +11,64 @@ import os
 import urllib.request
 import urllib.error
 
-OLLAMA_URL = os.environ.get('OLLAMA_URL', 'http://ollama:11434')
-OLLAMA_MODEL = os.environ.get('OLLAMA_MODEL', 'llama3.2:3b')
-OLLAMA_ENABLED = os.environ.get('OLLAMA_ENABLED', 'false').lower() == 'true'
-AI_CONFIDENCE_THRESHOLD = float(os.environ.get('AI_CONFIDENCE_THRESHOLD', '0.7'))
 AI_TIMEOUT = 30  # seconds per finding
 AI_MAX_FINDINGS = 20  # max findings to classify per scan (keeps total < 30s)
 
 
-def is_available():
+def _read_env_file(path):
+    """Parse a .env file into a dict (KEY=VALUE lines, ignoring comments/blanks)."""
+    # Prevent path traversal — only allow files under /app/
+    real = os.path.realpath(path)
+    if not real.startswith('/app/'):
+        return {}
+    vals = {}
+    try:
+        with open(real) as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                if '=' in line:
+                    k, v = line.split('=', 1)
+                    vals[k.strip()] = v.strip().strip("'\"")
+    except (OSError, IOError):
+        pass
+    return vals
+
+
+def _get_config():
+    """Read Ollama config from env/dotenv on every call so Settings changes take effect."""
+    env_file = os.environ.get('ENV_FILE', '/app/.env')
+    file_vals = _read_env_file(env_file)
+    def _val(key, default):
+        return os.environ.get(key) or file_vals.get(key) or default
+    try:
+        threshold = float(_val('AI_CONFIDENCE_THRESHOLD', '0.65'))
+    except ValueError:
+        threshold = 0.65
+    return {
+        'url': _val('OLLAMA_URL', 'http://ollama:11434'),
+        'model': _val('OLLAMA_MODEL', 'llama3.2:3b'),
+        'enabled': _val('OLLAMA_ENABLED', 'false').lower() == 'true',
+        'threshold': threshold,
+    }
+
+
+def is_available(cfg=None):
     """Check if Ollama is enabled and reachable."""
-    if not OLLAMA_ENABLED:
+    if cfg is None:
+        cfg = _get_config()
+    if not cfg['enabled']:
         return False
     try:
-        req = urllib.request.Request(f'{OLLAMA_URL}/api/tags', method='GET')
+        req = urllib.request.Request(f"{cfg['url']}/api/tags", method='GET')
         resp = urllib.request.urlopen(req, timeout=5)
         return resp.status == 200
     except Exception:
         return False
 
 
-def classify_finding(finding):
+def classify_finding(finding, cfg=None):
     """
     Send a finding to Ollama for AI classification.
 
@@ -43,6 +80,8 @@ def classify_finding(finding):
 
     Returns None if classification fails or Ollama is unavailable.
     """
+    if cfg is None:
+        cfg = _get_config()
     pattern_name = finding.get('pattern_name', 'Unknown')
     matches = finding.get('matches', [])
     sample_text = finding.get('sample_text', '')
@@ -82,7 +121,7 @@ Consider:
 
     try:
         payload = json.dumps({
-            'model': OLLAMA_MODEL,
+            'model': cfg['model'],
             'prompt': prompt,
             'stream': False,
             'options': {
@@ -92,7 +131,7 @@ Consider:
         }).encode('utf-8')
 
         req = urllib.request.Request(
-            f'{OLLAMA_URL}/api/generate',
+            f"{cfg['url']}/api/generate",
             data=payload,
             headers={'Content-Type': 'application/json'},
             method='POST',
@@ -104,7 +143,7 @@ Consider:
         # Parse JSON from response
         parsed = _parse_response(response_text)
         if parsed:
-            parsed['model'] = OLLAMA_MODEL
+            parsed['model'] = cfg['model']
             return parsed
 
     except urllib.error.URLError as e:
@@ -169,17 +208,19 @@ def classify_findings(findings):
 
     Returns count of findings classified.
     """
-    if not OLLAMA_ENABLED:
+    cfg = _get_config()
+
+    if not cfg['enabled']:
         return 0
 
-    if not is_available():
+    if not is_available(cfg):
         print("  [ai] Ollama not available, skipping AI classification")
         return 0
 
     # Filter low-confidence findings
     to_classify = [
         f for f in findings
-        if f.get('confidence', 0.5) < AI_CONFIDENCE_THRESHOLD
+        if f.get('confidence', 0.5) < cfg['threshold']
     ]
 
     if not to_classify:
@@ -191,13 +232,13 @@ def classify_findings(findings):
         # Prioritize lowest confidence first
         to_classify.sort(key=lambda f: f.get('confidence', 0.5))
         to_classify = to_classify[:AI_MAX_FINDINGS]
-        print(f"  [ai] Limiting to {AI_MAX_FINDINGS} findings (of {len([f for f in findings if f.get('confidence', 0.5) < AI_CONFIDENCE_THRESHOLD])} low-confidence)")
+        print(f"  [ai] Limiting to {AI_MAX_FINDINGS} findings (of {len([f for f in findings if f.get('confidence', 0.5) < cfg['threshold']])} low-confidence)")
 
-    print(f"  [ai] Classifying {len(to_classify)} findings with {OLLAMA_MODEL}...")
+    print(f"  [ai] Classifying {len(to_classify)} findings with {cfg['model']}...")
     classified = 0
 
     for finding in to_classify:
-        result = classify_finding(finding)
+        result = classify_finding(finding, cfg)
         if result is None:
             continue
 

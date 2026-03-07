@@ -55,6 +55,14 @@ class NotificationManager:
             if not new_alerts:
                 results[name] = {'status': 'skipped', 'reason': 'no new alerts'}
                 continue
+            # Filter by minimum confidence
+            min_conf = cfg.get('min_confidence', 0.0)
+            if min_conf > 0:
+                filtered = [a for a in new_alerts
+                            if a.get('finding', {}).get('confidence', 0.5) >= min_conf]
+                if not filtered:
+                    results[name] = {'status': 'skipped', 'reason': f'no alerts above confidence {min_conf}'}
+                    continue
             try:
                 if name == 'smtp':
                     self._send_smtp(cfg, text, summary)
@@ -64,6 +72,8 @@ class NotificationManager:
                     self._send_teams(cfg, text, summary)
                 elif name == 'webhook':
                     self._send_webhook(cfg, summary, stats, new_alerts)
+                elif name == 'pagerduty':
+                    self._send_pagerduty(cfg, summary, new_alerts)
                 results[name] = {'status': 'sent'}
                 print(f"[notifications] {name}: sent OK")
             except Exception as e:
@@ -115,6 +125,14 @@ class NotificationManager:
                 if not new_alerts:
                     results[name] = {'status': 'skipped', 'reason': 'no new alerts'}
                     continue
+                # Filter by minimum confidence
+                min_conf = cfg.get('min_confidence', 0.0)
+                if min_conf > 0:
+                    filtered = [a for a in new_alerts
+                                if a.get('finding', {}).get('confidence', 0.5) >= min_conf]
+                    if not filtered:
+                        results[name] = {'status': 'skipped', 'reason': f'no alerts above confidence {min_conf}'}
+                        continue
                 if name == 'smtp':
                     self._send_smtp(cfg, text, summary)
                 elif name == 'slack':
@@ -123,6 +141,8 @@ class NotificationManager:
                     self._send_teams(cfg, text, summary)
                 elif name == 'webhook':
                     self._send_webhook(cfg, summary, stats, new_alerts)
+                elif name == 'pagerduty':
+                    self._send_pagerduty(cfg, summary, new_alerts)
                 results[name] = {'status': 'sent'}
                 print(f"[notifications] {name}: sent OK")
             except Exception as e:
@@ -159,6 +179,8 @@ class NotificationManager:
                 self._send_teams(channel_config, text, fake_summary)
             elif channel_name == 'webhook':
                 self._send_webhook(channel_config, fake_summary, fake_stats, fake_alerts)
+            elif channel_name == 'pagerduty':
+                self._send_pagerduty(channel_config, fake_summary, fake_alerts)
             elif channel_name == 'thehive':
                 from thehive_integration import TheHiveIntegration
                 url = channel_config.get('url', 'http://thehive:9000')
@@ -776,6 +798,63 @@ RECOMMENDATIONS:
         for k, v in headers.items():
             req.add_header(k, v)
         urlopen(req, timeout=10)
+
+    def _send_pagerduty(self, cfg, summary, new_alerts):
+        """Create a PagerDuty incident via Events API v2."""
+        routing_key = cfg.get('routing_key', '')
+        if not routing_key:
+            raise ValueError('PagerDuty routing_key not configured')
+
+        by_sev = summary.get('by_severity', {})
+        critical = by_sev.get('CRITICAL', 0)
+        high = by_sev.get('HIGH', 0)
+        total = summary.get('total_findings', 0)
+
+        # Map to PagerDuty severity
+        if critical > 0:
+            pd_severity = 'critical'
+        elif high > 0:
+            pd_severity = 'error'
+        else:
+            pd_severity = 'warning'
+
+        top_patterns = sorted(
+            summary.get('by_pattern', {}).items(),
+            key=lambda x: x[1], reverse=True
+        )[:5]
+        details = {
+            'total_findings': total,
+            'by_severity': by_sev,
+            'top_patterns': {p: c for p, c in top_patterns},
+            'new_alerts': len(new_alerts) if new_alerts else 0,
+        }
+
+        payload = {
+            'routing_key': routing_key,
+            'event_action': 'trigger',
+            'payload': {
+                'summary': f'Poirot DSPM: {total} findings ({critical} critical, {high} high)',
+                'severity': pd_severity,
+                'source': 'poirot-dspm',
+                'component': 'scanner',
+                'group': 'data-security',
+                'custom_details': details,
+            },
+            'links': [{
+                'href': os.environ.get('DASHBOARD_URL', 'http://localhost:8080'),
+                'text': 'Poirot Dashboard',
+            }],
+        }
+
+        data = json.dumps(payload).encode('utf-8')
+        req = Request(
+            'https://events.pagerduty.com/v2/enqueue',
+            data=data,
+            headers={'Content-Type': 'application/json'},
+        )
+        resp = urlopen(req, timeout=10)
+        result = json.loads(resp.read().decode('utf-8'))
+        print(f"[pagerduty] Incident created: {result.get('dedup_key', 'unknown')}")
 
     def _send_thehive(self, cfg, new_alerts, alert_mgr):
         """Create TheHive cases for each new alert using TheHiveIntegration."""

@@ -190,14 +190,43 @@ def _source_env_key(source_type, name):
     return f"SOURCE_{source_type.upper()}_{safe_name}"
 
 
+def _load_source_env_files(sources_dir='/app/sources'):
+    """Load SOURCE_* vars from .env files dropped by profile-gated services."""
+    extra = {}
+    if not os.path.isdir(sources_dir):
+        return extra
+    import glob as _glob
+    for env_file in sorted(_glob.glob(os.path.join(sources_dir, '*.env'))):
+        try:
+            with open(env_file, 'r') as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or line.startswith('#') or '=' not in line:
+                        continue
+                    k, v = line.split('=', 1)
+                    k = k.strip()
+                    v = v.strip()
+                    if k.startswith('SOURCE_'):
+                        extra[k] = v
+        except Exception:
+            pass
+    return extra
+
+
 def _get_sources_from_env():
     """
     Read all SOURCE_{TYPE}_{NAME} env vars and return as list of {type, name, config}.
+    Also reads from /app/sources/*.env files (written by profile-gated setup services).
     Format: SOURCE_MYSQL_POC_MYSQL={"host":"...","port":3306,...}
     """
     sources = []
     prefix = 'SOURCE_'
-    for key in sorted(os.environ.keys()):
+
+    # Merge OS env vars + profile-gated source files
+    all_vars = {k: v for k, v in os.environ.items() if k.startswith(prefix)}
+    all_vars.update(_load_source_env_files())
+
+    for key in sorted(all_vars.keys()):
         if not key.startswith(prefix):
             continue
         remainder = key[len(prefix):]
@@ -212,7 +241,7 @@ def _get_sources_from_env():
         if not source_type:
             continue
         try:
-            config = json.loads(os.environ[key])
+            config = json.loads(all_vars[key])
         except (json.JSONDecodeError, ValueError):
             continue
         sources.append({'type': source_type, 'name': source_name, 'config': config})
@@ -384,6 +413,44 @@ def health_check():
         'status': 'healthy',
         'timestamp': datetime.now().isoformat(),
         'db_available': os.path.exists(DB_PATH)
+    })
+
+
+@app.route('/api/auth/debug', methods=['GET'])
+@limiter.limit("5 per minute")
+def auth_debug():
+    """Diagnostic endpoint for auth/Keycloak troubleshooting. No auth required."""
+    kc_url = os.environ.get('KEYCLOAK_URL', 'http://keycloak:8080')
+    kc_public_url = os.environ.get('KEYCLOAK_PUBLIC_URL', kc_url)
+    kc_realm = os.environ.get('KEYCLOAK_REALM', 'poirot')
+    kc_client_id = os.environ.get('KEYCLOAK_CLIENT_ID', 'poirot-api')
+    auth_enabled = os.environ.get('AUTH_ENABLED', 'false').lower() == 'true'
+
+    # Check if backend can reach Keycloak internally
+    kc_reachable = False
+    try:
+        resp = requests.get(f"{kc_url}/realms/{kc_realm}", timeout=5)
+        kc_reachable = resp.status_code == 200
+    except Exception:
+        pass
+
+    # Check if KEYCLOAK_PUBLIC_URL is reachable (browser-facing URL)
+    kc_public_reachable = False
+    try:
+        resp = requests.get(f"{kc_public_url}/realms/{kc_realm}", timeout=5)
+        kc_public_reachable = resp.status_code == 200
+    except Exception:
+        pass
+
+    return jsonify({
+        'auth_enabled': auth_enabled,
+        'keycloak_url': kc_url,
+        'keycloak_public_url': kc_public_url,
+        'keycloak_realm': kc_realm,
+        'keycloak_client_id': kc_client_id,
+        'keycloak_reachable': kc_reachable,
+        'keycloak_public_reachable': kc_public_reachable,
+        'timestamp': datetime.now().isoformat(),
     })
 
 
@@ -2186,6 +2253,7 @@ NOTIFICATION_ENV_MAP = {
         'enabled': 'SLACK_ENABLED',
         'webhook_url': 'SLACK_WEBHOOK_URL',
         'severity_filter': 'SLACK_SEVERITY_FILTER',
+        'min_confidence': 'SLACK_MIN_CONFIDENCE',
     },
     'smtp': {
         'enabled': 'SMTP_ENABLED',
@@ -2198,12 +2266,14 @@ NOTIFICATION_ENV_MAP = {
         'from_name': 'SMTP_FROM_NAME',
         'to_addresses': 'SMTP_TO_ADDRESSES',
         'severity_filter': 'SMTP_SEVERITY_FILTER',
+        'min_confidence': 'SMTP_MIN_CONFIDENCE',
         'email_theme': 'SMTP_EMAIL_THEME',
     },
     'teams': {
         'enabled': 'TEAMS_ENABLED',
         'webhook_url': 'TEAMS_WEBHOOK_URL',
         'severity_filter': 'TEAMS_SEVERITY_FILTER',
+        'min_confidence': 'TEAMS_MIN_CONFIDENCE',
     },
     'thehive': {
         'enabled': 'THEHIVE_ENABLED',
@@ -2220,6 +2290,13 @@ NOTIFICATION_ENV_MAP = {
         'method': 'WEBHOOK_METHOD',
         'headers': 'WEBHOOK_HEADERS',
         'severity_filter': 'WEBHOOK_SEVERITY_FILTER',
+        'min_confidence': 'WEBHOOK_MIN_CONFIDENCE',
+    },
+    'pagerduty': {
+        'enabled': 'PAGERDUTY_ENABLED',
+        'routing_key': 'PAGERDUTY_ROUTING_KEY',
+        'severity_filter': 'PAGERDUTY_SEVERITY_FILTER',
+        'min_confidence': 'PAGERDUTY_MIN_CONFIDENCE',
     },
 }
 
@@ -2240,6 +2317,11 @@ def _get_channel_config_from_env(channel):
             config[field] = _parse_severity_filter(val)
         elif field == 'port':
             config[field] = int(val) if val and val.isdigit() else 587
+        elif field == 'min_confidence':
+            try:
+                config[field] = float(val) if val else 0.0
+            except ValueError:
+                config[field] = 0.0
         elif field == 'use_tls':
             config[field] = val.lower() == 'true' if val else True
         elif field == 'to_addresses':
@@ -2274,6 +2356,9 @@ def _set_channel_config_to_env(channel, data):
             success = _env_set_bool(env_key, val) and success
         elif field == 'severity_filter':
             success = _env_set(env_key, _format_severity_filter(val)) and success
+        elif field == 'min_confidence':
+            clamped = min(1.0, max(0.0, float(val)))
+            success = _env_set(env_key, str(round(clamped, 2))) and success
         elif field == 'to_addresses':
             # List to comma-separated
             success = _env_set(env_key, ','.join(val) if isinstance(val, list) else str(val)) and success
@@ -2369,24 +2454,48 @@ OLLAMA_ENV_MAP = {
     'enabled': 'OLLAMA_ENABLED',
     'url': 'OLLAMA_URL',
     'model': 'OLLAMA_MODEL',
+    'ai_confidence_threshold': 'AI_CONFIDENCE_THRESHOLD',
     'severity_filter': 'OLLAMA_SEVERITY_FILTER',
 }
+
+
+def _get_ollama_url():
+    """Read the Ollama URL from .env. Never accept URLs from request bodies (SSRF prevention)."""
+    return _env_get('OLLAMA_URL') or 'http://ollama:11434'
 
 
 @app.route('/api/ollama/models', methods=['POST'])
 @limiter.limit("30 per minute")
 @require_role('admin')
 def get_ollama_models():
-    """Fetch available models from an Ollama server."""
+    """Fetch available models from the configured Ollama server."""
+    url = _get_ollama_url()
     try:
-        data = request.get_json() or {}
-        url = data.get('url', 'http://host.docker.internal:11434')
         resp = requests.get(f"{url}/api/tags", timeout=10)
         resp.raise_for_status()
         models = resp.json().get('models', [])
         return jsonify({'models': [m['name'] for m in models]})
     except Exception as e:
         return jsonify({'error': str(e), 'models': []}), 502
+
+
+@app.route('/api/ollama/test', methods=['POST'])
+@limiter.limit("10 per minute")
+@require_role('admin')
+def test_ollama_connection():
+    """Test connectivity to the configured Ollama server and return available models."""
+    url = _get_ollama_url()
+    try:
+        resp = requests.get(f"{url}/api/tags", timeout=10)
+        resp.raise_for_status()
+        models = [m['name'] for m in resp.json().get('models', [])]
+        return jsonify({'status': 'ok', 'models': models, 'url': url})
+    except requests.exceptions.ConnectionError:
+        return jsonify({'status': 'error', 'error': f'Cannot connect to Ollama at {url}', 'models': []}), 502
+    except requests.exceptions.Timeout:
+        return jsonify({'status': 'error', 'error': f'Timeout connecting to Ollama at {url}', 'models': []}), 504
+    except Exception as e:
+        return jsonify({'status': 'error', 'error': str(e), 'models': []}), 502
 
 
 @app.route('/api/config/ollama', methods=['GET'])
@@ -2399,6 +2508,11 @@ def get_ollama_config():
             val = _env_get(env_key)
             if field == 'enabled':
                 config[field] = val.lower() == 'true' if val else False
+            elif field == 'ai_confidence_threshold':
+                try:
+                    config[field] = float(val) if val else 0.65
+                except ValueError:
+                    config[field] = 0.65
             elif field == 'severity_filter':
                 config[field] = _parse_severity_filter(val)
             else:
@@ -2425,6 +2539,9 @@ def update_ollama_config():
             val = data[field]
             if field == 'enabled':
                 success = _env_set_bool(env_key, val) and success
+            elif field == 'ai_confidence_threshold':
+                clamped = min(1.0, max(0.0, float(val)))
+                success = _env_set(env_key, str(round(clamped, 2))) and success
             elif field == 'severity_filter':
                 success = _env_set(env_key, _format_severity_filter(val)) and success
             else:

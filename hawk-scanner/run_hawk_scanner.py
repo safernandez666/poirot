@@ -62,16 +62,48 @@ def expand_env_vars(text):
     return pattern.sub(replacer, text)
 
 
+def _load_source_env_files(sources_dir='/app/sources'):
+    """
+    Load SOURCE_* variables from .env files in the sources directory.
+    These files are written by profile-gated setup services (e.g. oracle-setup).
+    Returns dict of {key: value} pairs.
+    """
+    extra_vars = {}
+    if not os.path.isdir(sources_dir):
+        return extra_vars
+    import glob
+    for env_file in sorted(glob.glob(os.path.join(sources_dir, '*.env'))):
+        try:
+            with open(env_file, 'r') as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or line.startswith('#') or '=' not in line:
+                        continue
+                    key, value = line.split('=', 1)
+                    key = key.strip()
+                    value = value.strip()
+                    if key.startswith('SOURCE_'):
+                        extra_vars[key] = value
+        except Exception as e:
+            print(f"[env] Warning: Could not read {env_file}: {e}")
+    return extra_vars
+
+
 def load_sources_from_env():
     """
     Read all SOURCE_{TYPE}_{NAME} env vars and return as {type: {name: config}} dict.
+    Also reads from /app/sources/*.env files (written by profile-gated services).
     Format: SOURCE_MYSQL_POC_MYSQL={"host":"...","port":3306,...}
     """
     sources = {}
     prefix = 'SOURCE_'
     known_types = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE']
 
-    for key, value in sorted(os.environ.items()):
+    # Merge env vars from OS environment + source config files
+    all_vars = {k: v for k, v in os.environ.items() if k.startswith(prefix)}
+    all_vars.update(_load_source_env_files())
+
+    for key, value in sorted(all_vars.items()):
         if not key.startswith(prefix):
             continue
         remainder = key[len(prefix):]

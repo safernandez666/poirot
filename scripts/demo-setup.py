@@ -381,6 +381,24 @@ def main():
         print("[kafka] ❌ Could not connect after retries")
         errors.append("kafka")
 
+    # Write source configs to shared volume so scanner auto-discovers them
+    sources_dir = '/app/sources'
+    try:
+        os.makedirs(sources_dir, exist_ok=True)
+        lines = []
+        if 'mysql' not in errors:
+            lines.append(f'SOURCE_MYSQL_POC_MYSQL={json.dumps({"host": MYSQL_HOST, "port": MYSQL_PORT, "user": MYSQL_USER, "password": MYSQL_PASSWORD, "database": MYSQL_DATABASE})}')
+        if 's3' not in errors:
+            lines.append(f'SOURCE_S3_POC_BUCKET={json.dumps({"access_key": S3_ACCESS_KEY or "test", "secret_key": S3_SECRET_KEY or "test", "bucket_name": S3_BUCKET, "endpoint_url": S3_ENDPOINT, "region": S3_REGION})}')
+        if 'kafka' not in errors:
+            lines.append(f'SOURCE_KAFKA_DEMO={json.dumps({"bootstrap_servers": KAFKA_SERVERS, "topics": "transactions,employee_data,app_logs", "max_messages": "500", "group_id": "poirot-scanner"})}')
+        if lines:
+            with open(os.path.join(sources_dir, 'demo.env'), 'w') as f:
+                f.write('\n'.join(lines) + '\n')
+            print(f"[sources] ✅ Registered {len(lines)} demo sources in {sources_dir}/demo.env")
+    except Exception as e:
+        print(f"[sources] ⚠️  Could not write source configs: {sanitize(str(e))}")
+
     print("=" * 60)
     if errors:
         print(f"  Setup completed with errors in: {', '.join(errors)}")
