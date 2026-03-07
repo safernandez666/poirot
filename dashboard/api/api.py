@@ -22,6 +22,7 @@ from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv, set_key, unset_key
+from safe_regex import safe_findall, validate_regex
 import os
 
 # Load .env file if it exists
@@ -379,6 +380,20 @@ def _init_db_tables():
                 events TEXT
             )
         ''')
+        # scan_snapshots table — stores alert state after each scan for comparison
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS scan_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scan_id TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                total_alerts INTEGER DEFAULT 0,
+                by_severity TEXT,
+                by_status TEXT,
+                by_source TEXT,
+                alerts_detail TEXT
+            )
+        ''')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_snapshot_scan_id ON scan_snapshots(scan_id)')
         # reports table
         conn.execute('''
             CREATE TABLE IF NOT EXISTS reports (
@@ -941,7 +956,7 @@ def generate_regex():
 
     description = data['description'][:500]
     url = _get_ollama_url()
-    model = _env_get('OLLAMA_MODEL') or 'llama3.2:3b'
+    model = _env_get('OLLAMA_MODEL') or 'phi4-mini'
 
     prompt = f"""You are a regex expert for a data security scanner. Generate a regex pattern to detect the following:
 
@@ -1039,16 +1054,19 @@ def test_regex():
     regex_str = data['regex']
     test_text = data.get('test_text', '')[:10000]
 
-    try:
-        pattern = re.compile(regex_str)
-    except re.error as e:
-        return jsonify({'valid': False, 'error': f'Invalid regex: {e}', 'matches': [], 'match_count': 0})
+    is_safe, error_msg = validate_regex(regex_str)
+    if not is_safe:
+        return jsonify({'valid': False, 'error': f'Unsafe regex: {error_msg}', 'matches': [], 'match_count': 0}), 400
 
-    matches = pattern.findall(test_text)
-    # Flatten tuples from groups
+    try:
+        matches = safe_findall(regex_str, test_text, timeout=5)
+    except TimeoutError:
+        return jsonify({'valid': False, 'error': 'Regex timed out — possible ReDoS pattern', 'matches': [], 'match_count': 0}), 400
+
+    # Flatten match objects to strings
     flat = []
     for m in matches[:50]:
-        flat.append(m if isinstance(m, str) else m[0] if m else '')
+        flat.append(m.group(0) if hasattr(m, 'group') else (m if isinstance(m, str) else m[0] if m else ''))
 
     return jsonify({
         'valid': True,
@@ -1683,6 +1701,42 @@ _scan_lock = threading.Lock()
 _scan_events = {}
 
 
+def _save_scan_snapshot(scan_id):
+    """Save a snapshot of current alerts state after a scan completes."""
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute('PRAGMA journal_mode=WAL')
+    cur = conn.cursor()
+
+    cur.execute('SELECT COUNT(*) FROM alerts')
+    total = cur.fetchone()[0]
+
+    cur.execute('SELECT severity, COUNT(*) as c FROM alerts GROUP BY severity')
+    by_severity = {r['severity']: r['c'] for r in cur.fetchall()}
+
+    cur.execute('SELECT status, COUNT(*) as c FROM alerts GROUP BY status')
+    by_status = {r['status']: r['c'] for r in cur.fetchall()}
+
+    cur.execute('SELECT data_source, COUNT(*) as c FROM alerts GROUP BY data_source')
+    by_source = {r['data_source']: r['c'] for r in cur.fetchall()}
+
+    cur.execute(
+        'SELECT alert_hash, pattern_name, data_source, location, severity, status, count '
+        'FROM alerts ORDER BY severity, data_source'
+    )
+    alerts_detail = [dict(r) for r in cur.fetchall()]
+
+    conn.execute(
+        '''INSERT INTO scan_snapshots (scan_id, total_alerts, by_severity, by_status, by_source, alerts_detail)
+           VALUES (?, ?, ?, ?, ?, ?)''',
+        (scan_id, total, json.dumps(by_severity), json.dumps(by_status),
+         json.dumps(by_source), json.dumps(alerts_detail))
+    )
+    conn.commit()
+    conn.close()
+    print(f"[scan] Snapshot saved for {scan_id}: {total} alerts")
+
+
 def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
     """Run the scanner in a background thread, update _scan_state and DB."""
     global _scan_state, _last_scan_finished_at
@@ -1818,6 +1872,13 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
                 conn.close()
             except Exception as e:
                 print(f"[scan] DB update error: {e}")
+
+            # Save scan snapshot for before/after comparison
+            if final_status == 'completed':
+                try:
+                    _save_scan_snapshot(scan_id)
+                except Exception as e:
+                    print(f"[scan] Snapshot save error: {e}")
 
         with _scan_lock:
             _scan_state['running'] = False
@@ -2182,6 +2243,133 @@ def scanner_history_detail(scan_id):
             'new_findings': row['new_findings'],
             'duration_seconds': row['duration_seconds'],
             'events': json.loads(row['events']) if row['events'] else [],
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+# ==========================================
+# SCAN SNAPSHOTS ENDPOINTS
+# ==========================================
+
+@app.route('/api/scans/snapshots', methods=['GET'])
+@require_auth
+def list_snapshots():
+    """List all scan snapshots (summary only, no alerts_detail)."""
+    try:
+        limit = request.args.get('limit', 50, type=int)
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            'SELECT id, scan_id, created_at, total_alerts, by_severity, by_status, by_source '
+            'FROM scan_snapshots ORDER BY created_at DESC LIMIT ?', (limit,)
+        )
+        snapshots = []
+        for row in cursor.fetchall():
+            snapshots.append({
+                'id': row['id'],
+                'scan_id': row['scan_id'],
+                'created_at': row['created_at'],
+                'total_alerts': row['total_alerts'],
+                'by_severity': json.loads(row['by_severity']) if row['by_severity'] else {},
+                'by_status': json.loads(row['by_status']) if row['by_status'] else {},
+                'by_source': json.loads(row['by_source']) if row['by_source'] else {},
+            })
+        conn.close()
+        return jsonify({'snapshots': snapshots})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/scans/snapshots/<scan_id>', methods=['GET'])
+@require_auth
+def get_snapshot(scan_id):
+    """Get full snapshot detail including all alerts."""
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute('SELECT * FROM scan_snapshots WHERE scan_id = ?', (scan_id,))
+        row = cursor.fetchone()
+        conn.close()
+        if not row:
+            return jsonify({'error': 'Snapshot not found'}), 404
+        return jsonify({
+            'id': row['id'],
+            'scan_id': row['scan_id'],
+            'created_at': row['created_at'],
+            'total_alerts': row['total_alerts'],
+            'by_severity': json.loads(row['by_severity']) if row['by_severity'] else {},
+            'by_status': json.loads(row['by_status']) if row['by_status'] else {},
+            'by_source': json.loads(row['by_source']) if row['by_source'] else {},
+            'alerts': json.loads(row['alerts_detail']) if row['alerts_detail'] else [],
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/scans/compare', methods=['GET'])
+@require_auth
+def compare_snapshots():
+    """Compare two scan snapshots side-by-side. Returns diffs in alerts."""
+    before_id = request.args.get('before')
+    after_id = request.args.get('after')
+    if not before_id or not after_id:
+        return jsonify({'error': 'Both before and after scan_id params are required'}), 400
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        cursor.execute('SELECT * FROM scan_snapshots WHERE scan_id = ?', (before_id,))
+        before_row = cursor.fetchone()
+        cursor.execute('SELECT * FROM scan_snapshots WHERE scan_id = ?', (after_id,))
+        after_row = cursor.fetchone()
+        conn.close()
+
+        if not before_row:
+            return jsonify({'error': f'Snapshot not found for scan {before_id}'}), 404
+        if not after_row:
+            return jsonify({'error': f'Snapshot not found for scan {after_id}'}), 404
+
+        before_alerts = json.loads(before_row['alerts_detail']) if before_row['alerts_detail'] else []
+        after_alerts = json.loads(after_row['alerts_detail']) if after_row['alerts_detail'] else []
+
+        before_hashes = {a['alert_hash'] for a in before_alerts}
+        after_hashes = {a['alert_hash'] for a in after_alerts}
+
+        new_hashes = after_hashes - before_hashes
+        resolved_hashes = before_hashes - after_hashes
+        common_hashes = before_hashes & after_hashes
+
+        new_alerts = [a for a in after_alerts if a['alert_hash'] in new_hashes]
+        resolved_alerts = [a for a in before_alerts if a['alert_hash'] in resolved_hashes]
+
+        before_sev = json.loads(before_row['by_severity']) if before_row['by_severity'] else {}
+        after_sev = json.loads(after_row['by_severity']) if after_row['by_severity'] else {}
+        all_severities = set(list(before_sev.keys()) + list(after_sev.keys()))
+        severity_diff = {s: after_sev.get(s, 0) - before_sev.get(s, 0) for s in all_severities}
+
+        return jsonify({
+            'before': {
+                'scan_id': before_id,
+                'created_at': before_row['created_at'],
+                'total_alerts': before_row['total_alerts'],
+                'by_severity': before_sev,
+            },
+            'after': {
+                'scan_id': after_id,
+                'created_at': after_row['created_at'],
+                'total_alerts': after_row['total_alerts'],
+                'by_severity': after_sev,
+            },
+            'diff': {
+                'total_change': after_row['total_alerts'] - before_row['total_alerts'],
+                'severity_change': severity_diff,
+                'new_count': len(new_alerts),
+                'resolved_count': len(resolved_alerts),
+                'unchanged_count': len(common_hashes),
+            },
+            'new_alerts': new_alerts,
+            'resolved_alerts': resolved_alerts,
         })
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -2587,16 +2775,31 @@ OLLAMA_ENV_MAP = {
 
 
 def _get_ollama_url():
-    """Read the Ollama URL from .env. Never accept URLs from request bodies (SSRF prevention)."""
-    return _env_get('OLLAMA_URL') or 'http://ollama:11434'
+    """Read the Ollama URL from .env."""
+    return _env_get('OLLAMA_URL') or 'http://host.docker.internal:11434'
+
+
+def _resolve_ollama_url():
+    """Get Ollama URL from request body (admin-only) or fall back to .env.
+    Validates the URL to prevent SSRF: only http/https, no file:// etc."""
+    data = request.get_json(silent=True) or {}
+    url = (data.get('url') or '').strip()
+    if url:
+        parsed = urlparse(url)
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+            return None, 'Invalid URL: only http/https allowed'
+        return url.rstrip('/'), None
+    return _get_ollama_url(), None
 
 
 @app.route('/api/ollama/models', methods=['POST'])
 @limiter.limit("30 per minute")
 @require_role('admin')
 def get_ollama_models():
-    """Fetch available models from the configured Ollama server."""
-    url = _get_ollama_url()
+    """Fetch available models from an Ollama server. Accepts optional {url} in body."""
+    url, err = _resolve_ollama_url()
+    if err:
+        return jsonify({'error': err, 'models': []}), 400
     try:
         resp = requests.get(f"{url}/api/tags", timeout=10)
         resp.raise_for_status()
@@ -2610,8 +2813,10 @@ def get_ollama_models():
 @limiter.limit("10 per minute")
 @require_role('admin')
 def test_ollama_connection():
-    """Test connectivity to the configured Ollama server and return available models."""
-    url = _get_ollama_url()
+    """Test connectivity to an Ollama server. Accepts optional {url} in body."""
+    url, err = _resolve_ollama_url()
+    if err:
+        return jsonify({'status': 'error', 'error': err, 'models': []}), 400
     try:
         resp = requests.get(f"{url}/api/tags", timeout=10)
         resp.raise_for_status()
@@ -3463,7 +3668,7 @@ def analyze_report():
 
         # Read Ollama config from .env (same values used by notification_manager)
         ollama_url   = (_env_get('OLLAMA_URL') or 'http://host.docker.internal:11434').rstrip('/')
-        ollama_model = _env_get('OLLAMA_MODEL') or 'llama3.2:3b'
+        ollama_model = _env_get('OLLAMA_MODEL') or 'phi4-mini'
 
         # Build prompt
         stats   = data.get('stats', {})

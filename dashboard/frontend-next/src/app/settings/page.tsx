@@ -638,7 +638,7 @@ export default function SettingsPage() {
   const [savingSSL, setSavingSSL] = useState(false);
 
   // Ollama
-  const [ollamaConfig, setOllamaConfig]   = useState<OllamaConfig>({ enabled: false, url: "http://ollama:11434", model: "llama3.2:3b", ai_confidence_threshold: 0.65 });
+  const [ollamaConfig, setOllamaConfig]   = useState<OllamaConfig>({ enabled: false, url: "http://host.docker.internal:11434", model: "phi4-mini", ai_confidence_threshold: 0.65 });
   const [ollamaModels, setOllamaModels]   = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [savingOllama, setSavingOllama]   = useState(false);
@@ -670,7 +670,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (ollamaData) {
-      setOllamaConfig({ enabled: ollamaData.enabled ?? false, url: ollamaData.url || "http://ollama:11434", model: ollamaData.model || "llama3.2:3b", ai_confidence_threshold: ollamaData.ai_confidence_threshold ?? 0.65 });
+      setOllamaConfig({ enabled: ollamaData.enabled ?? false, url: ollamaData.url || "http://host.docker.internal:11434", model: ollamaData.model || "phi4-mini", ai_confidence_threshold: ollamaData.ai_confidence_threshold ?? 0.65 });
     }
   }, [ollamaData]);
 
@@ -763,7 +763,7 @@ export default function SettingsPage() {
   const handleLoadModels = async () => {
     setLoadingModels(true);
     try {
-      const result = await fetchOllamaModels();
+      const result = await fetchOllamaModels(ollamaConfig.url || undefined);
       setOllamaModels(result.models || []);
       if (result.models?.length > 0) toast.success(`${result.models.length} models found`);
       else toast.warning("No models found on the server");
@@ -952,7 +952,7 @@ export default function SettingsPage() {
                 <div className="space-y-1">
                   <label className="text-xs text-muted-foreground">Ollama server URL</label>
                   <div className="flex gap-2">
-                    <Input type="text" placeholder="http://ollama:11434" value={ollamaConfig.url}
+                    <Input type="text" placeholder="http://host.docker.internal:11434" value={ollamaConfig.url}
                       onChange={(e) => setOllamaConfig((p) => ({ ...p, url: e.target.value }))}
                       className="flex-1 bg-cyber-dark border-cyber-border text-sm h-8" />
                     <Button size="sm" variant="secondary" onClick={handleLoadModels} disabled={loadingModels}
@@ -967,7 +967,7 @@ export default function SettingsPage() {
                       <SelectContent>{ollamaModels.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
                     </Select>
                   ) : (
-                    <Input type="text" placeholder="llama3.2:3b" value={ollamaConfig.model}
+                    <Input type="text" placeholder="phi4-mini" value={ollamaConfig.model}
                       onChange={(e) => setOllamaConfig((p) => ({ ...p, model: e.target.value }))}
                       className="bg-cyber-dark border-cyber-border text-sm h-8" />
                   )}

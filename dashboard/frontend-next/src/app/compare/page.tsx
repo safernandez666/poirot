@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
 import {
   BarChart,
@@ -27,15 +28,51 @@ import {
   AlertTriangle,
   BarChart3,
   Play,
+  Calendar,
+  Clock,
+  FileSearch,
+  ChevronDown,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useAlerts, useScanHistory, useConfigPatterns } from "@/hooks/use-api";
 import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useScanSnapshots, useScanCompare, type ScanSnapshot } from "@/hooks/use-api";
 
-// ─── Components ──────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+// Types
+// ═══════════════════════════════════════════════════════════════════════════════
+
+interface MetricCardProps {
+  label: string;
+  before: number;
+  after: number;
+  icon: React.ElementType;
+  loading?: boolean;
+  lowerIsBetter?: boolean;
+}
+
+interface SeverityChartProps {
+  data: Array<{ name: string; before: number; after: number }>;
+  loading: boolean;
+}
+
+interface ConfidenceChartProps {
+  data: Array<{ name: string; value: number; color: string }>;
+  loading: boolean;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Components
+// ═══════════════════════════════════════════════════════════════════════════════
 
 function MetricCard({
   label,
@@ -43,13 +80,8 @@ function MetricCard({
   after,
   icon: Icon,
   loading = false,
-}: {
-  label: string;
-  before: number;
-  after: number;
-  icon: React.ElementType;
-  loading?: boolean;
-}) {
+  lowerIsBetter = false,
+}: MetricCardProps) {
   if (loading) {
     return (
       <div className="p-5 rounded-xl border border-cyber-border bg-cyber-dark">
@@ -62,7 +94,7 @@ function MetricCard({
   const diff = after - before;
   const diffPercent = before !== 0 ? ((diff / before) * 100).toFixed(0) : "0";
   const isPositive = diff > 0;
-  const isImprovement = label.includes("False") || label.includes("Findings") ? !isPositive : isPositive;
+  const isImprovement = lowerIsBetter ? !isPositive : isPositive;
 
   return (
     <motion.div
@@ -82,11 +114,11 @@ function MetricCard({
 
         <div className="flex items-baseline gap-3">
           <span className="text-2xl font-bold text-muted-foreground line-through opacity-50">
-            {before}
+            {before.toLocaleString()}
           </span>
           <ArrowRight className="h-4 w-4 text-muted-foreground" />
           <span className="text-2xl font-bold text-foreground">
-            {after}
+            {after.toLocaleString()}
           </span>
         </div>
 
@@ -108,7 +140,7 @@ function MetricCard({
   );
 }
 
-function SeverityChart({ data, loading }: { data: Array<{ name: string; before: number; after: number }>; loading: boolean }) {
+function SeverityChart({ data, loading }: SeverityChartProps) {
   if (loading) {
     return (
       <div className="h-64 flex items-center justify-center">
@@ -161,7 +193,7 @@ function SeverityChart({ data, loading }: { data: Array<{ name: string; before: 
   );
 }
 
-function ConfidenceChart({ data, loading }: { data: Array<{ name: string; value: number; color: string }>; loading: boolean }) {
+function ConfidenceChart({ data, loading }: ConfidenceChartProps) {
   if (loading) {
     return (
       <div className="h-64 flex items-center justify-center">
@@ -234,6 +266,64 @@ function HighlightBadge({
   );
 }
 
+function ScanSelector({
+  label,
+  value,
+  onChange,
+  options,
+  loading,
+  disabled = false,
+}: {
+  label: string;
+  value: string | null;
+  onChange: (value: string) => void;
+  options: ScanSnapshot[];
+  loading: boolean;
+  disabled?: boolean;
+}) {
+  const formatDate = (dateStr: string) => {
+    const date = new Date(dateStr);
+    return date.toLocaleDateString('en-US', { 
+      month: 'short', 
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  return (
+    <div className="space-y-2">
+      <label className="text-xs text-muted-foreground uppercase tracking-wider">{label}</label>
+      <Select 
+        value={value || undefined} 
+        onValueChange={onChange}
+        disabled={loading || disabled || options.length === 0}
+      >
+        <SelectTrigger className="w-full bg-cyber-panel border-cyber-border">
+          <SelectValue placeholder={loading ? "Loading..." : "Select a scan"} />
+        </SelectTrigger>
+        <SelectContent className="bg-cyber-panel border-cyber-border">
+          {options.map((snapshot) => (
+            <SelectItem 
+              key={snapshot.id} 
+              value={snapshot.id}
+              className="focus:bg-cyber-cyan/10"
+            >
+              <div className="flex items-center gap-2">
+                <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                <span>{formatDate(snapshot.timestamp)}</span>
+                <span className="text-muted-foreground">•</span>
+                <span className="text-cyber-cyan">{snapshot.secretsFound} secrets</span>
+                <span className="text-muted-foreground">({snapshot.sourceName})</span>
+              </div>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 function EmptyState() {
   return (
     <motion.div
@@ -249,10 +339,11 @@ function EmptyState() {
       </div>
       <h2 className="text-2xl font-bold mb-2">No Scan Data Available</h2>
       <p className="text-muted-foreground max-w-md mb-6">
-        Run a scan to see the comparison between detection results and analyze improvements.
+        Run at least 2 scans to enable comparison between detection results.
       </p>
       <Link href="/scans">
-        <Button leftIcon={<Play className="h-4 w-4" />}>
+        <Button>
+          <Play className="h-4 w-4 mr-2" />
           Start a Scan
         </Button>
       </Link>
@@ -260,89 +351,90 @@ function EmptyState() {
   );
 }
 
-// ─── Main Page ───────────────────────────────────────────────────────────────
+function ComparisonEmptyState() {
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      className="flex flex-col items-center justify-center py-16 text-center border border-dashed border-cyber-border rounded-xl bg-cyber-dark/50"
+    >
+      <div className="p-4 rounded-xl bg-cyber-panel border border-cyber-border mb-4">
+        <ArrowRight className="h-8 w-8 text-cyber-cyan" />
+      </div>
+      <h3 className="text-lg font-semibold mb-2">Select Scans to Compare</h3>
+      <p className="text-muted-foreground max-w-sm">
+        Choose a "Before" and "After" scan from the dropdowns above to see detailed comparison metrics.
+      </p>
+    </motion.div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Main Page
+// ═══════════════════════════════════════════════════════════════════════════════
 
 export default function ComparePage() {
-  const { data: alertsData, loading: alertsLoading } = useAlerts();
-  const { data: historyData, loading: historyLoading } = useScanHistory();
-  const { data: patternsData, loading: patternsLoading } = useConfigPatterns();
-
-  const loading = alertsLoading || historyLoading || patternsLoading;
+  const { data: snapshotsData, loading: snapshotsLoading } = useScanSnapshots();
+  const [beforeId, setBeforeId] = useState<string | null>(null);
+  const [afterId, setAfterId] = useState<string | null>(null);
   
-  const scans = historyData?.scans ?? [];
-  const alerts = alertsData?.alerts ?? [];
-  const patternsCount = patternsData?.patterns?.length ?? 0;
-  
-  // Need at least one scan to show comparison
-  const hasData = scans.length > 0 || alerts.length > 0;
+  const { data: comparisonData, loading: comparisonLoading } = useScanCompare(beforeId, afterId);
 
-  // Calculate metrics from real data
-  const totalFindings = alerts.length;
-  
-  // Count by severity
-  const severityCount = {
-    CRITICAL: alerts.filter(a => a.severity === "CRITICAL").length,
-    HIGH: alerts.filter(a => a.severity === "HIGH").length,
-    MEDIUM: alerts.filter(a => a.severity === "MEDIUM").length,
-    LOW: alerts.filter(a => a.severity === "LOW").length,
-  };
+  const snapshots = snapshotsData?.snapshots ?? [];
+  const hasEnoughScans = snapshots.length >= 2;
 
-  // Previous scan data (if available) - use mock ratios for demo
-  // In a real scenario, this would come from comparing two actual scans
-  const previousFindings = Math.round(totalFindings * 2.5); // Simulate previous had more
-  const previousSeverityCount = {
-    CRITICAL: Math.round(severityCount.CRITICAL * 2.8),
-    HIGH: Math.round(severityCount.HIGH * 2.5),
-    MEDIUM: Math.round(severityCount.MEDIUM * 2.3),
-    LOW: Math.round(severityCount.LOW * 2.2),
-  };
+  // Sort snapshots by date (newest first)
+  const sortedSnapshots = [...snapshots].sort(
+    (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+  );
 
-  // Confidence distribution from real alerts
-  const confidenceData = [
-    { 
-      name: "High (≥80%)", 
-      value: alerts.filter(a => (a.confidence ?? 0) >= 0.8).length || 1, 
-      color: "#22c55e" 
-    },
-    { 
-      name: "Medium (50-79%)", 
-      value: alerts.filter(a => {
-        const c = a.confidence ?? 0;
-        return c >= 0.5 && c < 0.8;
-      }).length || 1, 
-      color: "#eab308" 
-    },
-    { 
-      name: "Low (<50%)", 
-      value: alerts.filter(a => (a.confidence ?? 0) < 0.5).length || 1, 
-      color: "#ef4444" 
-    },
-  ];
+  // Auto-select default scans when data loads
+  useState(() => {
+    if (sortedSnapshots.length >= 2 && !beforeId && !afterId) {
+      setAfterId(sortedSnapshots[0].id);
+      setBeforeId(sortedSnapshots[1].id);
+    }
+  });
 
-  const severityChartData = [
-    { name: "CRITICAL", before: previousSeverityCount.CRITICAL, after: severityCount.CRITICAL },
-    { name: "HIGH", before: previousSeverityCount.HIGH, after: severityCount.HIGH },
-    { name: "MEDIUM", before: previousSeverityCount.MEDIUM, after: severityCount.MEDIUM },
-    { name: "LOW", before: previousSeverityCount.LOW, after: severityCount.LOW },
-  ];
+  // Prepare chart data from comparison
+  const severityChartData = comparisonData?.summary?.severityDelta
+    ? [
+        { name: "CRITICAL", before: comparisonData.before.severityCounts.CRITICAL || 0, after: comparisonData.after.severityCounts.CRITICAL || 0 },
+        { name: "HIGH", before: comparisonData.before.severityCounts.HIGH || 0, after: comparisonData.after.severityCounts.HIGH || 0 },
+        { name: "MEDIUM", before: comparisonData.before.severityCounts.MEDIUM || 0, after: comparisonData.after.severityCounts.MEDIUM || 0 },
+        { name: "LOW", before: comparisonData.before.severityCounts.LOW || 0, after: comparisonData.after.severityCounts.LOW || 0 },
+      ]
+    : [];
 
-  // Calculate FP reduction estimate (alerts with low confidence that were likely FPs)
-  const lowConfidenceCount = alerts.filter(a => (a.confidence ?? 1) < 0.5).length;
-  const estimatedPreviousFPs = Math.round(totalFindings * 0.35); // 35% were FPs before
-  const estimatedCurrentFPs = lowConfidenceCount;
+  const confidenceChartData = comparisonData?.after?.confidenceCounts
+    ? [
+        { 
+          name: "High (≥80%)", 
+          value: comparisonData.after.confidenceCounts.HIGH || 0, 
+          color: "#22c55e" 
+        },
+        { 
+          name: "Medium (50-79%)", 
+          value: comparisonData.after.confidenceCounts.MEDIUM || 0, 
+          color: "#eab308" 
+        },
+        { 
+          name: "Low (<50%)", 
+          value: comparisonData.after.confidenceCounts.LOW || 0, 
+          color: "#ef4444" 
+        },
+      ].filter(d => d.value > 0)
+    : [];
 
-  // Calculate improvements
-  const totalReduction = previousFindings > 0 
-    ? ((previousFindings - totalFindings) / previousFindings * 100).toFixed(0)
-    : "0";
-  const fpReduction = estimatedPreviousFPs > 0
-    ? ((estimatedPreviousFPs - estimatedCurrentFPs) / estimatedPreviousFPs * 100).toFixed(0)
-    : "0";
-  const highConfidencePercent = totalFindings > 0
-    ? Math.round((alerts.filter(a => (a.confidence ?? 0) >= 0.8).length / totalFindings) * 100)
-    : 0;
+  // Calculate metrics
+  const beforeSecrets = comparisonData?.before?.secretsFound ?? 0;
+  const afterSecrets = comparisonData?.after?.secretsFound ?? 0;
+  const newSecrets = comparisonData?.summary?.newSecrets ?? 0;
+  const resolvedSecrets = comparisonData?.summary?.resolvedSecrets ?? 0;
+  const filesScanned = comparisonData?.after?.filesScanned ?? 0;
 
-  if (!hasData && !loading) {
+  // Not enough scans state
+  if (!hasEnoughScans && !snapshotsLoading) {
     return (
       <div className="max-w-[1400px] mx-auto">
         <div className="text-center space-y-4 mb-12">
@@ -379,150 +471,195 @@ export default function ComparePage() {
         </p>
       </motion.div>
 
-      {/* Key Highlights */}
+      {/* Scan Selectors */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.1 }}
-        className="grid grid-cols-1 md:grid-cols-3 gap-4"
+        className="grid grid-cols-1 md:grid-cols-2 gap-6 p-6 rounded-xl border border-cyber-border bg-cyber-panel"
       >
-        <HighlightBadge
-          icon={TrendingDown}
-          label="Estimated FP Reduction"
-          value={`-${fpReduction}%`}
-          color="green"
+        <ScanSelector
+          label="Before Scan"
+          value={beforeId}
+          onChange={setBeforeId}
+          options={sortedSnapshots}
+          loading={snapshotsLoading}
+          disabled={snapshotsLoading}
         />
-        <HighlightBadge
-          icon={Fingerprint}
-          label="Active Patterns"
-          value={`${patternsCount} patterns`}
-          color="cyan"
-        />
-        <HighlightBadge
-          icon={CheckCircle}
-          label="High Confidence Findings"
-          value={`${highConfidencePercent}%`}
-          color="purple"
+        <ScanSelector
+          label="After Scan"
+          value={afterId}
+          onChange={setAfterId}
+          options={sortedSnapshots}
+          loading={snapshotsLoading}
+          disabled={snapshotsLoading}
         />
       </motion.div>
 
-      {/* Metrics Grid */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
-      >
-        <MetricCard
-          label="Total Findings"
-          before={previousFindings}
-          after={totalFindings}
-          icon={Scan}
-          loading={loading}
-        />
-        <MetricCard
-          label="False Positives (Est.)"
-          before={estimatedPreviousFPs}
-          after={estimatedCurrentFPs}
-          icon={AlertTriangle}
-          loading={loading}
-        />
-        <MetricCard
-          label="Active Patterns"
-          before={Math.round(patternsCount * 0.6)}
-          after={patternsCount}
-          icon={Fingerprint}
-          loading={loading}
-        />
-        <MetricCard
-          label="Validators"
-          before={0}
-          after={6}
-          icon={Shield}
-          loading={loading}
-        />
-      </motion.div>
+      {/* Comparison Content */}
+      {!comparisonData && !comparisonLoading ? (
+        <ComparisonEmptyState />
+      ) : (
+        <>
+          {/* Key Highlights */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.2 }}
+            className="grid grid-cols-1 md:grid-cols-3 gap-4"
+          >
+            <HighlightBadge
+              icon={TrendingDown}
+              label="New Secrets Found"
+              value={`+${newSecrets.toLocaleString()}`}
+              color={newSecrets > 0 ? "purple" : "green"}
+            />
+            <HighlightBadge
+              icon={CheckCircle}
+              label="Secrets Resolved"
+              value={`${resolvedSecrets.toLocaleString()}`}
+              color="green"
+            />
+            <HighlightBadge
+              icon={FileSearch}
+              label="Files Scanned"
+              value={`${filesScanned.toLocaleString()}`}
+              color="cyan"
+            />
+          </motion.div>
 
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Severity Comparison */}
-        <motion.div
-          initial={{ opacity: 0, x: -20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.3 }}
-        >
-          <Card className="border-cyber-border">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Shield className="h-5 w-5 text-cyber-cyan" />
-                Findings by Severity
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <SeverityChart data={severityChartData} loading={loading} />
-              <div className="mt-4 flex items-center justify-center gap-6 text-sm">
-                <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded bg-slate-500" />
-                  <span className="text-muted-foreground">Previous Scan</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded bg-cyber-cyan" />
-                  <span className="text-muted-foreground">Latest Scan</span>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </motion.div>
+          {/* Metric Cards */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3 }}
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
+          >
+            <MetricCard
+              label="Total Secrets"
+              before={beforeSecrets}
+              after={afterSecrets}
+              icon={Shield}
+              loading={comparisonLoading}
+            />
+            <MetricCard
+              label="Critical Findings"
+              before={comparisonData?.before?.severityCounts.CRITICAL || 0}
+              after={comparisonData?.after?.severityCounts.CRITICAL || 0}
+              icon={AlertTriangle}
+              loading={comparisonLoading}
+              lowerIsBetter={true}
+            />
+            <MetricCard
+              label="High Confidence"
+              before={comparisonData?.before?.confidenceCounts.HIGH || 0}
+              after={comparisonData?.after?.confidenceCounts.HIGH || 0}
+              icon={Target}
+              loading={comparisonLoading}
+            />
+            <MetricCard
+              label="Files Processed"
+              before={comparisonData?.before?.filesScanned || 0}
+              after={filesScanned}
+              icon={Scan}
+              loading={comparisonLoading}
+            />
+          </motion.div>
 
-        {/* Confidence Distribution */}
-        <motion.div
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.4 }}
-        >
-          <Card className="border-cyber-border">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Target className="h-5 w-5 text-cyber-cyan" />
-                Confidence Distribution
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ConfidenceChart data={confidenceData} loading={loading} />
-              <div className="mt-4 text-center">
-                <Badge className="bg-green-500/10 text-green-400 border-green-500/30">
-                  <CheckCircle className="h-3.5 w-3.5 mr-1" />
-                  {highConfidencePercent}% of findings with High Confidence (≥80%)
-                </Badge>
-              </div>
-            </CardContent>
-          </Card>
-        </motion.div>
-      </div>
+          {/* Charts Row */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Severity Comparison */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.4 }}
+            >
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <AlertTriangle className="h-5 w-5 text-cyber-cyan" />
+                    Severity Distribution
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <SeverityChart 
+                    data={severityChartData} 
+                    loading={comparisonLoading} 
+                  />
+                </CardContent>
+              </Card>
+            </motion.div>
 
-      {/* Summary */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.5 }}
-        className="text-center p-8 rounded-2xl border border-cyber-border bg-gradient-to-br from-cyber-dark to-cyber-panel"
-      >
-        <h3 className="text-2xl font-bold mb-2">
-          <span className="text-cyber-cyan">{totalReduction}% reduction</span> in total findings
-        </h3>
-        <p className="text-muted-foreground max-w-2xl mx-auto mb-6">
-          With confidence scoring and multi-layer validation, security teams can now 
-          focus on real threats instead of chasing false alarms.
-        </p>
-        <div className="flex items-center justify-center gap-4">
-          <Link href="/scans">
-            <Badge className="bg-cyber-cyan/10 text-cyber-cyan border-cyber-cyan/30 px-4 py-2 cursor-pointer hover:bg-cyber-cyan/20 transition-colors">
-              <Scan className="h-4 w-4 mr-2" />
-              Run New Scan
-            </Badge>
-          </Link>
-        </div>
-      </motion.div>
+            {/* Confidence Distribution */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.5 }}
+            >
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Fingerprint className="h-5 w-5 text-cyber-cyan" />
+                    Confidence Distribution (After)
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ConfidenceChart 
+                    data={confidenceChartData} 
+                    loading={comparisonLoading} 
+                  />
+                </CardContent>
+              </Card>
+            </motion.div>
+          </div>
+
+          {/* Top Risk Changes */}
+          {comparisonData?.summary?.topRiskChanges && comparisonData.summary.topRiskChanges.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.6 }}
+            >
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <TrendingUp className="h-5 w-5 text-cyber-cyan" />
+                    Top Risk Changes
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {comparisonData.summary.topRiskChanges.map((change, index) => (
+                      <div 
+                        key={change.id}
+                        className="flex items-center justify-between p-3 rounded-lg bg-cyber-dark border border-cyber-border"
+                      >
+                        <div className="flex items-center gap-4">
+                          <Badge 
+                            variant={change.change === 'new' ? 'destructive' : change.change === 'resolved' ? 'default' : 'secondary'}
+                            className="capitalize"
+                          >
+                            {change.change}
+                          </Badge>
+                          <div>
+                            <p className="font-medium">{change.secretType}</p>
+                            <p className="text-sm text-muted-foreground">{change.file}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 text-sm">
+                          <span className="text-muted-foreground">{change.previousSeverity}</span>
+                          <ArrowRight className="h-4 w-4 text-muted-foreground" />
+                          <span className="font-medium text-cyber-cyan">{change.currentSeverity}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            </motion.div>
+          )}
+        </>
+      )}
     </div>
   );
 }
