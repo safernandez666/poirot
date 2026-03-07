@@ -76,7 +76,7 @@ services:
       - THEHIVE_ENABLED=${THEHIVE_ENABLED:-false}
       - THEHIVE_URL=http://thehive:9000
       - THEHIVE_API_KEY=${THEHIVE_API_KEY:-}
-      - AUTH_ENABLED=${AUTH_ENABLED:-false}
+      - AUTH_ENABLED=${AUTH_ENABLED:-true}
       - KEYCLOAK_URL=http://keycloak:8080
       - KEYCLOAK_REALM=poirot
       - KEYCLOAK_CLIENT_ID=poirot-api
