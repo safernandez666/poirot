@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   BarChart,
@@ -45,7 +45,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useScanSnapshots, useScanCompare, type ScanSnapshot } from "@/hooks/use-api";
+import { useScanSnapshots, useScanCompare, type ScanSnapshot, type ScanCompareResult } from "@/hooks/use-api";
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Types
@@ -304,17 +304,17 @@ function ScanSelector({
         </SelectTrigger>
         <SelectContent className="bg-cyber-panel border-cyber-border">
           {options.map((snapshot) => (
-            <SelectItem 
-              key={snapshot.id} 
-              value={snapshot.id}
+            <SelectItem
+              key={snapshot.scan_id}
+              value={snapshot.scan_id}
               className="focus:bg-cyber-cyan/10"
             >
               <div className="flex items-center gap-2">
                 <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                <span>{formatDate(snapshot.timestamp)}</span>
+                <span>{formatDate(snapshot.created_at)}</span>
                 <span className="text-muted-foreground">•</span>
-                <span className="text-cyber-cyan">{snapshot.secretsFound} secrets</span>
-                <span className="text-muted-foreground">({snapshot.sourceName})</span>
+                <span className="text-cyber-cyan">{snapshot.total_alerts} findings</span>
+                <span className="text-muted-foreground">({Object.keys(snapshot.by_source || {}).join(', ') || 'All'})</span>
               </div>
             </SelectItem>
           ))}
@@ -385,53 +385,54 @@ export default function ComparePage() {
 
   // Sort snapshots by date (newest first)
   const sortedSnapshots = [...snapshots].sort(
-    (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
   );
 
   // Auto-select default scans when data loads
-  useState(() => {
+  useEffect(() => {
     if (sortedSnapshots.length >= 2 && !beforeId && !afterId) {
-      setAfterId(sortedSnapshots[0].id);
-      setBeforeId(sortedSnapshots[1].id);
+      setAfterId(sortedSnapshots[0].scan_id);
+      setBeforeId(sortedSnapshots[1].scan_id);
     }
-  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshotsData]);
 
   // Prepare chart data from comparison
-  const severityChartData = comparisonData?.summary?.severityDelta
+  const severityChartData = comparisonData?.diff?.severity_change
     ? [
-        { name: "CRITICAL", before: comparisonData.before.severityCounts.CRITICAL || 0, after: comparisonData.after.severityCounts.CRITICAL || 0 },
-        { name: "HIGH", before: comparisonData.before.severityCounts.HIGH || 0, after: comparisonData.after.severityCounts.HIGH || 0 },
-        { name: "MEDIUM", before: comparisonData.before.severityCounts.MEDIUM || 0, after: comparisonData.after.severityCounts.MEDIUM || 0 },
-        { name: "LOW", before: comparisonData.before.severityCounts.LOW || 0, after: comparisonData.after.severityCounts.LOW || 0 },
+        { name: "CRITICAL", before: comparisonData.before.by_severity.CRITICAL || 0, after: comparisonData.after.by_severity.CRITICAL || 0 },
+        { name: "HIGH", before: comparisonData.before.by_severity.HIGH || 0, after: comparisonData.after.by_severity.HIGH || 0 },
+        { name: "MEDIUM", before: comparisonData.before.by_severity.MEDIUM || 0, after: comparisonData.after.by_severity.MEDIUM || 0 },
+        { name: "LOW", before: comparisonData.before.by_severity.LOW || 0, after: comparisonData.after.by_severity.LOW || 0 },
       ]
     : [];
 
-  const confidenceChartData = comparisonData?.after?.confidenceCounts
+  // Confidence distribution from severity as proxy (backend doesn't store confidence in snapshots yet)
+  const confidenceChartData = comparisonData?.after?.by_severity
     ? [
-        { 
-          name: "High (≥80%)", 
-          value: comparisonData.after.confidenceCounts.HIGH || 0, 
-          color: "#22c55e" 
+        {
+          name: "Critical + High",
+          value: (comparisonData.after.by_severity.CRITICAL || 0) + (comparisonData.after.by_severity.HIGH || 0),
+          color: "#ef4444"
         },
-        { 
-          name: "Medium (50-79%)", 
-          value: comparisonData.after.confidenceCounts.MEDIUM || 0, 
-          color: "#eab308" 
+        {
+          name: "Medium",
+          value: comparisonData.after.by_severity.MEDIUM || 0,
+          color: "#eab308"
         },
-        { 
-          name: "Low (<50%)", 
-          value: comparisonData.after.confidenceCounts.LOW || 0, 
-          color: "#ef4444" 
+        {
+          name: "Low",
+          value: comparisonData.after.by_severity.LOW || 0,
+          color: "#22c55e"
         },
       ].filter(d => d.value > 0)
     : [];
 
   // Calculate metrics
-  const beforeSecrets = comparisonData?.before?.secretsFound ?? 0;
-  const afterSecrets = comparisonData?.after?.secretsFound ?? 0;
-  const newSecrets = comparisonData?.summary?.newSecrets ?? 0;
-  const resolvedSecrets = comparisonData?.summary?.resolvedSecrets ?? 0;
-  const filesScanned = comparisonData?.after?.filesScanned ?? 0;
+  const beforeSecrets = comparisonData?.before?.total_alerts ?? 0;
+  const afterSecrets = comparisonData?.after?.total_alerts ?? 0;
+  const newSecrets = comparisonData?.diff?.new_count ?? 0;
+  const resolvedSecrets = comparisonData?.diff?.resolved_count ?? 0;
 
   // Not enough scans state
   if (!hasEnoughScans && !snapshotsLoading) {
@@ -522,8 +523,8 @@ export default function ComparePage() {
             />
             <HighlightBadge
               icon={FileSearch}
-              label="Files Scanned"
-              value={`${filesScanned.toLocaleString()}`}
+              label="Unchanged"
+              value={`${(comparisonData?.diff?.unchanged_count ?? 0).toLocaleString()}`}
               color="cyan"
             />
           </motion.div>
@@ -544,23 +545,24 @@ export default function ComparePage() {
             />
             <MetricCard
               label="Critical Findings"
-              before={comparisonData?.before?.severityCounts.CRITICAL || 0}
-              after={comparisonData?.after?.severityCounts.CRITICAL || 0}
+              before={comparisonData?.before?.by_severity?.CRITICAL || 0}
+              after={comparisonData?.after?.by_severity?.CRITICAL || 0}
               icon={AlertTriangle}
               loading={comparisonLoading}
               lowerIsBetter={true}
             />
             <MetricCard
-              label="High Confidence"
-              before={comparisonData?.before?.confidenceCounts.HIGH || 0}
-              after={comparisonData?.after?.confidenceCounts.HIGH || 0}
+              label="High Findings"
+              before={comparisonData?.before?.by_severity?.HIGH || 0}
+              after={comparisonData?.after?.by_severity?.HIGH || 0}
               icon={Target}
               loading={comparisonLoading}
+              lowerIsBetter={true}
             />
             <MetricCard
-              label="Files Processed"
-              before={comparisonData?.before?.filesScanned || 0}
-              after={filesScanned}
+              label="New Findings"
+              before={0}
+              after={newSecrets}
               icon={Scan}
               loading={comparisonLoading}
             />
@@ -614,7 +616,7 @@ export default function ComparePage() {
           </div>
 
           {/* Top Risk Changes */}
-          {comparisonData?.summary?.topRiskChanges && comparisonData.summary.topRiskChanges.length > 0 && (
+          {comparisonData && (comparisonData.new_alerts.length > 0 || comparisonData.resolved_alerts.length > 0) && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -624,32 +626,34 @@ export default function ComparePage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <TrendingUp className="h-5 w-5 text-cyber-cyan" />
-                    Top Risk Changes
+                    Alert Changes
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-3">
-                    {comparisonData.summary.topRiskChanges.map((change, index) => (
-                      <div 
-                        key={change.id}
+                    {[
+                      ...comparisonData.new_alerts.slice(0, 10).map(a => ({ ...a, change: 'new' as const })),
+                      ...comparisonData.resolved_alerts.slice(0, 10).map(a => ({ ...a, change: 'resolved' as const })),
+                    ].map((alert) => (
+                      <div
+                        key={alert.alert_hash}
                         className="flex items-center justify-between p-3 rounded-lg bg-cyber-dark border border-cyber-border"
                       >
                         <div className="flex items-center gap-4">
-                          <Badge 
-                            variant={change.change === 'new' ? 'destructive' : change.change === 'resolved' ? 'default' : 'secondary'}
+                          <Badge
+                            variant={alert.change === 'new' ? 'destructive' : 'default'}
                             className="capitalize"
                           >
-                            {change.change}
+                            {alert.change}
                           </Badge>
                           <div>
-                            <p className="font-medium">{change.secretType}</p>
-                            <p className="text-sm text-muted-foreground">{change.file}</p>
+                            <p className="font-medium">{alert.pattern_name}</p>
+                            <p className="text-sm text-muted-foreground">{alert.location}</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 text-sm">
-                          <span className="text-muted-foreground">{change.previousSeverity}</span>
-                          <ArrowRight className="h-4 w-4 text-muted-foreground" />
-                          <span className="font-medium text-cyber-cyan">{change.currentSeverity}</span>
+                          <Badge variant="secondary">{alert.severity}</Badge>
+                          <span className="text-muted-foreground">{alert.data_source}</span>
                         </div>
                       </div>
                     ))}

@@ -455,6 +455,52 @@ export async function editSource(type: string, name: string, config: Record<stri
   });
 }
 
+// Scan Snapshots
+export interface ScanSnapshot {
+  id: number;
+  scan_id: string;
+  created_at: string;
+  total_alerts: number;
+  by_severity: Record<string, number>;
+  by_status: Record<string, number>;
+  by_source: Record<string, number>;
+}
+
+export interface ScanCompareResult {
+  before: {
+    scan_id: string;
+    created_at: string;
+    total_alerts: number;
+    by_severity: Record<string, number>;
+  };
+  after: {
+    scan_id: string;
+    created_at: string;
+    total_alerts: number;
+    by_severity: Record<string, number>;
+  };
+  diff: {
+    total_change: number;
+    severity_change: Record<string, number>;
+    new_count: number;
+    resolved_count: number;
+    unchanged_count: number;
+  };
+  new_alerts: Array<{ alert_hash: string; pattern_name: string; data_source: string; location: string; severity: string; status: string; count: number }>;
+  resolved_alerts: Array<{ alert_hash: string; pattern_name: string; data_source: string; location: string; severity: string; status: string; count: number }>;
+}
+
+export function useScanSnapshots() {
+  return useApi<{ snapshots: ScanSnapshot[] }>(`${API_BASE}/scans/snapshots`);
+}
+
+export function useScanCompare(beforeId: string | null, afterId: string | null) {
+  const url = beforeId && afterId
+    ? `${API_BASE}/scans/compare?before=${encodeURIComponent(beforeId)}&after=${encodeURIComponent(afterId)}`
+    : null;
+  return useApi<ScanCompareResult>(url);
+}
+
 export async function generateAiAnalysis(params: {
   type: string;
   dateRange: string;
