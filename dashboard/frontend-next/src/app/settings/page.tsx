@@ -993,22 +993,20 @@ export default function SettingsPage() {
 
         {/* ── NOTIFICATIONS (with expand/collapse) ── */}
         {activeTab === "notifications" && (
-          <motion.div key="notifications" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {(["smtp", "slack", "teams", "webhook"] as const).map((key) => (
-                <NotificationCard
-                  key={key}
-                  channelKey={key}
-                  channel={localChannels[key] ?? getDefaultChannel(key)}
-                  statusInfo={statusData?.channels?.[key === "smtp" ? "email" : key]}
-                  onToggle={() => handleToggleNotification(key)}
-                  onSave={handleSaveNotification}
-                  onTest={handleTestNotification}
-                  saving={savingChannel === key}
-                  testing={testingChannel === key}
-                />
-              ))}
-            </div>
+          <motion.div key="notifications" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-4">
+            {(["smtp", "slack", "teams", "webhook"] as const).map((key) => (
+              <NotificationCard
+                key={key}
+                channelKey={key}
+                channel={localChannels[key] ?? getDefaultChannel(key)}
+                statusInfo={statusData?.channels?.[key === "smtp" ? "email" : key]}
+                onToggle={() => handleToggleNotification(key)}
+                onSave={handleSaveNotification}
+                onTest={handleTestNotification}
+                saving={savingChannel === key}
+                testing={testingChannel === key}
+              />
+            ))}
           </motion.div>
         )}
 
