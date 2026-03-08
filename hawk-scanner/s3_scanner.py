@@ -27,6 +27,28 @@ _SCANNABLE_EXTENSIONS = {
 }
 
 _MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+_ETAG_CACHE_DIR = os.environ.get('ETAG_CACHE_DIR', '/app/data')
+_ETAG_CACHE_FILE = 's3_etag_cache.json'
+
+
+def _etag_cache_path():
+    return os.path.join(_ETAG_CACHE_DIR, _ETAG_CACHE_FILE)
+
+
+def _load_etag_cache():
+    """Load ETag cache from disk. Returns {bucket: {key: etag}}."""
+    try:
+        with open(_etag_cache_path()) as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_etag_cache(cache):
+    """Persist ETag cache to disk."""
+    os.makedirs(_ETAG_CACHE_DIR, exist_ok=True)
+    with open(_etag_cache_path(), 'w') as f:
+        json.dump(cache, f)
 
 
 def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None) -> list:
@@ -44,6 +66,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     endpoint_url = config.get('endpoint_url')
     region = config.get('region_name', config.get('aws_region', 'us-east-1'))
     auth_method = config.get('auth_method', 'access_key')  # 'access_key' | 'iam_role'
+    force_scan = config.get('force_scan', False)  # skip ETag cache when True
 
     if not bucket_name:
         print(f"  [s3] Missing required config (bucket_name) for {source_name or 'unknown'}")
@@ -88,6 +111,12 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     findings = []
     scanned = 0
     skipped = 0
+    cached = 0
+
+    # Load ETag cache for this bucket
+    etag_cache = _load_etag_cache()
+    bucket_cache = etag_cache.get(bucket_name, {}) if not force_scan else {}
+    new_etags = {}  # keys scanned this run
 
     def _download_and_scan(key, ext):
         """Download and scan a single S3 object. Thread-safe."""
@@ -124,12 +153,13 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 pass
 
     try:
-        # Collect scannable objects first
+        # Collect scannable objects first, skip unchanged (same ETag)
         scannable = []
         for page in paginator.paginate(Bucket=bucket_name):
             for obj in page.get('Contents', []):
                 key = obj['Key']
                 size = obj.get('Size', 0)
+                etag = obj.get('ETag', '')
                 ext = os.path.splitext(key)[1].lower()
                 if ext and ext not in _SCANNABLE_EXTENSIONS:
                     skipped += 1
@@ -137,25 +167,43 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 if size > _MAX_FILE_SIZE:
                     skipped += 1
                     continue
-                scannable.append((key, ext))
+                # ETag cache: skip if unchanged since last scan
+                if not force_scan and etag and bucket_cache.get(key) == etag:
+                    cached += 1
+                    new_etags[key] = etag  # keep in cache
+                    continue
+                scannable.append((key, ext, etag))
 
         # Download and scan in parallel
         max_workers = min(5, len(scannable)) if scannable else 1
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            futures = {pool.submit(_download_and_scan, key, ext): key for key, ext in scannable}
+            futures = {pool.submit(_download_and_scan, key, ext): (key, etag) for key, ext, etag in scannable}
             for future in as_completed(futures):
                 try:
                     file_findings = future.result()
                     findings.extend(file_findings)
                     scanned += 1
+                    # Update ETag cache for scanned file
+                    fkey, fetag = futures[future]
+                    if fetag:
+                        new_etags[fkey] = fetag
                 except Exception as e:
                     print(f"  [s3] Error: {sanitize(str(e))}")
+
+        # Persist updated ETag cache
+        if new_etags:
+            etag_cache[bucket_name] = new_etags
+            try:
+                _save_etag_cache(etag_cache)
+            except Exception as e:
+                print(f"  [s3] Warning: could not save ETag cache: {sanitize(str(e))}")
 
     except Exception as e:
         print(f"  [s3] Error listing bucket {bucket_name}: {sanitize(str(e))}")
         return findings
 
-    print(f"  [s3] {bucket_name}: scanned {scanned} files, skipped {skipped}, found {len(findings)} matches")
+    cache_msg = f", {cached} cached (unchanged)" if cached else ""
+    print(f"  [s3] {bucket_name}: scanned {scanned} files, skipped {skipped}{cache_msg}, found {len(findings)} matches")
 
     if output_file:
         with open(output_file, 'w') as f:

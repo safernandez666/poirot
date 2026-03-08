@@ -1017,7 +1017,7 @@ export default function SettingsPage() {
               statusInfo={
                 aiProvider === "openrouter"
                   ? openrouterStatus ? { status: openrouterStatus.status === "connected" ? "connected" : "error", enabled: true, message: openrouterStatus.message } : undefined
-                  : ollamaStatus ?? (ollamaConfig.enabled ? { status: "warning", enabled: true, message: "Click Load Models to test" } : undefined)
+                  : ollamaStatus ?? (ollamaConfig.enabled && !ollamaTestedRef.current ? { status: "warning", enabled: true, message: "Click Load Models to test" } : undefined)
               }
               onToggle={() => setOllamaConfig((p) => ({ ...p, enabled: !p.enabled }))}
             >

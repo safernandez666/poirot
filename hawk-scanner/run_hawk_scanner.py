@@ -8,6 +8,7 @@ import yaml
 import re as regex_module
 import argparse
 import threading
+import queue
 import time
 from datetime import datetime
 from collections import Counter
@@ -620,9 +621,61 @@ if __name__ == "__main__":
     })
 
     # 1. SCAN - run hawk_scanner per source (in parallel)
+    #    AI classification starts streaming as soon as first source completes
     scan_results = {}
     any_success = False
     stopped_by_user = False
+
+    # --- Streaming AI classification setup ---
+    # Queue for findings to classify; AI worker starts before scanning
+    ai_queue = queue.Queue()
+    ai_state = {'classified': 0}  # mutable container for thread-safe counter
+    ai_lock = threading.Lock()
+
+    def _ai_classify_worker():
+        """Background worker that classifies findings as they arrive via queue."""
+        from ai_classifier import classify_findings, is_available, _get_config, AI_BATCH_SIZE
+        import os as _os
+
+        cfg = _get_config()
+        if not cfg['enabled'] or not is_available(cfg):
+            # Drain the queue without classifying
+            while True:
+                item = ai_queue.get()
+                if item is None:
+                    break
+            return
+
+        batch_size = int(_os.environ.get('AI_BATCH_SIZE', str(AI_BATCH_SIZE)))
+        threshold = cfg['threshold']
+        pending = []
+
+        while True:
+            item = ai_queue.get()
+            if item is None:
+                # Sentinel: no more findings coming
+                break
+            # item is a list of findings from one source
+            low_conf = [f for f in item if f.get('confidence', 0.5) < threshold]
+            pending.extend(low_conf)
+
+            # Classify in batches whenever we have enough
+            while len(pending) >= batch_size:
+                batch = pending[:batch_size]
+                pending = pending[batch_size:]
+                count = classify_findings(batch)
+                with ai_lock:
+                    ai_state['classified'] += count
+
+        # Classify remaining findings
+        if pending:
+            count = classify_findings(pending)
+            with ai_lock:
+                ai_classified_count += count
+
+    # Start AI worker thread (it blocks on queue.get until findings arrive)
+    ai_thread = threading.Thread(target=_ai_classify_worker, daemon=True)
+    ai_thread.start()
 
     def _scan_one(source_type):
         output_file = f"{RESULTS_DIR}/{source_type}_{timestamp}.json"
@@ -636,15 +689,26 @@ if __name__ == "__main__":
             if scanner_state.is_stop_requested():
                 stopped_by_user = True
                 print("🛑 Stop requested, waiting for pending tasks...")
-                # Cancel remaining futures
                 for f in futures:
                     f.cancel()
                 break
-            
+
             src, out, ok = fut.result()
             if ok:
                 scan_results[src] = out
                 any_success = True
+                # Feed completed source's findings to AI worker immediately
+                if not stopped_by_user:
+                    try:
+                        with open(out, 'r') as _f:
+                            source_findings = json.load(_f)
+                        if isinstance(source_findings, list) and source_findings:
+                            ai_queue.put(source_findings)
+                    except Exception:
+                        pass
+
+    # Signal AI worker: no more findings
+    ai_queue.put(None)
 
     # Si se detuvo por el usuario, marcar como stopped
     if stopped_by_user:
@@ -653,12 +717,13 @@ if __name__ == "__main__":
         print("\n🛑 Scan stopped by user")
     elif any_success:
         scanner_state.mark_completed()
-    
+
     # Si no hubo éxito y no fue detenido por usuario, es error
     if not any_success and not stopped_by_user:
         scanner_state.mark_error()
         emit_event({"type": "error", "message": "No scans succeeded"})
         emit_event({"type": "done", "status": "failed"})
+        ai_thread.join(timeout=5)
         print("\n❌ No scans succeeded")
         sys.exit(1)
 
@@ -666,20 +731,23 @@ if __name__ == "__main__":
     if any_success:
         results = consolidate_results(scan_results, consolidated_output)
 
-        # 1.5. AI CLASSIFICATION — review low-confidence findings with Ollama
+        # Wait for AI classification to finish (it's been running in parallel with scanning)
         if not stopped_by_user:
-            from ai_classifier import classify_findings, is_available
-            if is_available():
-                print(f"\n{'='*70}")
-                print("🤖 AI Classification (Ollama)...")
-                print(f"{'='*70}")
-                ai_count = classify_findings(results)
-                if ai_count > 0:
-                    emit_event({
-                        "type": "ai_classify",
-                        "classified": ai_count,
-                        "timestamp": datetime.now().isoformat()
-                    })
+            print(f"\n{'='*70}")
+            print("🤖 AI Classification (streaming — overlapped with scan)...")
+            print(f"{'='*70}")
+            ai_thread.join(timeout=300)  # wait up to 5 min
+            with ai_lock:
+                ai_count = ai_state['classified']
+            if ai_count > 0:
+                emit_event({
+                    "type": "ai_classify",
+                    "classified": ai_count,
+                    "timestamp": datetime.now().isoformat()
+                })
+            print(f"  [ai] Streaming classification complete: {ai_count} findings classified")
+        else:
+            ai_thread.join(timeout=5)
 
         # 2. TRACKING (grouped by hash)
         print(f"\n{'='*70}")

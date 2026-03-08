@@ -7,6 +7,7 @@ Tails the last N messages from each topic/partition and applies fingerprint patt
 
 import json
 import re
+import hashlib
 from datetime import datetime
 from scanner_base import load_patterns
 from safe_regex import safe_findall
@@ -144,6 +145,8 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
 
                 topic_findings = {}  # (topic, pattern_name) → finding
 
+                seen_hashes = set()  # deduplicate messages within this topic
+
                 for partition in partitions:
                     tp = TopicPartition(topic, partition)
                     consumer.assign([tp])
@@ -159,8 +162,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                         tail_msgs.append(_msg)
 
                     for msg in tail_msgs:
-                        if False:
-                            break
+                        # Deduplicate: skip messages with identical content
+                        msg_hash = hashlib.md5(msg.value).hexdigest()
+                        if msg_hash in seen_hashes:
+                            continue
+                        seen_hashes.add(msg_hash)
 
                         # Decode value
                         try:

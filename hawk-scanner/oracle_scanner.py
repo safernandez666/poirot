@@ -8,6 +8,7 @@ given schema, scans every scannable column for sensitive-data patterns.
 
 import json
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from scanner_base import load_patterns, scan_text, build_finding
 from log_sanitizer import sanitize
 
@@ -79,18 +80,31 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
         tables = [row[0] for row in cursor.fetchall()]
         print(f"  [oracle] Found {len(tables)} tables in schema {schema}")
 
+        # Gather table metadata (columns, types) on main connection
+        table_meta = {}
         for table in tables:
-            # Get scannable columns (VARCHAR2, NVARCHAR2, CHAR, NCHAR, CLOB)
             cursor.execute(
-                """SELECT column_name FROM all_tab_columns
+                """SELECT column_name, data_type FROM all_tab_columns
                    WHERE owner = :sch AND table_name = :tbl
                    AND data_type IN ('VARCHAR2','NVARCHAR2','CHAR','NCHAR','CLOB','VARCHAR')
                    ORDER BY column_id""",
                 sch=schema, tbl=table
             )
-            columns = [row[0] for row in cursor.fetchall()]
-            if not columns:
-                continue
+            col_info = cursor.fetchall()
+            if col_info:
+                table_meta[table] = col_info  # list of (col_name, data_type)
+
+        cursor.close()
+        conn.close()
+
+        # Connection params for per-thread connections
+        conn_kwargs = dict(user=user, password=password, dsn=dsn)
+
+        def _scan_table(table, col_info):
+            """Scan a single table in its own connection. Thread-safe."""
+            columns = [row[0] for row in col_info]
+            col_types = {row[0]: row[1] for row in col_info}
+            table_findings = []
 
             _emit({
                 'type': 'scan_progress',
@@ -99,18 +113,6 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 'timestamp': datetime.now().isoformat(),
             })
 
-            # Build SELECT — CLOB columns need TO_CHAR() conversion
-            cursor.execute(
-                """SELECT column_name, data_type FROM all_tab_columns
-                   WHERE owner = :sch AND table_name = :tbl
-                   AND column_name IN ({})
-                   ORDER BY column_id""".format(
-                    ','.join(f"'{c}'" for c in columns)
-                ),
-                sch=schema, tbl=table
-            )
-            col_types = {row[0]: row[1] for row in cursor.fetchall()}
-
             select_cols = []
             for col in columns:
                 if col_types.get(col) in ('CLOB', 'NCLOB'):
@@ -118,21 +120,24 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 else:
                     select_cols.append(f'"{col}"')
 
+            tconn = oracledb.connect(**conn_kwargs)
+            tcursor = tconn.cursor()
             try:
                 if limit_rows > 0:
                     query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}" FETCH FIRST {limit_rows} ROWS ONLY'
                 else:
                     query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}"'
-                cursor.execute(query)
-                cursor.arraysize = batch_size
+                tcursor.execute(query)
+                tcursor.arraysize = batch_size
             except Exception as tbl_err:
                 print(f"  [oracle]   Skip {table}: {tbl_err}")
-                continue
+                tcursor.close()
+                tconn.close()
+                return table_findings
 
-            # Scan in chunks to avoid OOM on large tables
             rows_scanned = 0
             while True:
-                rows = cursor.fetchmany(batch_size)
+                rows = tcursor.fetchmany(batch_size)
                 if not rows:
                     break
                 rows_scanned += len(rows)
@@ -144,7 +149,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                         hits = scan_text(text, patterns, context={'column_name': col_name})
                         for hit in hits:
                             location = f'{schema}.{table}.{col_name}'
-                            all_findings.append(build_finding(
+                            table_findings.append(build_finding(
                                 'oracle', hit,
                                 source_name=source_name,
                                 schema=schema,
@@ -152,16 +157,29 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                                 column=col_name,
                                 location=location,
                             ))
-                # Emit progress per batch for Live Monitor
-                _emit({
-                    'type': 'scan_progress',
-                    'source': f'oracle:{src_label}',
-                    'message': f'{table}: scanned {rows_scanned} rows',
-                    'timestamp': datetime.now().isoformat(),
-                })
+            _emit({
+                'type': 'scan_progress',
+                'source': f'oracle:{src_label}',
+                'message': f'{table}: scanned {rows_scanned} rows',
+                'timestamp': datetime.now().isoformat(),
+            })
+            tcursor.close()
+            tconn.close()
+            return table_findings
 
-        cursor.close()
-        conn.close()
+        # Scan tables in parallel (each thread gets its own connection)
+        max_workers = min(4, len(table_meta)) if table_meta else 1
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = {
+                pool.submit(_scan_table, tbl, cols): tbl
+                for tbl, cols in table_meta.items()
+            }
+            for future in as_completed(futures):
+                try:
+                    all_findings.extend(future.result())
+                except Exception as e:
+                    tbl = futures[future]
+                    print(f"  [oracle]   Error scanning {tbl}: {sanitize(str(e))}")
 
     except oracledb.DatabaseError as db_err:
         print(f"  [oracle] Database error: {sanitize(str(db_err))}")

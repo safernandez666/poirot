@@ -222,7 +222,9 @@ export function SourcesTreemapCard({
   loading?: boolean;
 }) {
   // Defer rendering until data arrives to avoid flicker
-  const isReady = !loading && bySource !== undefined;
+  // Also wait until we have actual data (not just empty object) to prevent double-render
+  const hasData = bySource !== undefined && Object.keys(bySource).length > 0;
+  const isReady = !loading && hasData;
 
   const data: SourceData[] = isReady
     ? Object.entries(bySource!).map(([name, count]) => ({
