@@ -502,6 +502,7 @@ export interface ScanSnapshot {
   by_severity: Record<string, number>;
   by_status: Record<string, number>;
   by_source: Record<string, number>;
+  sources_scanned?: string;
 }
 
 export interface ScanCompareResult {

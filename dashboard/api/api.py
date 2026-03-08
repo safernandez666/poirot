@@ -390,10 +390,16 @@ def _init_db_tables():
                 by_severity TEXT,
                 by_status TEXT,
                 by_source TEXT,
-                alerts_detail TEXT
+                alerts_detail TEXT,
+                sources_scanned TEXT DEFAULT ''
             )
         ''')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_snapshot_scan_id ON scan_snapshots(scan_id)')
+        # Migration: add sources_scanned column if missing (existing DBs)
+        try:
+            conn.execute("ALTER TABLE scan_snapshots ADD COLUMN sources_scanned TEXT DEFAULT ''")
+        except Exception:
+            pass  # column already exists
         # reports table
         conn.execute('''
             CREATE TABLE IF NOT EXISTS reports (
@@ -1732,15 +1738,41 @@ def _save_scan_snapshot(scan_id):
     )
     alerts_detail = [dict(r) for r in cur.fetchall()]
 
+    # Look up which sources were scanned from scan_runs
+    sources_scanned = ''
+    try:
+        cur.execute('SELECT sources FROM scan_runs WHERE scan_id = ?', (scan_id,))
+        run_row = cur.fetchone()
+        if run_row and run_row['sources']:
+            raw = json.loads(run_row['sources'])
+            if isinstance(raw, dict):
+                selected = raw.get('selected') or {}
+                types = raw.get('types') or []
+                if selected:
+                    labels = []
+                    for stype, names in selected.items():
+                        if isinstance(names, list):
+                            for n in names:
+                                labels.append(f"{stype}:{n}")
+                    sources_scanned = ', '.join(labels) if labels else ', '.join(types)
+                else:
+                    sources_scanned = ', '.join(types) if types else 'all sources'
+            elif isinstance(raw, list):
+                sources_scanned = ', '.join(raw) if raw else 'all sources'
+            else:
+                sources_scanned = 'all sources'
+    except Exception:
+        sources_scanned = 'all sources'
+
     conn.execute(
-        '''INSERT INTO scan_snapshots (scan_id, total_alerts, by_severity, by_status, by_source, alerts_detail)
-           VALUES (?, ?, ?, ?, ?, ?)''',
+        '''INSERT INTO scan_snapshots (scan_id, total_alerts, by_severity, by_status, by_source, alerts_detail, sources_scanned)
+           VALUES (?, ?, ?, ?, ?, ?, ?)''',
         (scan_id, total, json.dumps(by_severity), json.dumps(by_status),
-         json.dumps(by_source), json.dumps(alerts_detail))
+         json.dumps(by_source), json.dumps(alerts_detail), sources_scanned)
     )
     conn.commit()
     conn.close()
-    print(f"[scan] Snapshot saved for {scan_id}: {total} alerts")
+    print(f"[scan] Snapshot saved for {scan_id}: {total} alerts ({sources_scanned})")
 
 
 def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
@@ -2293,7 +2325,7 @@ def list_snapshots():
         conn = get_db_connection()
         cursor = conn.cursor()
         cursor.execute(
-            'SELECT id, scan_id, created_at, total_alerts, by_severity, by_status, by_source '
+            'SELECT id, scan_id, created_at, total_alerts, by_severity, by_status, by_source, sources_scanned '
             'FROM scan_snapshots ORDER BY created_at DESC LIMIT ?', (limit,)
         )
         snapshots = []
@@ -2306,6 +2338,7 @@ def list_snapshots():
                 'by_severity': json.loads(row['by_severity']) if row['by_severity'] else {},
                 'by_status': json.loads(row['by_status']) if row['by_status'] else {},
                 'by_source': json.loads(row['by_source']) if row['by_source'] else {},
+                'sources_scanned': row['sources_scanned'] if 'sources_scanned' in row.keys() else '',
             })
         conn.close()
         return jsonify({'snapshots': snapshots})

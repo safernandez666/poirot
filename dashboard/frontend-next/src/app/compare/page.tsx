@@ -283,19 +283,28 @@ function ScanSelector({
 }) {
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
-    return date.toLocaleDateString('en-US', { 
-      month: 'short', 
+    return date.toLocaleDateString('en-US', {
+      month: 'short',
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit'
     });
   };
 
+  const getSourceLabel = (snapshot: ScanSnapshot) => {
+    // Prefer sources_scanned (explicit from scan run), fall back to by_source keys
+    if (snapshot.sources_scanned) {
+      return snapshot.sources_scanned;
+    }
+    const sourceKeys = Object.keys(snapshot.by_source || {});
+    return sourceKeys.length > 0 ? sourceKeys.join(', ') : 'all sources';
+  };
+
   return (
     <div className="space-y-2">
       <label className="text-xs text-muted-foreground uppercase tracking-wider">{label}</label>
-      <Select 
-        value={value || undefined} 
+      <Select
+        value={value || undefined}
         onValueChange={onChange}
         disabled={loading || disabled || options.length === 0}
       >
@@ -310,11 +319,12 @@ function ScanSelector({
               className="focus:bg-cyber-cyan/10"
             >
               <div className="flex items-center gap-2">
-                <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                <Calendar className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                <span className="font-medium">{getSourceLabel(snapshot)}</span>
+                <span className="text-muted-foreground">—</span>
                 <span>{formatDate(snapshot.created_at)}</span>
-                <span className="text-muted-foreground">•</span>
+                <span className="text-muted-foreground">—</span>
                 <span className="text-cyber-cyan">{snapshot.total_alerts} findings</span>
-                <span className="text-muted-foreground">({Object.keys(snapshot.by_source || {}).join(', ') || 'All'})</span>
               </div>
             </SelectItem>
           ))}
