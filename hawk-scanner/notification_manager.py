@@ -156,6 +156,7 @@ class NotificationManager:
             'total_findings': 10,
             'by_severity': {'CRITICAL': 2, 'HIGH': 3, 'MEDIUM': 4, 'LOW': 1},
             'by_pattern': {'Private Key': 5, 'SSN': 3, 'Email Address': 2},
+            'duration_seconds': 154.3,
         }
         fake_stats = {
             'critical_pending': 2,
@@ -201,6 +202,22 @@ class NotificationManager:
                 return True
         return False
 
+    @staticmethod
+    def _format_duration(seconds):
+        """Format seconds into human-readable duration (e.g. '2m 34s')."""
+        if seconds is None:
+            return None
+        seconds = round(seconds)
+        if seconds < 60:
+            return f"{seconds}s"
+        minutes = seconds // 60
+        secs = seconds % 60
+        if minutes < 60:
+            return f"{minutes}m {secs}s" if secs else f"{minutes}m"
+        hours = minutes // 60
+        mins = minutes % 60
+        return f"{hours}h {mins}m" if mins else f"{hours}h"
+
     def _build_text(self, summary, stats, new_alerts):
         by_sev = summary.get('by_severity', {})
         sev_parts = []
@@ -212,14 +229,19 @@ class NotificationManager:
         new_count = len(new_alerts) if new_alerts else 0
         reopened = stats.get('reopened_alerts', 0)
         critical_pending = stats.get('critical_pending', 0)
+        duration = summary.get('duration_seconds')
 
         top_patterns = sorted(
             summary.get('by_pattern', {}).items(),
             key=lambda x: x[1], reverse=True
         )[:5]
 
+        header = "Poirot DSPM - Scan Report"
+        if duration is not None:
+            header += f" (completed in {self._format_duration(duration)})"
+
         lines = [
-            "Poirot DSPM - Scan Report",
+            header,
             "=" * 40,
             "  " + " | ".join(sev_parts) if sev_parts else "  No findings",
         ]
@@ -635,6 +657,10 @@ RECOMMENDATIONS:
             for src, count in list(by_src.items())[:4]
         ]
 
+        # Duration line
+        duration = summary.get('duration_seconds')
+        duration_text = f" in {self._format_duration(duration)}" if duration is not None else ""
+
         blocks = [
             {"type": "header", "text": {"type": "plain_text", "text": f"{header_emoji} {header_text}", "emoji": True}},
             {
@@ -646,7 +672,7 @@ RECOMMENDATIONS:
                     {"type": "mrkdwn", "text": f"*🟢 Low:*\n`{low}`"},
                 ]
             },
-            {"type": "section", "text": {"type": "mrkdwn", "text": f"*📊 Total Findings:* `{total}`"}},
+            {"type": "section", "text": {"type": "mrkdwn", "text": f"*📊 Total Findings:* `{total}`{duration_text}"}},
             {"type": "section", "text": {"type": "mrkdwn", "text": f"*Severity Distribution:*\n{severity_bar}"}},
             {"type": "divider"},
         ]
@@ -718,6 +744,10 @@ RECOMMENDATIONS:
         else:
             theme_color, title, subtitle = "16a34a", "✅ SCAN COMPLETED",           "No critical issues found"
 
+        # Duration
+        duration = summary.get('duration_seconds')
+        duration_text = self._format_duration(duration) if duration is not None else None
+
         # Facts: severity counts + separator + sources
         facts = [
             {"name": "🔴 Critical", "value": str(critical)},
@@ -725,8 +755,10 @@ RECOMMENDATIONS:
             {"name": "🟡 Medium",   "value": str(medium)},
             {"name": "🟢 Low",      "value": str(low)},
             {"name": "📊 Total",    "value": str(total)},
-            {"name": "─" * 15,      "value": "─" * 15},
         ]
+        if duration_text:
+            facts.append({"name": "⏱️ Duration", "value": duration_text})
+        facts.append({"name": "─" * 15, "value": "─" * 15})
         for src, count in by_src.items():
             facts.append({"name": f"📁 {src.upper()}", "value": f"{count} findings"})
 
@@ -782,12 +814,15 @@ RECOMMENDATIONS:
             return None
 
     def _send_webhook(self, cfg, summary, stats, new_alerts):
+        duration = summary.get('duration_seconds')
         payload_data = {
             'source': 'poirot-dspm',
             'event': 'scan_complete',
             'summary': summary,
             'stats': stats,
             'new_alerts_count': len(new_alerts) if new_alerts else 0,
+            'duration_seconds': duration,
+            'duration_human': self._format_duration(duration) if duration is not None else None,
         }
         url = cfg.get('url', '')
         method = cfg.get('method', 'POST').upper()
@@ -822,11 +857,14 @@ RECOMMENDATIONS:
             summary.get('by_pattern', {}).items(),
             key=lambda x: x[1], reverse=True
         )[:5]
+        duration = summary.get('duration_seconds')
         details = {
             'total_findings': total,
             'by_severity': by_sev,
             'top_patterns': {p: c for p, c in top_patterns},
             'new_alerts': len(new_alerts) if new_alerts else 0,
+            'duration_seconds': duration,
+            'duration_human': self._format_duration(duration) if duration is not None else None,
         }
 
         payload = {

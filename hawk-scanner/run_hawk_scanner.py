@@ -753,21 +753,22 @@ if __name__ == "__main__":
 
         # Prepare data for notifications and summary
         unique_findings = [group[0] for group in findings_by_hash.values()]
+        duration = (datetime.now() - _scan_start_time).total_seconds()
         summary_data = {
             "scan_date": datetime.now().isoformat(),
             "total_findings": len(unique_findings),
             "by_severity": dict(Counter([r.get('severity', 'unknown') for r in unique_findings])),
             "by_pattern": dict(Counter([r.get('pattern_name', 'unknown') for r in unique_findings])),
             "by_source": dict(Counter([r.get('data_source', 'unknown') for r in unique_findings])),
+            "duration_seconds": round(duration, 1),
         }
 
         # 4. EMIT SUMMARY
-        duration = (datetime.now() - _scan_start_time).total_seconds()
         emit_event({
             "type": "summary",
             "total": len(unique_findings),
             "new": len(new_alerts),
-            "duration": round(duration, 1),
+            "duration": summary_data["duration_seconds"],
             "stopped": stopped_by_user
         })
 
