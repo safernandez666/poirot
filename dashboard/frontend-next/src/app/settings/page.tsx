@@ -638,11 +638,12 @@ export default function SettingsPage() {
   const [savingSSL, setSavingSSL] = useState(false);
 
   // Ollama
-  const [ollamaConfig, setOllamaConfig]   = useState<OllamaConfig>({ enabled: false, url: "http://host.docker.internal:11434", model: "phi4-mini", ai_confidence_threshold: 0.65 });
+  const [ollamaConfig, setOllamaConfig]   = useState<OllamaConfig>({ enabled: false, url: "http://ollama:11434", model: "phi4-mini", ai_confidence_threshold: 0.65 });
   const [ollamaModels, setOllamaModels]   = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [savingOllama, setSavingOllama]   = useState(false);
   const [ollamaStatus, setOllamaStatus]   = useState<{ status: string; enabled: boolean; message?: string } | undefined>(undefined);
+  const ollamaTestedRef = useRef(false);
 
   // Scheduler
   const { data: jobsData, loading: jobsLoading, refetch: refetchJobs } = useSchedulerJobs();
@@ -671,7 +672,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (ollamaData) {
-      setOllamaConfig({ enabled: ollamaData.enabled ?? false, url: ollamaData.url || "http://host.docker.internal:11434", model: ollamaData.model || "phi4-mini", ai_confidence_threshold: ollamaData.ai_confidence_threshold ?? 0.65 });
+      setOllamaConfig({ enabled: ollamaData.enabled ?? false, url: ollamaData.url || "http://ollama:11434", model: ollamaData.model || "phi4-mini", ai_confidence_threshold: ollamaData.ai_confidence_threshold ?? 0.65 });
     }
   }, [ollamaData]);
 
@@ -769,6 +770,7 @@ export default function SettingsPage() {
       if (result.models?.length > 0) {
         toast.success(`${result.models.length} models found`);
         setOllamaStatus({ status: "connected", enabled: true, message: `${result.models.length} models available` });
+        ollamaTestedRef.current = true;
       } else {
         toast.warning("No models found on the server");
         setOllamaStatus({ status: "warning", enabled: true, message: "Connected but no models found" });
@@ -958,14 +960,14 @@ export default function SettingsPage() {
               iconColor="#00f0ff"
               description="AI-powered report generation and low-confidence finding classification"
               enabled={ollamaConfig.enabled}
-              statusInfo={ollamaStatus || (ollamaConfig.enabled ? { status: "warning", enabled: true, message: "Click Load Models to test" } : undefined)}
+              statusInfo={ollamaStatus ?? (ollamaConfig.enabled ? { status: "warning", enabled: true, message: "Click Load Models to test" } : undefined)}
               onToggle={() => setOllamaConfig((p) => ({ ...p, enabled: !p.enabled }))}
             >
               <div className="space-y-4">
                 <div className="space-y-1">
                   <label className="text-xs text-muted-foreground">Ollama server URL</label>
                   <div className="flex gap-2">
-                    <Input type="text" placeholder="http://host.docker.internal:11434" value={ollamaConfig.url}
+                    <Input type="text" placeholder="http://ollama:11434" value={ollamaConfig.url}
                       onChange={(e) => setOllamaConfig((p) => ({ ...p, url: e.target.value }))}
                       className="flex-1 bg-cyber-dark border-cyber-border text-sm h-8" />
                     <Button size="sm" variant="secondary" onClick={handleLoadModels} disabled={loadingModels}
