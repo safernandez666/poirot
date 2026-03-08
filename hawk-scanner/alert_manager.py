@@ -171,6 +171,104 @@ class AlertManager:
                     'finding': finding
                 }
 
+    def process_findings_batch(self, findings: List[Dict]) -> List[Dict]:
+        """
+        Process multiple findings in a single DB connection.
+
+        Uses one connection for all lookups and writes, with a single commit
+        at the end for new inserts. Updates (duplicates/reopens) are committed
+        individually since they have different logic per alert.
+
+        Returns list of processed result dicts (same format as process_finding).
+        """
+        if not findings:
+            return []
+
+        results = []
+        new_inserts = []  # (params_tuple, result_dict) for batch INSERT
+
+        with self._connect() as conn:
+            c = conn.cursor()
+
+            # Pre-fetch all existing alerts for the batch in one query
+            hashes = [self._generate_hash(f) for f in findings]
+            placeholders = ','.join('?' * len(hashes))
+            c.execute(f'''
+                SELECT alert_hash, id, count, thehive_status, reopen_count, status
+                FROM alerts WHERE alert_hash IN ({placeholders})
+            ''', hashes)
+            existing_map = {}
+            for row in c.fetchall():
+                existing_map[row[0]] = {
+                    'id': row[1], 'count': row[2], 'thehive_status': row[3],
+                    'reopen_count': row[4], 'status': row[5],
+                }
+
+            for finding, alert_hash in zip(findings, hashes):
+                existing = existing_map.get(alert_hash)
+
+                if existing:
+                    resolved_states = ['TruePositive', 'Resolved', 'Closed']
+                    local_resolved = existing['status'] in ('ACKNOWLEDGED', 'FALSE_POSITIVE')
+
+                    if existing['thehive_status'] in resolved_states or local_resolved:
+                        c.execute('''
+                            UPDATE alerts
+                            SET count = count + 1, last_seen = CURRENT_TIMESTAMP,
+                                status = 'REOPENED', thehive_status = NULL,
+                                thehive_case_id = NULL, reopen_count = reopen_count + 1
+                            WHERE alert_hash = ?
+                        ''', (alert_hash,))
+                        results.append({
+                            'is_new': True, 'is_reopen': True,
+                            'alert_hash': alert_hash,
+                            'count': existing['count'] + 1,
+                            'reopen_count': existing['reopen_count'] + 1,
+                            'finding': finding,
+                        })
+                    else:
+                        c.execute('''
+                            UPDATE alerts
+                            SET count = count + 1, last_seen = CURRENT_TIMESTAMP
+                            WHERE alert_hash = ?
+                        ''', (alert_hash,))
+                        results.append({
+                            'is_new': False, 'is_reopen': False,
+                            'alert_hash': alert_hash,
+                            'count': existing['count'] + 1,
+                            'finding': finding,
+                        })
+                else:
+                    location = self._get_location(finding)
+                    ai_review_json = json.dumps(finding['ai_review']) if finding.get('ai_review') else None
+                    new_inserts.append((
+                        alert_hash,
+                        finding.get('pattern_name', 'Unknown'),
+                        finding.get('data_source', 'unknown'),
+                        location,
+                        finding.get('severity', 'LOW'),
+                        finding.get('confidence', 0.5),
+                        ai_review_json,
+                    ))
+                    results.append({
+                        'is_new': True, 'is_reopen': False,
+                        'alert_hash': alert_hash,
+                        'count': 1,
+                        'finding': finding,
+                    })
+
+            # Batch INSERT all new alerts
+            if new_inserts:
+                c.executemany('''
+                    INSERT INTO alerts
+                    (alert_hash, pattern_name, data_source, location, severity, confidence, ai_review, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'NEW')
+                ''', new_inserts)
+
+            conn.commit()
+
+        return results
+
     def _get_location(self, finding: Dict) -> str:
         """Extrae la ubicación del hallazgo"""
         ds = finding.get('data_source', 'unknown')

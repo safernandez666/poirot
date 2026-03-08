@@ -27,6 +27,7 @@ class NotificationManager:
     def __init__(self, config_path=None):
         self.channels = {}
         self.ollama_config = {}
+        self._analysis_cache = {}
         path = config_path or CONFIG_PATH
         try:
             with open(path, 'r') as f:
@@ -309,7 +310,7 @@ class NotificationManager:
 
     def _generate_html_with_ollama(self, plain_text, summary, email_theme='light'):
         """Generate HTML email with Ollama analysis. Theme: 'light' or 'dark_cyber'."""
-        analysis_text = self._get_ollama_analysis(summary)
+        analysis_text = self._get_cached_analysis(summary)
         analysis, recommendations = self._parse_ollama_response(analysis_text)
         kwargs = dict(
             summary=summary,
@@ -320,6 +321,13 @@ class NotificationManager:
         if email_theme == 'dark_cyber':
             return generate_dark_cyber_email_html(**kwargs)
         return generate_cyber_email_html(**kwargs)
+
+    def _get_cached_analysis(self, summary):
+        """Return cached AI analysis for this summary, calling AI only once."""
+        key = hash(json.dumps(summary, sort_keys=True, default=str))
+        if key not in self._analysis_cache:
+            self._analysis_cache[key] = self._get_ollama_analysis(summary)
+        return self._analysis_cache[key]
 
     def _get_ollama_analysis(self, summary):
         """Ask Ollama to generate only the analysis paragraph."""
@@ -389,10 +397,10 @@ RECOMMENDATIONS:
         """Get Ollama analysis formatted for Slack (short and emoji-friendly)."""
         if not self.ollama_config.get('enabled'):
             return None
-        
+
         try:
-            # Reuse existing analysis method
-            analysis_text = self._get_ollama_analysis(summary)
+            # Reuse cached analysis
+            analysis_text = self._get_cached_analysis(summary)
             analysis, recommendations = self._parse_ollama_response_for_slack(analysis_text)
             
             return {
@@ -801,10 +809,10 @@ RECOMMENDATIONS:
             return None
         
         try:
-            # Reuse existing analysis method
-            analysis_text = self._get_ollama_analysis(summary)
+            # Reuse cached analysis
+            analysis_text = self._get_cached_analysis(summary)
             analysis, recommendations = self._parse_ollama_response_for_slack(analysis_text)
-            
+
             return {
                 'analysis': analysis,
                 'recommendations': recommendations

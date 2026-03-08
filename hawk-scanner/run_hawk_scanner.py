@@ -696,32 +696,32 @@ if __name__ == "__main__":
                 findings_by_hash[alert_hash] = []
             findings_by_hash[alert_hash].append(finding)
 
-        # Process one finding per location
-        new_alerts = []
-        duplicate_count = 0
-        reopen_count = 0
-
+        # Consolidate representative findings per location
+        consolidated_findings = []
         for alert_hash, findings_group in findings_by_hash.items():
-            # Check stop during processing
             if scanner_state.check_stop():
                 print("🛑 Stopping processing due to user request")
                 break
-                
             representative_finding = findings_group[0]
-
-            # Consolidate all matches
             all_matches = []
             for f in findings_group:
                 all_matches.extend(f.get('matches', []))
             representative_finding['matches'] = all_matches
+            consolidated_findings.append(representative_finding)
 
-            processed = alert_mgr.process_finding(representative_finding)
+        # Process all findings in a single DB batch
+        processed_results = alert_mgr.process_findings_batch(consolidated_findings)
+
+        new_alerts = []
+        duplicate_count = 0
+        reopen_count = 0
+
+        for processed in processed_results:
             if processed['is_new']:
                 new_alerts.append(processed)
                 if processed.get('is_reopen'):
                     reopen_count += 1
-                # Emit finding event with micro-delay so Live Monitor renders them one by one
-                finding_data = processed.get('finding', representative_finding)
+                finding_data = processed.get('finding', {})
                 emit_event({
                     "type": "finding",
                     "source": finding_data.get('data_source', 'unknown'),
@@ -732,7 +732,6 @@ if __name__ == "__main__":
                     "is_reopen": processed.get('is_reopen', False),
                     "timestamp": datetime.now().isoformat()
                 })
-                time.sleep(0.05)
             else:
                 duplicate_count += 1
 

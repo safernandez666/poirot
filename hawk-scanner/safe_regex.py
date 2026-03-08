@@ -12,6 +12,17 @@ import threading
 # Maximum seconds allowed for a single regex match operation
 REGEX_TIMEOUT = 5
 
+# Pre-compiled pattern cache — avoids re.compile() on every call
+_compiled_cache: dict[str, re.Pattern] = {}
+
+
+def get_compiled(pattern: str, flags: int = 0) -> re.Pattern:
+    """Return a cached compiled regex pattern."""
+    key = (pattern, flags)
+    if key not in _compiled_cache:
+        _compiled_cache[key] = re.compile(pattern, flags)
+    return _compiled_cache[key]
+
 # Heuristic patterns that indicate potential ReDoS vulnerability.
 # These detect nested quantifiers and overlapping alternation.
 _REDOS_PATTERNS = [
@@ -79,9 +90,10 @@ def safe_finditer(pattern: str, text: str, flags: int = 0,
     results = []
     exception_holder = [None]
 
+    compiled = get_compiled(pattern, flags)
+
     def worker():
         try:
-            compiled = re.compile(pattern, flags)
             for m in compiled.finditer(text):
                 results.append(m)
         except Exception as e:
@@ -115,10 +127,11 @@ def _findall_with_signal(pattern: str, text: str, timeout: int) -> list:
             f'Regex execution timed out after {timeout}s'
         )
 
+    compiled = get_compiled(pattern)
     old_handler = signal.signal(signal.SIGALRM, _handler)
     signal.alarm(timeout)
     try:
-        return re.findall(pattern, text)
+        return compiled.findall(text)
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old_handler)
@@ -129,9 +142,11 @@ def _findall_with_thread(pattern: str, text: str, timeout: int) -> list:
     result = []
     exception_holder = [None]
 
+    compiled = get_compiled(pattern)
+
     def worker():
         try:
-            result.extend(re.findall(pattern, text))
+            result.extend(compiled.findall(text))
         except Exception as e:
             exception_holder[0] = e
 
