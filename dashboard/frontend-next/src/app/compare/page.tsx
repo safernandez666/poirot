@@ -32,6 +32,12 @@ import {
   Clock,
   FileSearch,
   ChevronDown,
+  Plus,
+  Minus,
+  Equal,
+  Database,
+  FileCode,
+  ChevronUp,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +56,14 @@ import { useScanSnapshots, useScanCompare, type ScanSnapshot, type ScanCompareRe
 // ═══════════════════════════════════════════════════════════════════════════════
 // Types
 // ═══════════════════════════════════════════════════════════════════════════════
+
+interface Alert {
+  alert_hash: string;
+  pattern_name: string;
+  severity: string;
+  data_source: string;
+  location: string;
+}
 
 interface MetricCardProps {
   label: string;
@@ -380,6 +394,183 @@ function ComparisonEmptyState() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// Finding Card Component
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const SEVERITY_COLORS: Record<string, { bg: string; text: string; border: string }> = {
+  CRITICAL: { bg: "bg-red-500/10", text: "text-red-400", border: "border-red-500/30" },
+  HIGH: { bg: "bg-orange-500/10", text: "text-orange-400", border: "border-orange-500/30" },
+  MEDIUM: { bg: "bg-yellow-500/10", text: "text-yellow-400", border: "border-yellow-500/30" },
+  LOW: { bg: "bg-green-500/10", text: "text-green-400", border: "border-green-500/30" },
+};
+
+function FindingCard({
+  alert,
+  type,
+}: {
+  alert: Alert;
+  type: "new" | "resolved" | "unchanged";
+}) {
+  const severityStyle = SEVERITY_COLORS[alert.severity] || SEVERITY_COLORS.LOW;
+
+  const typeStyles = {
+    new: {
+      border: "border-green-500/30",
+      bg: "bg-green-500/5",
+      badge: "bg-green-500/20 text-green-400 border-green-500/40",
+      icon: Plus,
+      iconColor: "text-green-400",
+    },
+    resolved: {
+      border: "border-red-500/30",
+      bg: "bg-red-500/5",
+      badge: "bg-red-500/20 text-red-400 border-red-500/40",
+      icon: Minus,
+      iconColor: "text-red-400",
+    },
+    unchanged: {
+      border: "border-cyber-border",
+      bg: "bg-cyber-dark",
+      badge: "bg-cyber-border text-muted-foreground",
+      icon: Equal,
+      iconColor: "text-muted-foreground",
+    },
+  };
+
+  const style = typeStyles[type];
+  const Icon = style.icon;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: type === "new" ? 20 : type === "resolved" ? -20 : 0 }}
+      animate={{ opacity: 1, x: 0 }}
+      className={`relative p-4 rounded-lg border ${style.border} ${style.bg} transition-all hover:border-opacity-60`}
+    >
+      <div className="flex items-start gap-3">
+        {/* Type Indicator */}
+        <div className={`flex-shrink-0 mt-0.5 ${style.iconColor}`}>
+          <Icon className="h-4 w-4" />
+        </div>
+
+        {/* Content */}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className={`font-medium text-sm ${type === "resolved" ? "line-through opacity-60" : ""}`}>
+              {alert.pattern_name}
+            </span>
+            <Badge
+              variant="outline"
+              className={`text-[10px] uppercase ${severityStyle.bg} ${severityStyle.text} ${severityStyle.border}`}
+            >
+              {alert.severity}
+            </Badge>
+          </div>
+
+          <div className="flex items-center gap-3 mt-1.5 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1">
+              <Database className="h-3 w-3" />
+              {alert.data_source}
+            </span>
+            <span className="flex items-center gap-1 truncate">
+              <FileCode className="h-3 w-3" />
+              <span className="truncate max-w-[200px] sm:max-w-[300px]">{alert.location}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Type Badge */}
+        <Badge variant="outline" className={`text-[10px] capitalize ${style.badge}`}>
+          {type}
+        </Badge>
+      </div>
+    </motion.div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Findings Section Component
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function FindingsSection({
+  title,
+  icon: Icon,
+  iconColor,
+  alerts,
+  type,
+  emptyMessage,
+  defaultExpanded = true,
+}: {
+  title: string;
+  icon: React.ElementType;
+  iconColor: string;
+  alerts: Alert[];
+  type: "new" | "resolved" | "unchanged";
+  emptyMessage: string;
+  defaultExpanded?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
+  const headerColors = {
+    new: "bg-green-500/10 text-green-400 border-green-500/30",
+    resolved: "bg-red-500/10 text-red-400 border-red-500/30",
+    unchanged: "bg-cyber-cyan/10 text-cyber-cyan border-cyber-cyan/30",
+  };
+
+  return (
+    <Card className="overflow-hidden">
+      <div
+        className={`flex items-center justify-between p-4 border-b ${headerColors[type]} cursor-pointer transition-colors hover:bg-opacity-20`}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <div className="flex items-center gap-3">
+          <Icon className={`h-5 w-5 ${iconColor}`} />
+          <div>
+            <h3 className="font-semibold">{title}</h3>
+            <p className="text-xs opacity-80">
+              {alerts.length} {alerts.length === 1 ? "finding" : "findings"}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className={headerColors[type]}>
+            {alerts.length}
+          </Badge>
+          {expanded ? (
+            <ChevronUp className="h-4 w-4" />
+          ) : (
+            <ChevronDown className="h-4 w-4" />
+          )}
+        </div>
+      </div>
+
+      {expanded && (
+        <CardContent className="p-4">
+          {alerts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-8 text-center text-muted-foreground">
+              <CheckCircle className="h-8 w-8 mb-2 opacity-40" />
+              <p className="text-sm">{emptyMessage}</p>
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1">
+              {alerts.map((alert, index) => (
+                <motion.div
+                  key={alert.alert_hash}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: index * 0.03 }}
+                >
+                  <FindingCard alert={alert} type={type} />
+                </motion.div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // Main Page
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -625,51 +816,54 @@ export default function ComparePage() {
             </motion.div>
           </div>
 
-          {/* Top Risk Changes */}
-          {comparisonData && (comparisonData.new_alerts.length > 0 || comparisonData.resolved_alerts.length > 0) && (
+          {/* Detailed Findings Sections */}
+          {comparisonData && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.6 }}
+              className="grid grid-cols-1 lg:grid-cols-2 gap-6"
             >
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <TrendingUp className="h-5 w-5 text-cyber-cyan" />
-                    Alert Changes
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-3">
-                    {[
-                      ...comparisonData.new_alerts.slice(0, 10).map(a => ({ ...a, change: 'new' as const })),
-                      ...comparisonData.resolved_alerts.slice(0, 10).map(a => ({ ...a, change: 'resolved' as const })),
-                    ].map((alert) => (
-                      <div
-                        key={alert.alert_hash}
-                        className="flex items-center justify-between p-3 rounded-lg bg-cyber-dark border border-cyber-border"
-                      >
-                        <div className="flex items-center gap-4">
-                          <Badge
-                            variant={alert.change === 'new' ? 'destructive' : 'default'}
-                            className="capitalize"
-                          >
-                            {alert.change}
-                          </Badge>
-                          <div>
-                            <p className="font-medium">{alert.pattern_name}</p>
-                            <p className="text-sm text-muted-foreground">{alert.location}</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 text-sm">
-                          <Badge variant="secondary">{alert.severity}</Badge>
-                          <span className="text-muted-foreground">{alert.data_source}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
+              {/* New Findings */}
+              <FindingsSection
+                title="New Findings"
+                icon={Plus}
+                iconColor="text-green-400"
+                alerts={comparisonData.new_alerts}
+                type="new"
+                emptyMessage="No new findings detected"
+                defaultExpanded={true}
+              />
+
+              {/* Resolved Findings */}
+              <FindingsSection
+                title="Resolved Findings"
+                icon={CheckCircle}
+                iconColor="text-red-400"
+                alerts={comparisonData.resolved_alerts}
+                type="resolved"
+                emptyMessage="No resolved findings"
+                defaultExpanded={true}
+              />
+            </motion.div>
+          )}
+
+          {/* Unchanged Findings (Collapsible) */}
+          {comparisonData && comparisonData.unchanged_alerts && comparisonData.unchanged_alerts.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.7 }}
+            >
+              <FindingsSection
+                title="Unchanged Findings"
+                icon={Equal}
+                iconColor="text-cyber-cyan"
+                alerts={comparisonData.unchanged_alerts}
+                type="unchanged"
+                emptyMessage="No unchanged findings"
+                defaultExpanded={false}
+              />
             </motion.div>
           )}
         </>

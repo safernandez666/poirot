@@ -527,6 +527,8 @@ export interface ScanCompareResult {
   };
   new_alerts: Array<{ alert_hash: string; pattern_name: string; data_source: string; location: string; severity: string; status: string; count: number }>;
   resolved_alerts: Array<{ alert_hash: string; pattern_name: string; data_source: string; location: string; severity: string; status: string; count: number }>;
+  unchanged_alerts?: Array<{ alert_hash: string; pattern_name: string; data_source: string; location: string; severity: string; status: string; count: number }>;
+  resolved_alerts: Array<{ alert_hash: string; pattern_name: string; data_source: string; location: string; severity: string; status: string; count: number }>;
 }
 
 export function useScanSnapshots() {
