@@ -12,6 +12,7 @@ import json
 import tempfile
 import os
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import boto3
 from botocore.config import Config
 from scanner_base import load_patterns, scan_text, build_finding
@@ -88,13 +89,47 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     scanned = 0
     skipped = 0
 
+    def _download_and_scan(key, ext):
+        """Download and scan a single S3 object. Thread-safe."""
+        with tempfile.NamedTemporaryFile(delete=False, suffix=ext or '.tmp') as tmp:
+            tmp_path = tmp.name
+        try:
+            s3.download_file(bucket_name, key, tmp_path)
+            _emit({
+                'type': 'scan_progress',
+                'source': f's3:{src_label}',
+                'message': f'Scanning {key}',
+                'timestamp': datetime.now().isoformat(),
+            })
+            with open(tmp_path, 'r', errors='replace') as f:
+                text = f.read()
+            hits = scan_text(text, patterns, context={'file_path': key})
+            file_findings = []
+            for hit in hits:
+                file_findings.append(build_finding(
+                    's3', hit,
+                    source_name=source_name,
+                    bucket=bucket_name,
+                    file_path=key,
+                    location=key,
+                ))
+            return file_findings
+        except Exception as e:
+            print(f"  [s3] Error scanning {key}: {sanitize(str(e))}")
+            return []
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
     try:
+        # Collect scannable objects first
+        scannable = []
         for page in paginator.paginate(Bucket=bucket_name):
             for obj in page.get('Contents', []):
                 key = obj['Key']
                 size = obj.get('Size', 0)
-
-                # Only scan text-like files
                 ext = os.path.splitext(key)[1].lower()
                 if ext and ext not in _SCANNABLE_EXTENSIONS:
                     skipped += 1
@@ -102,38 +137,19 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 if size > _MAX_FILE_SIZE:
                     skipped += 1
                     continue
+                scannable.append((key, ext))
 
-                with tempfile.NamedTemporaryFile(delete=False, suffix=ext or '.tmp') as tmp:
-                    tmp_path = tmp.name
-
+        # Download and scan in parallel
+        max_workers = min(5, len(scannable)) if scannable else 1
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = {pool.submit(_download_and_scan, key, ext): key for key, ext in scannable}
+            for future in as_completed(futures):
                 try:
-                    s3.download_file(bucket_name, key, tmp_path)
-                    _emit({
-                        'type': 'scan_progress',
-                        'source': f's3:{src_label}',
-                        'message': f'Scanning {key}',
-                        'timestamp': datetime.now().isoformat(),
-                    })
-                    with open(tmp_path, 'r', errors='replace') as f:
-                        text = f.read()
-
-                    hits = scan_text(text, patterns, context={'file_path': key})
-                    for hit in hits:
-                        findings.append(build_finding(
-                            's3', hit,
-                            source_name=source_name,
-                            bucket=bucket_name,
-                            file_path=key,
-                            location=key,
-                        ))
+                    file_findings = future.result()
+                    findings.extend(file_findings)
                     scanned += 1
                 except Exception as e:
-                    print(f"  [s3] Error scanning {key}: {sanitize(str(e))}")
-                finally:
-                    try:
-                        os.unlink(tmp_path)
-                    except OSError:
-                        pass
+                    print(f"  [s3] Error: {sanitize(str(e))}")
 
     except Exception as e:
         print(f"  [s3] Error listing bucket {bucket_name}: {sanitize(str(e))}")

@@ -2194,13 +2194,36 @@ def scanner_history():
         conn.close()
         scans = []
         for row in rows:
+            # Normalize sources: stored as {"types": [...], "selected": {...}} or plain list
+            raw_sources = json.loads(row['sources']) if row['sources'] else []
+            if isinstance(raw_sources, dict):
+                # New format: extract types, or selected source keys
+                types = raw_sources.get('types') or []
+                selected = raw_sources.get('selected') or {}
+                if selected:
+                    # Show specific sources: "mysql:prod", "s3:logs"
+                    source_labels = []
+                    for stype, names in selected.items():
+                        if isinstance(names, list):
+                            for n in names:
+                                source_labels.append(f"{stype}:{n}")
+                        else:
+                            source_labels.append(stype)
+                    sources_list = source_labels or types
+                else:
+                    sources_list = types
+            elif isinstance(raw_sources, list):
+                sources_list = raw_sources
+            else:
+                sources_list = []
+
             scans.append({
                 'id': row['id'],
                 'scan_id': row['scan_id'],
                 'started_at': row['started_at'],
                 'completed_at': row['completed_at'],
                 'status': row['status'],
-                'sources': json.loads(row['sources']) if row['sources'] else [],
+                'sources': sources_list,
                 'total_findings': row['total_findings'],
                 'new_findings': row['new_findings'],
                 'duration_seconds': row['duration_seconds'],

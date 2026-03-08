@@ -39,14 +39,25 @@ class NotificationManager:
             print(f"[notifications] Could not read config: {sanitize(str(e))}")
 
     def send_fast_channels(self, summary, stats, new_alerts):
-        """Send to all enabled channels EXCEPT TheHive (fast path, called before 'done' event)."""
+        """Send to all enabled channels EXCEPT TheHive (fast path, called before 'done' event).
+        Channels are sent in parallel using ThreadPoolExecutor."""
         results = {}
         if not self.channels:
             return results
         text = self._build_text(summary, stats, new_alerts)
+
+        # Pre-warm AI analysis cache before parallel send (computed once, shared by all)
+        if self.ollama_config.get('enabled'):
+            try:
+                self._get_cached_analysis(summary)
+            except Exception:
+                pass
+
+        # Build list of channels eligible to send
+        eligible = {}
         for name, cfg in self.channels.items():
             if name == 'thehive':
-                continue  # handled separately in background
+                continue
             if not cfg.get('enabled'):
                 continue
             severity_filter = cfg.get('severity_filter', [])
@@ -56,7 +67,6 @@ class NotificationManager:
             if not new_alerts:
                 results[name] = {'status': 'skipped', 'reason': 'no new alerts'}
                 continue
-            # Filter by minimum confidence
             min_conf = cfg.get('min_confidence', 0.0)
             if min_conf > 0:
                 filtered = [a for a in new_alerts
@@ -64,6 +74,9 @@ class NotificationManager:
                 if not filtered:
                     results[name] = {'status': 'skipped', 'reason': f'no alerts above confidence {min_conf}'}
                     continue
+            eligible[name] = cfg
+
+        def _send_channel(name, cfg):
             try:
                 if name == 'smtp':
                     self._send_smtp(cfg, text, summary)
@@ -75,11 +88,19 @@ class NotificationManager:
                     self._send_webhook(cfg, summary, stats, new_alerts)
                 elif name == 'pagerduty':
                     self._send_pagerduty(cfg, summary, new_alerts)
-                results[name] = {'status': 'sent'}
                 print(f"[notifications] {name}: sent OK")
+                return name, {'status': 'sent'}
             except Exception as e:
-                results[name] = {'status': 'error', 'error': str(e)}
                 print(f"[notifications] {name}: error - {sanitize(str(e))}")
+                return name, {'status': 'error', 'error': str(e)}
+
+        if eligible:
+            with ThreadPoolExecutor(max_workers=len(eligible)) as pool:
+                futures = [pool.submit(_send_channel, n, c) for n, c in eligible.items()]
+                for future in as_completed(futures):
+                    ch_name, ch_result = future.result()
+                    results[ch_name] = ch_result
+
         return results
 
     def send_thehive_channel(self, summary, stats, new_alerts, alert_mgr=None):
