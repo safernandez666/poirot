@@ -19,22 +19,25 @@ from log_sanitizer import sanitize
 def _extract_strings(value):
     """
     Extract all scannable string values from a value.
-    If the value is valid JSON, walk all leaf strings.
-    Otherwise return the raw string.
+    Plain strings are returned directly. JSON is only parsed if the value
+    starts with '{' or '[' to avoid unnecessary json.loads() on plain text.
     """
-    strings = []
+    if isinstance(value, bytes):
+        value = value.decode('utf-8', errors='replace')
     if isinstance(value, str):
-        # Try to parse as JSON first
-        try:
-            parsed = json.loads(value)
-            strings.extend(_walk_json(parsed))
-            return strings
-        except (json.JSONDecodeError, ValueError):
-            pass
-        strings.append(value)
+        scan_strings = [value]
+        # Only parse as JSON if it looks like JSON
+        stripped = value.strip()
+        if stripped and stripped[0] in ('{', '['):
+            try:
+                parsed = json.loads(value)
+                scan_strings.extend(_walk_json(parsed))
+            except (json.JSONDecodeError, ValueError):
+                pass
+        return scan_strings
     elif isinstance(value, (dict, list)):
-        strings.extend(_walk_json(value))
-    return strings
+        return _walk_json(value)
+    return [str(value)]
 
 
 def _walk_json(obj):
