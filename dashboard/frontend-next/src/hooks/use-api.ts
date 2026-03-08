@@ -357,7 +357,7 @@ export async function updateOllamaConfig(config: OllamaConfig) {
 }
 
 export async function fetchOllamaModels(url?: string) {
-  // Use safeFetcher to avoid redirecting on auth errors when user clicks buttons
+  // Use direct fetch to avoid global fetcher's 401 redirect on button clicks
   const token = await getValidToken();
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -366,7 +366,10 @@ export async function fetchOllamaModels(url?: string) {
     headers,
     body: JSON.stringify(url ? { url } : {}),
   });
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error || `API error: ${res.status}`);
+  }
   return res.json() as Promise<{ models: string[] }>;
 }
 

@@ -773,10 +773,15 @@ export default function SettingsPage() {
         toast.warning("No models found on the server");
         setOllamaStatus({ status: "warning", enabled: true, message: "Connected but no models found" });
       }
-    } catch {
-      toast.error("Could not connect to Ollama");
+    } catch (err: any) {
+      const msg = err?.message || "Unknown error";
+      if (msg.includes("401") || msg.includes("403")) {
+        toast.error("Permission denied — admin role required for Ollama");
+      } else {
+        toast.error("Could not connect to Ollama");
+      }
       setOllamaModels([]);
-      setOllamaStatus({ status: "error", enabled: true, message: "Connection failed" });
+      setOllamaStatus({ status: "error", enabled: true, message: msg.includes("401") || msg.includes("403") ? "Auth error" : "Connection failed" });
     } finally {
       setLoadingModels(false);
     }
@@ -953,7 +958,7 @@ export default function SettingsPage() {
               iconColor="#00f0ff"
               description="AI-powered report generation and low-confidence finding classification"
               enabled={ollamaConfig.enabled}
-              statusInfo={ollamaStatus}
+              statusInfo={ollamaStatus || (ollamaConfig.enabled ? { status: "warning", enabled: true, message: "Click Load Models to test" } : undefined)}
               onToggle={() => setOllamaConfig((p) => ({ ...p, enabled: !p.enabled }))}
             >
               <div className="space-y-4">
