@@ -642,7 +642,7 @@ export default function SettingsPage() {
   const [ollamaModels, setOllamaModels]   = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [savingOllama, setSavingOllama]   = useState(false);
-  const [ollamaStatus, setOllamaStatus]   = useState<{ status: string; message?: string } | undefined>(undefined);
+  const [ollamaStatus, setOllamaStatus]   = useState<{ status: string; enabled: boolean; message?: string } | undefined>(undefined);
 
   // Scheduler
   const { data: jobsData, loading: jobsLoading, refetch: refetchJobs } = useSchedulerJobs();
@@ -768,15 +768,15 @@ export default function SettingsPage() {
       setOllamaModels(result.models || []);
       if (result.models?.length > 0) {
         toast.success(`${result.models.length} models found`);
-        setOllamaStatus({ status: "connected", message: `${result.models.length} models available` });
+        setOllamaStatus({ status: "connected", enabled: true, message: `${result.models.length} models available` });
       } else {
         toast.warning("No models found on the server");
-        setOllamaStatus({ status: "warning", message: "Connected but no models found" });
+        setOllamaStatus({ status: "warning", enabled: true, message: "Connected but no models found" });
       }
     } catch {
       toast.error("Could not connect to Ollama");
       setOllamaModels([]);
-      setOllamaStatus({ status: "error", message: "Connection failed" });
+      setOllamaStatus({ status: "error", enabled: true, message: "Connection failed" });
     } finally {
       setLoadingModels(false);
     }
