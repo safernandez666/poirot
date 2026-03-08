@@ -11,8 +11,10 @@ import os
 import urllib.request
 import urllib.error
 
-AI_TIMEOUT = 30  # seconds per finding
-AI_MAX_FINDINGS = 20  # max findings to classify per scan (keeps total < 30s)
+AI_TIMEOUT = 30  # seconds per single-finding call (legacy fallback)
+AI_BATCH_TIMEOUT = 60  # seconds per batch call
+AI_MAX_FINDINGS = 20  # max findings to classify per scan
+AI_BATCH_SIZE = 10  # findings per batch prompt
 
 
 def _read_env_file(path):
@@ -198,10 +200,136 @@ def _validate_response(data):
     }
 
 
+def _classify_batch(batch, cfg):
+    """
+    Classify multiple findings in a single AI call.
+
+    Sends a numbered list of findings and asks the model to return a JSON array
+    of verdicts. Falls back to per-finding calls if batch parsing fails.
+
+    Returns list of (finding, result) tuples for successfully classified findings.
+    """
+    # Build numbered finding descriptions
+    descriptions = []
+    for i, finding in enumerate(batch):
+        pattern_name = finding.get('pattern_name', 'Unknown')
+        matches = finding.get('matches', [])
+        sample_text = finding.get('sample_text', '')
+        data_source = finding.get('data_source', 'unknown')
+        severity = finding.get('severity', 'MEDIUM')
+        confidence = finding.get('confidence', 0.5)
+
+        context_parts = [f"Source: {data_source}"]
+        if finding.get('column'):
+            context_parts.append(f"Column: {finding['column']}")
+        if finding.get('table'):
+            context_parts.append(f"Table: {finding['table']}")
+        if finding.get('file_path'):
+            context_parts.append(f"File: {finding['file_path']}")
+        if finding.get('topic'):
+            context_parts.append(f"Topic: {finding['topic']}")
+        context_str = ', '.join(context_parts)
+
+        descriptions.append(
+            f"Finding #{i+1}:\n"
+            f"  Pattern: {pattern_name}\n"
+            f"  Severity: {severity}\n"
+            f"  Confidence: {confidence}\n"
+            f"  Matched values: {', '.join(str(m) for m in matches[:3])}\n"
+            f"  Context: {context_str}\n"
+            f"  Sample: {sample_text[:200]}"
+        )
+
+    prompt = f"""You are a data security analyst reviewing {len(batch)} potential sensitive data findings from an automated scanner.
+
+{chr(10).join(descriptions)}
+
+For EACH finding, analyze whether it is a true positive, false positive, or uncertain.
+
+Respond with a JSON array of {len(batch)} objects in this EXACT format (no markdown, no extra text):
+[{{"finding": 1, "verdict": "true_positive" or "false_positive" or "uncertain", "reason": "brief explanation", "ai_confidence": 0.0 to 1.0}}, ...]
+
+Consider for each:
+- Is the matched value realistic for this pattern type?
+- Does the context (column name, file path) suggest real sensitive data?
+- Could this be test data, placeholder, or coincidental match?"""
+
+    try:
+        payload = json.dumps({
+            'model': cfg['model'],
+            'prompt': prompt,
+            'stream': False,
+            'options': {
+                'temperature': 0.1,
+                'num_predict': 200 * len(batch),
+            }
+        }).encode('utf-8')
+
+        req = urllib.request.Request(
+            f"{cfg['url']}/api/generate",
+            data=payload,
+            headers={'Content-Type': 'application/json'},
+            method='POST',
+        )
+        resp = urllib.request.urlopen(req, timeout=AI_BATCH_TIMEOUT)
+        result = json.loads(resp.read().decode('utf-8'))
+        response_text = result.get('response', '').strip()
+
+        # Parse JSON array from response
+        parsed_list = _parse_batch_response(response_text, len(batch))
+        if parsed_list and len(parsed_list) == len(batch):
+            results = []
+            for i, parsed in enumerate(parsed_list):
+                if parsed:
+                    parsed['model'] = cfg['model']
+                    results.append((batch[i], parsed))
+            return results
+
+        print(f"  [ai] Batch response parsing failed (got {len(parsed_list) if parsed_list else 0}/{len(batch)}), falling back to per-finding")
+
+    except urllib.error.URLError as e:
+        print(f"  [ai] Batch Ollama connection error: {e.reason}")
+    except Exception as e:
+        print(f"  [ai] Batch classification error: {e}")
+
+    # Fallback: classify individually
+    results = []
+    for finding in batch:
+        r = classify_finding(finding, cfg)
+        if r:
+            results.append((finding, r))
+    return results
+
+
+def _parse_batch_response(text, expected_count):
+    """Parse a JSON array of classification results from AI response."""
+    # Try direct parse
+    try:
+        data = json.loads(text)
+        if isinstance(data, list):
+            return [_validate_response(item) for item in data]
+    except json.JSONDecodeError:
+        pass
+
+    # Try to find JSON array in response
+    start = text.find('[')
+    end = text.rfind(']')
+    if start != -1 and end != -1 and end > start:
+        try:
+            data = json.loads(text[start:end + 1])
+            if isinstance(data, list):
+                return [_validate_response(item) for item in data]
+        except json.JSONDecodeError:
+            pass
+
+    return None
+
+
 def classify_findings(findings):
     """
-    Classify a batch of low-confidence findings using Ollama.
+    Classify low-confidence findings using Ollama in batches.
 
+    Sends findings in batches of AI_BATCH_SIZE to reduce HTTP round-trips.
     Modifies findings in-place: adds 'ai_review' dict and adjusts 'confidence'.
     Only processes findings below AI_CONFIDENCE_THRESHOLD.
     Skips silently if Ollama is not available.
@@ -234,29 +362,34 @@ def classify_findings(findings):
         to_classify = to_classify[:AI_MAX_FINDINGS]
         print(f"  [ai] Limiting to {AI_MAX_FINDINGS} findings (of {len([f for f in findings if f.get('confidence', 0.5) < cfg['threshold']])} low-confidence)")
 
-    print(f"  [ai] Classifying {len(to_classify)} findings with {cfg['model']}...")
+    batch_size = int(os.environ.get('AI_BATCH_SIZE', str(AI_BATCH_SIZE)))
+    num_batches = (len(to_classify) + batch_size - 1) // batch_size
+    print(f"  [ai] Classifying {len(to_classify)} findings with {cfg['model']} in {num_batches} batch(es) of up to {batch_size}...")
     classified = 0
 
-    for finding in to_classify:
-        result = classify_finding(finding, cfg)
-        if result is None:
-            continue
+    for batch_idx in range(0, len(to_classify), batch_size):
+        batch = to_classify[batch_idx:batch_idx + batch_size]
+        batch_num = batch_idx // batch_size + 1
+        print(f"  [ai] Batch {batch_num}/{num_batches} ({len(batch)} findings)...")
 
-        finding['ai_review'] = {
-            'verdict': result['verdict'],
-            'reason': result['reason'],
-            'model': result['model'],
-        }
+        results = _classify_batch(batch, cfg)
 
-        # Adjust confidence based on AI verdict
-        if result['verdict'] == 'false_positive':
-            finding['confidence'] = round(min(finding.get('confidence', 0.5), 0.2), 2)
-        elif result['verdict'] == 'true_positive':
-            finding['confidence'] = round(min(1.0, finding.get('confidence', 0.5) + 0.1), 2)
-        # 'uncertain' — leave confidence as-is
+        for finding, result in results:
+            finding['ai_review'] = {
+                'verdict': result['verdict'],
+                'reason': result['reason'],
+                'model': result['model'],
+            }
 
-        classified += 1
-        print(f"    {finding.get('pattern_name')}: {result['verdict']} ({result['reason'][:80]})")
+            # Adjust confidence based on AI verdict
+            if result['verdict'] == 'false_positive':
+                finding['confidence'] = round(min(finding.get('confidence', 0.5), 0.2), 2)
+            elif result['verdict'] == 'true_positive':
+                finding['confidence'] = round(min(1.0, finding.get('confidence', 0.5) + 0.1), 2)
+            # 'uncertain' — leave confidence as-is
+
+            classified += 1
+            print(f"    {finding.get('pattern_name')}: {result['verdict']} ({result['reason'][:80]})")
 
     print(f"  [ai] Classified {classified}/{len(to_classify)} findings")
     return classified
