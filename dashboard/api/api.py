@@ -2782,6 +2782,7 @@ def _get_ollama_url():
 def _resolve_ollama_url():
     """Get Ollama URL from request body (admin-only) or fall back to .env.
     Validates the URL to prevent SSRF: only http/https, no file:// etc."""
+    from urllib.parse import urlparse
     data = request.get_json(silent=True) or {}
     url = (data.get('url') or '').strip()
     if url:
