@@ -184,7 +184,7 @@ export default function DashboardPage() {
 
         {/* Sources treemap card */}
         <div className="lg:col-span-4">
-          <SourcesTreemapCard bySource={data?.by_source} loading={loading} />
+          <SourcesTreemapCard bySource={data?.by_source} sourceNames={data?.source_names} loading={loading} />
         </div>
       </div>
 

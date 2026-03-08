@@ -566,7 +566,16 @@ def get_stats():
             GROUP BY data_source
         ''')
         by_source = {row['data_source']: row['count'] for row in cursor.fetchall()}
-        
+
+        # Configured source names per type (from env vars)
+        configured_sources = _parse_sources_from_env()
+        source_names = {}
+        for src in configured_sources:
+            stype = src['type']
+            if stype not in source_names:
+                source_names[stype] = []
+            source_names[stype].append(src['name'])
+
         # Re-aperturas
         cursor.execute('''
             SELECT COUNT(*), SUM(reopen_count) FROM alerts WHERE reopen_count > 0
@@ -638,6 +647,7 @@ def get_stats():
             'by_severity': by_severity,
             'by_status': by_status,
             'by_source': by_source,
+            'source_names': source_names,
             'critical_pending': critical_pending,
             'reopened_alerts': reopen_data[0] or 0,
             'total_reopens': reopen_data[1] or 0,

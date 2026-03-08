@@ -22,6 +22,7 @@ export interface Stats {
   by_severity: Record<string, number>;
   by_status: Record<string, number>;
   by_source: Record<string, number>;
+  source_names?: Record<string, string[]>;
   critical_pending: number;
   reopened_alerts: number;
   total_reopens: number;

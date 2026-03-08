@@ -21,6 +21,8 @@ const DEFAULT_COLOR = { bg: "bg-cyber-cyan/20", border: "border-cyber-cyan", tex
 interface SourceData {
   name: string;
   count: number;
+  sourceCount?: number;
+  sourceList?: string[];
 }
 
 function getSourceColor(sourceName: string) {
@@ -79,7 +81,7 @@ function TreemapCard({
       <div className="relative z-10">
         <div className="flex items-center gap-2 mb-2">
           <span className={cn("text-xs font-bold uppercase tracking-wider", colors.text)}>
-            {source.name}
+            {source.name}{source.sourceCount ? ` (${source.sourceCount})` : ""}
           </span>
           {rank === 0 && (
             <span className="px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-400 text-[10px] font-bold">
@@ -104,6 +106,11 @@ function TreemapCard({
         <div className="text-xs text-muted-foreground mt-1">
           {percentage}% of total
         </div>
+        {source.sourceList && source.sourceList.length > 0 && (
+          <div className="text-[10px] text-muted-foreground/60 mt-0.5 truncate">
+            {source.sourceList.join(", ")}
+          </div>
+        )}
       </div>
       
       {/* Progress bar */}
@@ -195,7 +202,7 @@ function SourcesTreemapGrid({
             >
               <div className={cn("w-2 h-2 rounded-full", colors.bg.replace("/20", ""))} />
               <span className="text-[10px] text-muted-foreground uppercase">
-                {source.name}
+                {source.name}{source.sourceCount ? ` (${source.sourceCount})` : ""}
               </span>
             </motion.div>
           );
@@ -207,13 +214,23 @@ function SourcesTreemapGrid({
 
 export function SourcesTreemapCard({
   bySource,
+  sourceNames,
   loading,
 }: {
   bySource?: Record<string, number>;
+  sourceNames?: Record<string, string[]>;
   loading?: boolean;
 }) {
-  const data: SourceData[] = bySource
-    ? Object.entries(bySource).map(([name, count]) => ({ name, count }))
+  // Defer rendering until data arrives to avoid flicker
+  const isReady = !loading && bySource !== undefined;
+
+  const data: SourceData[] = isReady
+    ? Object.entries(bySource!).map(([name, count]) => ({
+        name,
+        count,
+        sourceCount: sourceNames?.[name]?.length,
+        sourceList: sourceNames?.[name],
+      }))
     : [];
 
   return (
@@ -222,7 +239,7 @@ export function SourcesTreemapCard({
         <CardTitle>Alerts by Source</CardTitle>
       </CardHeader>
       <CardContent>
-        <SourcesTreemapGrid data={data} loading={loading} />
+        <SourcesTreemapGrid data={data} loading={!isReady} />
       </CardContent>
     </Card>
   );
