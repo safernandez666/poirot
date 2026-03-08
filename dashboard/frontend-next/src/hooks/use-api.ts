@@ -373,6 +373,35 @@ export async function fetchOllamaModels(url?: string) {
   return res.json() as Promise<{ models: string[] }>;
 }
 
+// AI Provider
+export function useAiStatus() {
+  return useApi<{ provider: string; status: string; model?: string; message?: string; models?: string[] }>(`${API_BASE}/ai/status`);
+}
+
+export async function updateAiConfig(config: { provider?: string; openrouter_api_key?: string; openrouter_model?: string }) {
+  return fetcher<{ message: string; provider: string }>(`${API_BASE}/ai/config`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+}
+
+export async function testOpenRouter(apiKey?: string) {
+  const token = await getValidToken();
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE}/openrouter/test`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(apiKey ? { api_key: apiKey } : {}),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error || `API error: ${res.status}`);
+  }
+  return res.json() as Promise<{ status: string; models_available?: number; error?: string }>;
+}
+
 // Scheduler
 export function useSchedulerJobs() {
   return useApi<{ jobs: SchedulerJob[] }>(`${API_BASE}/scheduler/jobs`);

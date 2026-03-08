@@ -109,6 +109,13 @@ function EventLine({ event, index, allEvents }: { event: ScanEvent; index: numbe
     }
   };
 
+  const formatTimestamp = (ts?: string) => {
+    if (!ts) return null;
+    try {
+      return new Date(ts).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } catch { return null; }
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0, x: -10 }}
@@ -116,6 +123,12 @@ function EventLine({ event, index, allEvents }: { event: ScanEvent; index: numbe
       transition={{ delay: Math.min(index * 0.02, 0.5) }}
       className="flex items-start gap-3 py-2 px-3 rounded-lg hover:bg-cyber-dark/50 transition-colors group"
     >
+      {event.timestamp && (
+        <span className="shrink-0 mt-0.5 font-mono text-[11px] text-muted-foreground/60 select-all">
+          {formatTimestamp(event.timestamp)}
+        </span>
+      )}
+
       <div className="shrink-0 mt-0.5 opacity-60 group-hover:opacity-100 transition-opacity">
         {icons[event.type] || <Activity className="h-4 w-4" />}
       </div>

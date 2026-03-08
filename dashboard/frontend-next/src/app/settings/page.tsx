@@ -10,6 +10,9 @@ import {
   useOllamaConfig,
   updateOllamaConfig,
   fetchOllamaModels,
+  useAiStatus,
+  updateAiConfig,
+  testOpenRouter,
   useSchedulerJobs,
   createSchedulerJob,
   deleteSchedulerJob,
@@ -645,6 +648,15 @@ export default function SettingsPage() {
   const [ollamaStatus, setOllamaStatus]   = useState<{ status: string; enabled: boolean; message?: string } | undefined>(undefined);
   const ollamaTestedRef = useRef(false);
 
+  // AI Provider (Ollama / OpenRouter)
+  const { data: aiStatusData, refetch: refetchAiStatus } = useAiStatus();
+  const [aiProvider, setAiProvider]           = useState<"ollama" | "openrouter">("ollama");
+  const [openrouterKey, setOpenrouterKey]     = useState("");
+  const [openrouterModel, setOpenrouterModel] = useState("openrouter/auto");
+  const [savingAiConfig, setSavingAiConfig]   = useState(false);
+  const [testingOpenRouter, setTestingOpenRouter] = useState(false);
+  const [openrouterStatus, setOpenrouterStatus] = useState<{ status: string; message?: string } | undefined>(undefined);
+
   // Scheduler
   const { data: jobsData, loading: jobsLoading, refetch: refetchJobs } = useSchedulerJobs();
   const [showNewJobForm, setShowNewJobForm] = useState(false);
@@ -675,6 +687,15 @@ export default function SettingsPage() {
       setOllamaConfig({ enabled: ollamaData.enabled ?? false, url: ollamaData.url || "http://ollama:11434", model: ollamaData.model || "phi4-mini", ai_confidence_threshold: ollamaData.ai_confidence_threshold ?? 0.65 });
     }
   }, [ollamaData]);
+
+  useEffect(() => {
+    if (aiStatusData) {
+      setAiProvider(aiStatusData.provider === "openrouter" ? "openrouter" : "ollama");
+      if (aiStatusData.provider === "openrouter" && aiStatusData.status === "connected") {
+        setOpenrouterStatus({ status: "connected", message: "Connected" });
+      }
+    }
+  }, [aiStatusData]);
 
   useEffect(() => {
     if (realmData) setSslMode(realmData.ssl_required || "none");
@@ -799,6 +820,39 @@ export default function SettingsPage() {
       toast.error(err.message || "Error saving");
     } finally {
       setSavingOllama(false);
+    }
+  };
+
+  // ── AI Provider handlers ───────────────────────────────────────────────────
+  const handleSaveAiConfig = async () => {
+    setSavingAiConfig(true);
+    try {
+      await updateAiConfig({ provider: aiProvider, openrouter_api_key: openrouterKey || undefined, openrouter_model: openrouterModel || undefined });
+      toast.success(`AI provider set to ${aiProvider}`);
+      refetchAiStatus();
+    } catch (err: any) {
+      toast.error(err.message || "Error saving AI config");
+    } finally {
+      setSavingAiConfig(false);
+    }
+  };
+
+  const handleTestOpenRouter = async () => {
+    setTestingOpenRouter(true);
+    try {
+      const result = await testOpenRouter(openrouterKey || undefined);
+      if (result.status === "ok") {
+        toast.success(`OpenRouter connected — ${result.models_available} models available`);
+        setOpenrouterStatus({ status: "connected", message: `${result.models_available} models available` });
+      } else {
+        toast.error(result.error || "Connection failed");
+        setOpenrouterStatus({ status: "error", message: result.error });
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Connection failed");
+      setOpenrouterStatus({ status: "error", message: err.message });
+    } finally {
+      setTestingOpenRouter(false);
     }
   };
 
@@ -953,40 +1007,84 @@ export default function SettingsPage() {
               </div>
             </IntegrationCard>
 
-            {/* Ollama */}
+            {/* AI Provider */}
             <IntegrationCard
-              title="AI (Ollama)"
+              title="AI Provider"
               icon={Bot}
               iconColor="#00f0ff"
-              description="AI-powered report generation and low-confidence finding classification"
+              description="AI-powered report generation, regex generation, and finding classification"
               enabled={ollamaConfig.enabled}
-              statusInfo={ollamaStatus ?? (ollamaConfig.enabled ? { status: "warning", enabled: true, message: "Click Load Models to test" } : undefined)}
+              statusInfo={
+                aiProvider === "openrouter"
+                  ? openrouterStatus ? { status: openrouterStatus.status === "connected" ? "connected" : "error", enabled: true, message: openrouterStatus.message } : undefined
+                  : ollamaStatus ?? (ollamaConfig.enabled ? { status: "warning", enabled: true, message: "Click Load Models to test" } : undefined)
+              }
               onToggle={() => setOllamaConfig((p) => ({ ...p, enabled: !p.enabled }))}
             >
               <div className="space-y-4">
+                {/* Provider selector */}
                 <div className="space-y-1">
-                  <label className="text-xs text-muted-foreground">Ollama server URL</label>
+                  <label className="text-xs text-muted-foreground">Provider</label>
                   <div className="flex gap-2">
-                    <Input type="text" placeholder="http://ollama:11434" value={ollamaConfig.url}
-                      onChange={(e) => setOllamaConfig((p) => ({ ...p, url: e.target.value }))}
-                      className="flex-1 bg-cyber-dark border-cyber-border text-sm h-8" />
-                    <Button size="sm" variant="secondary" onClick={handleLoadModels} disabled={loadingModels}
-                      leftIcon={loadingModels ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}>Load Models</Button>
+                    <Button size="sm" variant={aiProvider === "ollama" ? "default" : "secondary"}
+                      onClick={() => setAiProvider("ollama")} className="flex-1">
+                      Ollama (Local)
+                    </Button>
+                    <Button size="sm" variant={aiProvider === "openrouter" ? "default" : "secondary"}
+                      onClick={() => setAiProvider("openrouter")} className="flex-1">
+                      OpenRouter (Cloud)
+                    </Button>
                   </div>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs text-muted-foreground">Model</label>
-                  {ollamaModels.length > 0 ? (
-                    <Select value={ollamaConfig.model} onValueChange={(v) => setOllamaConfig((p) => ({ ...p, model: v }))}>
-                      <SelectTrigger className="h-8 bg-cyber-dark border-cyber-border text-sm"><SelectValue /></SelectTrigger>
-                      <SelectContent>{ollamaModels.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
-                    </Select>
-                  ) : (
-                    <Input type="text" placeholder="phi4-mini" value={ollamaConfig.model}
-                      onChange={(e) => setOllamaConfig((p) => ({ ...p, model: e.target.value }))}
-                      className="bg-cyber-dark border-cyber-border text-sm h-8" />
-                  )}
-                </div>
+
+                {aiProvider === "ollama" ? (
+                  <>
+                    <div className="space-y-1">
+                      <label className="text-xs text-muted-foreground">Ollama server URL</label>
+                      <div className="flex gap-2">
+                        <Input type="text" placeholder="http://ollama:11434" value={ollamaConfig.url}
+                          onChange={(e) => setOllamaConfig((p) => ({ ...p, url: e.target.value }))}
+                          className="flex-1 bg-cyber-dark border-cyber-border text-sm h-8" />
+                        <Button size="sm" variant="secondary" onClick={handleLoadModels} disabled={loadingModels}
+                          leftIcon={loadingModels ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}>Load Models</Button>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs text-muted-foreground">Model</label>
+                      {ollamaModels.length > 0 ? (
+                        <Select value={ollamaConfig.model} onValueChange={(v) => setOllamaConfig((p) => ({ ...p, model: v }))}>
+                          <SelectTrigger className="h-8 bg-cyber-dark border-cyber-border text-sm"><SelectValue /></SelectTrigger>
+                          <SelectContent>{ollamaModels.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+                        </Select>
+                      ) : (
+                        <Input type="text" placeholder="phi4-mini" value={ollamaConfig.model}
+                          onChange={(e) => setOllamaConfig((p) => ({ ...p, model: e.target.value }))}
+                          className="bg-cyber-dark border-cyber-border text-sm h-8" />
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-1">
+                      <label className="text-xs text-muted-foreground">API Key</label>
+                      <p className="text-[10px] text-muted-foreground/60">Get your free key at openrouter.ai</p>
+                      <div className="flex gap-2">
+                        <Input type="password" placeholder="sk-or-..." value={openrouterKey}
+                          onChange={(e) => setOpenrouterKey(e.target.value)}
+                          className="flex-1 bg-cyber-dark border-cyber-border text-sm h-8" />
+                        <Button size="sm" variant="secondary" onClick={handleTestOpenRouter} disabled={testingOpenRouter}
+                          leftIcon={testingOpenRouter ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}>Test</Button>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs text-muted-foreground">Model</label>
+                      <Input type="text" placeholder="openrouter/auto" value={openrouterModel}
+                        onChange={(e) => setOpenrouterModel(e.target.value)}
+                        className="bg-cyber-dark border-cyber-border text-sm h-8" />
+                    </div>
+                  </>
+                )}
+
                 <div className="space-y-1">
                   <label className="text-xs text-muted-foreground">AI confidence threshold <span className="text-cyber-cyan">{ollamaConfig.ai_confidence_threshold?.toFixed(2) ?? "0.65"}</span></label>
                   <p className="text-[10px] text-muted-foreground/60">Findings below this confidence are sent to AI for classification</p>
@@ -996,10 +1094,15 @@ export default function SettingsPage() {
                     className="w-full h-1.5 accent-cyber-cyan" />
                 </div>
                 <div className="flex justify-end gap-2 pt-3 border-t border-cyber-border">
-                  <Button size="sm" variant="secondary" onClick={handleLoadModels} disabled={loadingModels}
-                    leftIcon={loadingModels ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}>Test Connection</Button>
-                  <Button size="sm" onClick={handleSaveOllama} disabled={savingOllama}
-                    leftIcon={savingOllama ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}>Save</Button>
+                  {aiProvider === "ollama" ? (
+                    <Button size="sm" variant="secondary" onClick={handleLoadModels} disabled={loadingModels}
+                      leftIcon={loadingModels ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}>Test Connection</Button>
+                  ) : (
+                    <Button size="sm" variant="secondary" onClick={handleTestOpenRouter} disabled={testingOpenRouter}
+                      leftIcon={testingOpenRouter ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}>Test Connection</Button>
+                  )}
+                  <Button size="sm" onClick={async () => { await handleSaveAiConfig(); if (aiProvider === "ollama") await handleSaveOllama(); }} disabled={savingOllama || savingAiConfig}
+                    leftIcon={(savingOllama || savingAiConfig) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}>Save</Button>
                 </div>
               </div>
             </IntegrationCard>

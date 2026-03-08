@@ -949,14 +949,12 @@ def get_patterns_summary():
 @limiter.limit("10 per minute")
 @require_role('admin')
 def generate_regex():
-    """Use Ollama to generate a regex pattern from a natural language description."""
+    """Use AI (Ollama or OpenRouter) to generate a regex pattern from a natural language description."""
     data = request.get_json()
     if not data or not data.get('description'):
         return jsonify({'error': 'description is required'}), 400
 
     description = data['description'][:500]
-    url = _get_ollama_url()
-    model = _env_get('OLLAMA_MODEL') or 'phi4-mini'
 
     prompt = f"""You are a regex expert for a data security scanner. Generate a regex pattern to detect the following:
 
@@ -981,14 +979,8 @@ Rules:
 - severity_suggestion: CRITICAL for financial/PCI, HIGH for PII/credentials, MEDIUM for contact info, LOW for general"""
 
     try:
-        resp = requests.post(
-            f"{url}/api/generate",
-            json={'model': model, 'prompt': prompt, 'stream': False,
-                  'options': {'temperature': 0.1, 'num_predict': 500}},
-            timeout=30,
-        )
-        resp.raise_for_status()
-        response_text = resp.json().get('response', '').strip()
+        ai_result = _call_ai(prompt, temperature=0.1, max_tokens=500, timeout=30)
+        response_text = ai_result['text']
 
         # Parse JSON from response
         parsed = None
@@ -1031,13 +1023,17 @@ Rules:
             'examples': parsed.get('examples', [])[:5],
             'severity_suggestion': sev,
             'validator_suggestion': validator,
-            'model': model,
+            'model': ai_result['model'],
+            'provider': _get_ai_provider(),
         })
 
     except requests.exceptions.ConnectionError:
-        return jsonify({'error': f'Cannot connect to Ollama at {url}'}), 502
+        provider = _get_ai_provider()
+        return jsonify({'error': f'Cannot connect to {provider}'}), 502
     except requests.exceptions.Timeout:
-        return jsonify({'error': 'Ollama request timed out (30s)'}), 504
+        return jsonify({'error': f'{_get_ai_provider()} request timed out (30s)'}), 504
+    except RuntimeError as e:
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
@@ -1812,6 +1808,9 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
             if stripped.startswith('EVENT:'):
                 try:
                     event = json.loads(stripped[6:])
+                    # Inject timestamp into every event for performance diagnostics
+                    if 'timestamp' not in event:
+                        event['timestamp'] = datetime.utcnow().isoformat() + 'Z'
                     if scan_id:
                         with _scan_lock:
                             if scan_id not in _scan_events:
@@ -2151,7 +2150,7 @@ def scanner_stream():
                     all_events = _scan_events.get(scan_id, [])
                 has_done = any(e.get('type') in ('done', 'error') for e in all_events)
                 if not has_done:
-                    yield f"data: {json.dumps({'type': 'done', 'status': result.get('status', 'completed')})}\n\n"
+                    yield f"data: {json.dumps({'type': 'done', 'status': result.get('status', 'completed'), 'timestamp': datetime.utcnow().isoformat() + 'Z'})}\n\n"
                 # Small delay so the browser processes the final event before the
                 # connection closes (prevents onerror racing ahead of onmessage).
                 time.sleep(0.5)
@@ -2761,6 +2760,90 @@ def test_notification_channel(channel):
 
 
 # ==========================================
+# AI PROVIDER ABSTRACTION
+# ==========================================
+
+def _get_ai_provider():
+    """Return current AI provider: 'ollama' or 'openrouter'."""
+    return (_env_get('AI_PROVIDER') or 'ollama').lower().strip()
+
+
+def _call_ai(prompt, system_prompt=None, temperature=0.7, max_tokens=600, timeout=120):
+    """Route AI calls to the configured provider (Ollama or OpenRouter).
+
+    Returns dict with keys: text, model, prompt_tokens, completion_tokens.
+    Raises requests.exceptions.ConnectionError, Timeout, or RuntimeError.
+    """
+    provider = _get_ai_provider()
+
+    if provider == 'openrouter':
+        api_key = _env_get('OPENROUTER_API_KEY', '').strip()
+        if not api_key:
+            raise RuntimeError('OpenRouter API key not configured. Set OPENROUTER_API_KEY in Settings.')
+
+        messages = []
+        if system_prompt:
+            messages.append({'role': 'system', 'content': system_prompt})
+        messages.append({'role': 'user', 'content': prompt})
+
+        resp = requests.post(
+            'https://openrouter.ai/api/v1/chat/completions',
+            headers={
+                'Authorization': f'Bearer {api_key}',
+                'Content-Type': 'application/json',
+            },
+            json={
+                'model': _env_get('OPENROUTER_MODEL') or 'openrouter/auto',
+                'messages': messages,
+                'temperature': temperature,
+                'max_tokens': max_tokens,
+            },
+            timeout=timeout,
+        )
+        if resp.status_code == 401:
+            raise RuntimeError('OpenRouter API key is invalid or expired.')
+        resp.raise_for_status()
+        data = resp.json()
+
+        choice = data.get('choices', [{}])[0]
+        usage = data.get('usage', {})
+        return {
+            'text': choice.get('message', {}).get('content', '').strip(),
+            'model': data.get('model', 'openrouter/auto'),
+            'prompt_tokens': usage.get('prompt_tokens', 0),
+            'completion_tokens': usage.get('completion_tokens', 0),
+        }
+
+    else:
+        # Ollama (default)
+        ollama_url = (_env_get('OLLAMA_URL') or 'http://host.docker.internal:11434').rstrip('/')
+        ollama_model = _env_get('OLLAMA_MODEL') or 'phi4-mini'
+
+        full_prompt = prompt
+        if system_prompt:
+            full_prompt = f"[SYSTEM] {system_prompt}\n\n{prompt}"
+
+        resp = requests.post(
+            f"{ollama_url}/api/generate",
+            json={
+                'model': ollama_model,
+                'prompt': full_prompt,
+                'stream': False,
+                'options': {'temperature': temperature, 'num_predict': max_tokens},
+            },
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        result = resp.json()
+        return {
+            'text': result.get('response', '').strip(),
+            'model': result.get('model', ollama_model),
+            'prompt_tokens': result.get('prompt_eval_count', 0),
+            'completion_tokens': result.get('eval_count', 0),
+        }
+
+
+# ==========================================
 # OLLAMA CONFIG ENDPOINTS (.env based)
 # ==========================================
 
@@ -2890,6 +2973,120 @@ def update_ollama_config():
             
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+# ==========================================
+# AI PROVIDER CONFIG ENDPOINTS
+# ==========================================
+
+@app.route('/api/ai/status', methods=['GET'])
+@require_auth
+def ai_status():
+    """Return current AI provider and connection status."""
+    provider = _get_ai_provider()
+    result = {'provider': provider, 'status': 'unknown'}
+
+    try:
+        if provider == 'openrouter':
+            api_key = _env_get('OPENROUTER_API_KEY', '').strip()
+            result['model'] = _env_get('OPENROUTER_MODEL') or 'openrouter/auto'
+            if not api_key:
+                result['status'] = 'not_configured'
+                result['message'] = 'API key not set'
+            else:
+                # Quick check — list models (lightweight)
+                resp = requests.get(
+                    'https://openrouter.ai/api/v1/models',
+                    headers={'Authorization': f'Bearer {api_key}'},
+                    timeout=10,
+                )
+                if resp.status_code == 401:
+                    result['status'] = 'error'
+                    result['message'] = 'Invalid API key'
+                elif resp.ok:
+                    result['status'] = 'connected'
+                else:
+                    result['status'] = 'error'
+                    result['message'] = f'HTTP {resp.status_code}'
+        else:
+            ollama_url = _get_ollama_url()
+            result['url'] = ollama_url
+            result['model'] = _env_get('OLLAMA_MODEL') or 'phi4-mini'
+            resp = requests.get(f"{ollama_url}/api/tags", timeout=5)
+            if resp.ok:
+                result['status'] = 'connected'
+                result['models'] = [m['name'] for m in resp.json().get('models', [])]
+            else:
+                result['status'] = 'error'
+    except requests.exceptions.ConnectionError:
+        result['status'] = 'disconnected'
+    except requests.exceptions.Timeout:
+        result['status'] = 'timeout'
+    except Exception as e:
+        result['status'] = 'error'
+        result['message'] = str(e)
+
+    return jsonify(result)
+
+
+@app.route('/api/ai/config', methods=['POST'])
+@limiter.limit("10 per minute")
+@require_role('admin')
+def update_ai_config():
+    """Set AI provider and OpenRouter API key in .env."""
+    data = request.get_json()
+    if not data:
+        return jsonify({'error': 'JSON body required'}), 400
+
+    success = True
+    provider = data.get('provider')
+    if provider:
+        if provider not in ('ollama', 'openrouter'):
+            return jsonify({'error': 'provider must be ollama or openrouter'}), 400
+        success = _env_set('AI_PROVIDER', provider) and success
+
+    api_key = data.get('openrouter_api_key')
+    if api_key is not None:
+        success = _env_set('OPENROUTER_API_KEY', api_key.strip()) and success
+
+    model = data.get('openrouter_model')
+    if model is not None:
+        success = _env_set('OPENROUTER_MODEL', model.strip()) and success
+
+    if success:
+        return jsonify({'message': 'AI config updated', 'provider': _get_ai_provider()})
+    return jsonify({'error': 'Failed to save config'}), 500
+
+
+@app.route('/api/openrouter/test', methods=['POST'])
+@limiter.limit("10 per minute")
+@require_role('admin')
+def test_openrouter_connection():
+    """Test OpenRouter connectivity with a provided or saved API key."""
+    data = request.get_json(silent=True) or {}
+    api_key = (data.get('api_key') or _env_get('OPENROUTER_API_KEY', '')).strip()
+
+    if not api_key:
+        return jsonify({'status': 'error', 'error': 'No API key provided'}), 400
+
+    try:
+        resp = requests.get(
+            'https://openrouter.ai/api/v1/models',
+            headers={'Authorization': f'Bearer {api_key}'},
+            timeout=10,
+        )
+        if resp.status_code == 401:
+            return jsonify({'status': 'error', 'error': 'Invalid API key'}), 401
+        resp.raise_for_status()
+        models = resp.json().get('data', [])
+        model_ids = [m.get('id', '') for m in models[:20]]
+        return jsonify({'status': 'ok', 'models_available': len(models), 'sample_models': model_ids})
+    except requests.exceptions.ConnectionError:
+        return jsonify({'status': 'error', 'error': 'Cannot connect to OpenRouter'}), 502
+    except requests.exceptions.Timeout:
+        return jsonify({'status': 'error', 'error': 'Timeout connecting to OpenRouter'}), 504
+    except Exception as e:
+        return jsonify({'status': 'error', 'error': str(e)}), 502
 
 
 # ==========================================
@@ -3662,14 +3859,10 @@ def delete_report(report_id):
 @limiter.limit("30 per minute")
 @require_role('admin', 'analyst')
 def analyze_report():
-    """Generate AI security analysis using Ollama."""
+    """Generate AI security analysis using configured AI provider (Ollama or OpenRouter)."""
     import time as _time
     try:
         data = request.get_json() or {}
-
-        # Read Ollama config from .env (same values used by notification_manager)
-        ollama_url   = (_env_get('OLLAMA_URL') or 'http://host.docker.internal:11434').rstrip('/')
-        ollama_model = _env_get('OLLAMA_MODEL') or 'phi4-mini'
 
         # Build prompt
         stats   = data.get('stats', {})
@@ -3764,9 +3957,7 @@ def analyze_report():
         persona = ptype['persona']
         sections = ptype['sections']
 
-        prompt = f"""[SYSTEM] {persona}
-
-## DSPM SCAN DATA
+        prompt = f"""## DSPM SCAN DATA
 - **Report Type**: {rtype.upper()}
 - **Scan Period**: {dr}
 - **Total Alerts**: {stats.get('total_alerts', 0)}
@@ -3785,39 +3976,30 @@ Respond with the following sections in clean Markdown. Be professional, specific
 
         start = _time.time()
 
-        resp = requests.post(
-            f"{ollama_url}/api/generate",
-            json={
-                'model':   ollama_model,
-                'prompt':  prompt,
-                'stream':  False,
-                'options': {'temperature': 0.7, 'num_predict': 600, 'top_p': 0.9},
-            },
-            timeout=120,
-        )
-
-        if resp.status_code != 200:
-            return jsonify({'error': 'Ollama request failed', 'details': resp.text[:500]}), 500
-
-        result   = resp.json()
-        analysis = result.get('response', '').strip()
+        ai_result = _call_ai(prompt, system_prompt=persona, temperature=0.7, max_tokens=600, timeout=120)
         duration = int((_time.time() - start) * 1000)
 
         return jsonify({
-            'analysis':          analysis,
-            'model':             result.get('model', ollama_model),
+            'analysis':          ai_result['text'],
+            'model':             ai_result['model'],
+            'provider':          _get_ai_provider(),
             'duration_ms':       duration,
-            'prompt_tokens':     result.get('prompt_eval_count', 0),
-            'completion_tokens': result.get('eval_count', 0),
+            'prompt_tokens':     ai_result['prompt_tokens'],
+            'completion_tokens': ai_result['completion_tokens'],
         })
 
     except requests.exceptions.ConnectionError:
+        provider = _get_ai_provider()
+        if provider == 'openrouter':
+            return jsonify({'error': 'Cannot connect to OpenRouter', 'message': 'Check your internet connection.'}), 503
         return jsonify({
             'error':   'Cannot connect to Ollama',
             'message': f"Make sure Ollama is running. Configured URL: {_env_get('OLLAMA_URL') or 'http://host.docker.internal:11434'}",
         }), 503
     except requests.exceptions.Timeout:
-        return jsonify({'error': 'Ollama timed out', 'message': 'The model took too long to respond (>120s).'}), 504
+        return jsonify({'error': f'{_get_ai_provider()} timed out', 'message': 'The model took too long to respond (>120s).'}), 504
+    except RuntimeError as e:
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         return jsonify({'error': 'Analysis failed', 'message': str(e)}), 500
 
