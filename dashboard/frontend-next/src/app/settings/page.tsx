@@ -642,6 +642,7 @@ export default function SettingsPage() {
   const [ollamaModels, setOllamaModels]   = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [savingOllama, setSavingOllama]   = useState(false);
+  const [ollamaStatus, setOllamaStatus]   = useState<{ status: string; message?: string } | undefined>(undefined);
 
   // Scheduler
   const { data: jobsData, loading: jobsLoading, refetch: refetchJobs } = useSchedulerJobs();
@@ -765,11 +766,17 @@ export default function SettingsPage() {
     try {
       const result = await fetchOllamaModels(ollamaConfig.url || undefined);
       setOllamaModels(result.models || []);
-      if (result.models?.length > 0) toast.success(`${result.models.length} models found`);
-      else toast.warning("No models found on the server");
+      if (result.models?.length > 0) {
+        toast.success(`${result.models.length} models found`);
+        setOllamaStatus({ status: "connected", message: `${result.models.length} models available` });
+      } else {
+        toast.warning("No models found on the server");
+        setOllamaStatus({ status: "warning", message: "Connected but no models found" });
+      }
     } catch {
       toast.error("Could not connect to Ollama");
       setOllamaModels([]);
+      setOllamaStatus({ status: "error", message: "Connection failed" });
     } finally {
       setLoadingModels(false);
     }
@@ -946,6 +953,7 @@ export default function SettingsPage() {
               iconColor="#00f0ff"
               description="AI-powered report generation and low-confidence finding classification"
               enabled={ollamaConfig.enabled}
+              statusInfo={ollamaStatus}
               onToggle={() => setOllamaConfig((p) => ({ ...p, enabled: !p.enabled }))}
             >
               <div className="space-y-4">

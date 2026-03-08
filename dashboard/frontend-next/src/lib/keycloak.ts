@@ -26,7 +26,10 @@ export async function getValidToken(): Promise<string | null> {
     await keycloakInstance.updateToken(30);
     return keycloakInstance.token ?? null;
   } catch {
-    keycloakInstance.login();
-    return null;
+    // Return the current token even if refresh failed — let the API
+    // return 401 and the fetcher handle the redirect. This prevents
+    // user actions (button clicks, form saves) from unexpectedly
+    // navigating away due to a transient refresh failure.
+    return keycloakInstance.token ?? null;
   }
 }
