@@ -357,11 +357,17 @@ export async function updateOllamaConfig(config: OllamaConfig) {
 }
 
 export async function fetchOllamaModels(url?: string) {
-  return fetcher<{ models: string[] }>(`${API_BASE}/ollama/models`, {
+  // Use safeFetcher to avoid redirecting on auth errors when user clicks buttons
+  const token = await getValidToken();
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE}/ollama/models`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(url ? { url } : {}),
   });
+  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  return res.json() as Promise<{ models: string[] }>;
 }
 
 // Scheduler
