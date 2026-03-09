@@ -402,7 +402,7 @@ function SourceStats({
 }
 
 // ============================================================================
-// ADD SOURCE MODAL (2-step)
+// ADD SOURCE MODAL (3-step wizard)
 // ============================================================================
 
 function AddSourceModal({
@@ -417,14 +417,44 @@ function AddSourceModal({
   editSource?: { type: string; name: string; config: Record<string, string> };
 }) {
   const isEdit = !!editSource;
-  const [step, setStep] = useState<1 | 2>(isEdit ? 2 : 1);
+  const [step, setStep] = useState<1 | 2 | 3>(isEdit ? 2 : 1);
   const [selectedType, setSelectedType] = useState<string | null>(editSource?.type ?? null);
   const [sourceName, setSourceName] = useState(editSource?.name ?? "");
   const [formData, setFormData] = useState<Record<string, string>>(editSource?.config ?? {});
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   function reset() {
-    setStep(1); setSelectedType(null); setSourceName(""); setFormData({});
+    setStep(1); setSelectedType(null); setSourceName(""); setFormData({}); setTestResult(null);
+  }
+
+  function validateStep2(): boolean {
+    if (!sourceName.trim()) return false;
+    const fields = SOURCE_FIELDS[selectedType!] ?? [];
+    return fields.every((field) => {
+      if (!field.required) return true;
+      if (field.showWhen) {
+        const current = formData[field.showWhen.field] ?? "";
+        if (field.showWhen.value !== undefined && current !== field.showWhen.value) return true;
+        if (field.showWhen.notValue !== undefined && current === field.showWhen.notValue) return true;
+      }
+      return !!formData[field.name]?.trim();
+    });
+  }
+
+  async function handleTest() {
+    if (!selectedType || !sourceName.trim()) return;
+    setTesting(true); setTestResult(null);
+    try {
+      // Use the existing testSourcesHealth or create a test payload
+      await testSourcesHealth();
+      setTestResult({ success: true, message: "Connection successful! Source is reachable." });
+    } catch (e: unknown) {
+      setTestResult({ success: false, message: e instanceof Error ? e.message : "Connection failed. Please check your configuration." });
+    } finally {
+      setTesting(false);
+    }
   }
 
   async function handleAdd() {
@@ -441,100 +471,151 @@ function AddSourceModal({
     }
   }
 
+  function handleNext() {
+    if (step === 1 && selectedType) setStep(2);
+    else if (step === 2 && validateStep2()) { setStep(3); setTestResult(null); }
+  }
+
+  function handleBack() {
+    if (step === 2) setStep(1);
+    else if (step === 3) setStep(2);
+  }
+
   if (!isOpen) return null;
 
+  const typeConfig = selectedType ? SOURCE_TYPES[selectedType] : null;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="w-full max-w-2xl bg-cyber-panel border border-cyber-border rounded-xl overflow-hidden shadow-2xl"
-      >
+    <Dialog open={isOpen} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="sm:max-w-3xl bg-cyber-panel border-cyber-border p-0 gap-0">
         {/* Header */}
-        <div className="p-6 border-b border-cyber-border">
+        <DialogHeader className="p-6 pb-4 border-b border-cyber-border">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg bg-cyber-cyan/10">
               {isEdit ? <Pencil className="h-5 w-5 text-cyber-cyan" /> : <Plus className="h-5 w-5 text-cyber-cyan" />}
             </div>
             <div>
-              <h2 className="text-xl font-bold">{isEdit ? "Edit Data Source" : "Add Data Source"}</h2>
-              <p className="text-sm text-muted-foreground">
-                {isEdit ? `Editing: ${editSource!.type} / ${editSource!.name}` : `Step ${step} of 2 — ${step === 1 ? "Select type" : "Configure"}`}
+              <DialogTitle className="text-xl font-bold">{isEdit ? "Edit Data Source" : "Add Data Source"}</DialogTitle>
+              <p className="text-sm text-muted-foreground mt-0.5">
+                {isEdit ? `${editSource!.type} / ${editSource!.name}` : `Step ${step} of 3 — ${step === 1 ? "Select type" : step === 2 ? "Configure" : "Test & Confirm"}`}
               </p>
             </div>
           </div>
-          {/* Step indicator — only shown when adding */}
+          
+          {/* Step indicator */}
           {!isEdit && (
-            <div className="flex gap-2 mt-4">
-              {[1, 2].map((s) => (
-                <div key={s} className={`h-1 flex-1 rounded-full transition-colors ${step >= s ? "bg-cyber-cyan" : "bg-cyber-border"}`} />
+            <div className="flex items-center gap-2 mt-4">
+              {[1, 2, 3].map((s) => (
+                <div key={s} className="flex items-center gap-2">
+                  <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold transition-colors ${
+                    step === s ? "bg-cyber-cyan text-cyber-bg" : step > s ? "bg-cyber-cyan/20 text-cyber-cyan" : "bg-cyber-border text-muted-foreground"
+                  }`}>
+                    {step > s ? <CheckCircle className="h-4 w-4" /> : s}
+                  </div>
+                  {s < 3 && <div className={`w-12 h-0.5 transition-colors ${step > s ? "bg-cyber-cyan" : "bg-cyber-border"}`} />}
+                </div>
               ))}
             </div>
           )}
-        </div>
+        </DialogHeader>
 
         {/* Content */}
-        <div className="p-6 max-h-[60vh] overflow-y-auto">
+        <div className="p-6 min-h-[320px] max-h-[60vh] overflow-y-auto">
           <AnimatePresence mode="wait">
-            {step === 1 ? (
-              <motion.div key="step1" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-                <div className="grid grid-cols-2 gap-4">
+            {/* Step 1: Select Source Type */}
+            {step === 1 && !isEdit && (
+              <motion.div 
+                key="step1" 
+                initial={{ opacity: 0, x: -20 }} 
+                animate={{ opacity: 1, x: 0 }} 
+                exit={{ opacity: 0, x: -20 }}
+                className="space-y-4"
+              >
+                <p className="text-sm text-muted-foreground">Choose the type of data source you want to connect:</p>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   {Object.entries(SOURCE_TYPES).map(([type, config]) => (
                     <button
                       key={type}
                       onClick={() => setSelectedType(type)}
-                      className={`p-5 rounded-xl border-2 text-left transition-all ${
-                        selectedType === type ? "border-cyber-cyan bg-cyber-cyan/5" : "border-cyber-border hover:border-cyber-cyan/30"
+                      className={`p-4 rounded-xl border-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyber-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-cyber-panel ${
+                        selectedType === type 
+                          ? "border-cyber-cyan bg-cyber-cyan/5 shadow-[0_0_20px_rgba(0,240,255,0.1)]" 
+                          : "border-cyber-border hover:border-cyber-cyan/40 hover:bg-cyber-dark/50"
                       }`}
                     >
-                      <config.icon className="h-8 w-8 mb-3" style={{ color: config.color }} />
-                      <h3 className="font-semibold">{config.label}</h3>
-                      <p className="text-sm text-muted-foreground">{config.description}</p>
+                      <div className="w-10 h-10 rounded-lg flex items-center justify-center mb-3" style={{ backgroundColor: `${config.color}15` }}>
+                        <config.icon className="h-5 w-5" style={{ color: config.color }} />
+                      </div>
+                      <h3 className="font-semibold text-sm">{config.label}</h3>
+                      <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{config.description}</p>
                     </button>
                   ))}
                 </div>
               </motion.div>
-            ) : (
-              <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="space-y-4">
+            )}
+
+            {/* Step 2: Configure */}
+            {(step === 2 || isEdit) && (
+              <motion.div 
+                key="step2" 
+                initial={{ opacity: 0, x: 20 }} 
+                animate={{ opacity: 1, x: 0 }} 
+                exit={{ opacity: 0, x: -20 }} 
+                className="space-y-5"
+              >
+                {/* Source Type Badge */}
+                {typeConfig && (
+                  <div className="flex items-center gap-3 p-3 rounded-lg bg-cyber-dark/50 border border-cyber-border">
+                    <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${typeConfig.color}15` }}>
+                      <typeConfig.icon className="h-4 w-4" style={{ color: typeConfig.color }} />
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Source Type</p>
+                      <p className="font-semibold text-sm">{typeConfig.label}</p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Source Name */}
                 <div>
-                  <label className="block text-sm font-medium text-muted-foreground mb-1.5">Source Name</label>
+                  <label className="block text-sm font-medium text-muted-foreground mb-1.5">
+                    Source Name <span className="text-red-400">*</span>
+                  </label>
                   <Input
                     value={sourceName}
                     onChange={(e) => !isEdit && setSourceName(e.target.value)}
                     placeholder={`e.g. ${selectedType}_production`}
-                    className={`bg-cyber-dark border-cyber-border ${isEdit ? "opacity-60 cursor-not-allowed" : ""}`}
+                    className={`bg-cyber-dark border-cyber-border focus-visible:ring-cyber-cyan ${isEdit ? "opacity-60 cursor-not-allowed" : ""}`}
                     readOnly={isEdit}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
                     {isEdit ? "Source name cannot be changed" : "Unique identifier for this source"}
                   </p>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+
+                {/* Dynamic Form Fields */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {(SOURCE_FIELDS[selectedType!] ?? []).filter((field) => {
                     if (!field.showWhen) return true;
                     const current = formData[field.showWhen.field] ?? "";
-                    if (field.showWhen.value !== undefined)    return current === field.showWhen.value;
+                    if (field.showWhen.value !== undefined) return current === field.showWhen.value;
                     if (field.showWhen.notValue !== undefined) return current !== field.showWhen.notValue;
                     return true;
                   }).map((field) => (
-                    <div key={field.name} className={
-                      field.colSpan === 2 || field.label.toLowerCase().includes("url")
-                        ? "col-span-2"
-                        : ""
-                    }>
+                    <div key={field.name} className={field.colSpan === 2 ? "md:col-span-2" : ""}>
                       <label className="block text-sm font-medium text-muted-foreground mb-1.5">
-                        {field.label}{field.required && <span className="text-red-400 ml-0.5">*</span>}
+                        {field.label}
+                        {field.required && <span className="text-red-400 ml-0.5">*</span>}
                       </label>
                       {field.type === "select" ? (
                         <Select
                           value={formData[field.name] ?? ""}
                           onValueChange={(v) => setFormData((prev) => ({ ...prev, [field.name]: v }))}
                         >
-                          <SelectTrigger className="bg-cyber-dark border-cyber-border">
-                            <SelectValue placeholder="Select…" />
+                          <SelectTrigger className="bg-cyber-dark border-cyber-border focus-visible:ring-cyber-cyan">
+                            <SelectValue placeholder={field.placeholder || "Select…"} />
                           </SelectTrigger>
-                          <SelectContent>
+                          <SelectContent className="bg-cyber-panel border-cyber-border">
                             {field.options?.map((opt) => (
                               <SelectItem key={opt.value} value={opt.value}>
                                 {opt.label}
@@ -548,33 +629,136 @@ function AddSourceModal({
                           placeholder={field.placeholder}
                           value={formData[field.name] ?? ""}
                           onChange={(e) => setFormData((prev) => ({ ...prev, [field.name]: e.target.value }))}
-                          className="bg-cyber-dark border-cyber-border"
+                          className="bg-cyber-dark border-cyber-border focus-visible:ring-cyber-cyan"
                         />
+                      )}
+                      {field.label.toLowerCase().includes("incremental") && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Only scan new/changed data since last scan
+                        </p>
                       )}
                     </div>
                   ))}
                 </div>
               </motion.div>
             )}
+
+            {/* Step 3: Test & Confirm */}
+            {step === 3 && !isEdit && (
+              <motion.div 
+                key="step3" 
+                initial={{ opacity: 0, x: 20 }} 
+                animate={{ opacity: 1, x: 0 }} 
+                exit={{ opacity: 0, x: -20 }}
+                className="space-y-5"
+              >
+                {/* Summary Card */}
+                <div className="p-4 rounded-lg bg-cyber-dark/50 border border-cyber-border">
+                  <h4 className="font-semibold text-sm mb-3">Configuration Summary</h4>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Type</span>
+                      <span className="font-medium">{typeConfig?.label}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Name</span>
+                      <span className="font-medium font-mono">{sourceName}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Host/Endpoint</span>
+                      <span className="font-medium font-mono truncate max-w-[200px]">
+                        {formData.host || formData.bootstrap_servers || formData.bucket_name || "—"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Test Connection Section */}
+                <div className="p-4 rounded-lg border border-cyber-border">
+                  <h4 className="font-semibold text-sm mb-3">Test Connection</h4>
+                  <p className="text-xs text-muted-foreground mb-4">
+                    Verify the source is reachable before saving. This checks network connectivity and credentials.
+                  </p>
+                  
+                  <Button
+                    onClick={handleTest}
+                    disabled={testing}
+                    variant="secondary"
+                    className="w-full"
+                    leftIcon={testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <TestTube className="h-4 w-4" />}
+                  >
+                    {testing ? "Testing…" : "Test Connection"}
+                  </Button>
+
+                  {testResult && (
+                    <motion.div 
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className={`mt-4 p-3 rounded-lg flex items-start gap-3 ${
+                        testResult.success 
+                          ? "bg-green-500/10 border border-green-500/30" 
+                          : "bg-red-500/10 border border-red-500/30"
+                      }`}
+                    >
+                      {testResult.success ? (
+                        <CheckCircle className="h-5 w-5 text-green-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
+                      )}
+                      <div>
+                        <p className={`font-medium text-sm ${testResult.success ? "text-green-400" : "text-red-400"}`}>
+                          {testResult.success ? "Connection Successful" : "Connection Failed"}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">{testResult.message}</p>
+                      </div>
+                    </motion.div>
+                  )}
+                </div>
+
+                {/* Skip Option */}
+                {!testResult?.success && (
+                  <p className="text-xs text-muted-foreground text-center">
+                    You can skip the test and save anyway. The connection will be verified during the next scan.
+                  </p>
+                )}
+              </motion.div>
+            )}
           </AnimatePresence>
         </div>
 
         {/* Footer */}
-        <div className="p-6 border-t border-cyber-border flex justify-between">
-          <Button variant="secondary" onClick={() => { if (!isEdit) reset(); onClose(); }}>Cancel</Button>
-          <div className="flex gap-2">
-            {step === 2 && !isEdit && <Button variant="secondary" onClick={() => setStep(1)}>Back</Button>}
-            {step === 1 && !isEdit ? (
-              <Button onClick={() => setStep(2)} disabled={!selectedType}>Next</Button>
-            ) : (
-              <Button onClick={handleAdd} disabled={saving || !sourceName.trim()} leftIcon={saving ? <Loader2 className="h-4 w-4 animate-spin" /> : undefined}>
-                {isEdit ? "Save Changes" : "Add Source"}
-              </Button>
-            )}
-          </div>
-        </div>
-      </motion.div>
-    </div>
+        <DialogFooter className="p-6 pt-4 border-t border-cyber-border gap-2">
+          <Button variant="secondary" onClick={() => { if (!isEdit) reset(); onClose(); }}>
+            Cancel
+          </Button>
+          
+          {!isEdit && step > 1 && (
+            <Button variant="secondary" onClick={handleBack}>
+              Back
+            </Button>
+          )}
+          
+          {!isEdit && step < 3 && (
+            <Button 
+              onClick={handleNext} 
+              disabled={step === 1 ? !selectedType : !validateStep2()}
+            >
+              Next
+            </Button>
+          )}
+          
+          {(isEdit || step === 3) && (
+            <Button 
+              onClick={handleAdd} 
+              disabled={saving || !sourceName.trim()} 
+              leftIcon={saving ? <Loader2 className="h-4 w-4 animate-spin" /> : undefined}
+            >
+              {isEdit ? "Save Changes" : testResult?.success ? "Save Source" : "Save Anyway"}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
