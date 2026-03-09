@@ -29,7 +29,15 @@ async function fetcher<T>(url: string, options?: RequestInit): Promise<T> {
     if (res.status === 403) {
       toast.error("You don't have permission to perform this action");
     }
-    throw new Error(`API error: ${res.status}`);
+    // Try to extract error message from API response body
+    let apiMessage = '';
+    try {
+      const errorBody = await res.json();
+      apiMessage = errorBody?.error || errorBody?.message || '';
+    } catch {
+      // Response body not JSON — ignore
+    }
+    throw new Error(apiMessage || `API error: ${res.status}`);
   }
   return res.json();
 }

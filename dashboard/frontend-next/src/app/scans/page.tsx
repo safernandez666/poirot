@@ -979,8 +979,8 @@ export default function ScansPage() {
       setCurrentScanId(result.scan_id);
       setRunning(true);
       toast.success("Scan started successfully");
-    } catch {
-      toast.error("Failed to start scan");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Failed to start scan");
     }
   };
 

@@ -574,7 +574,7 @@ def get_stats():
         by_source = {row['data_source']: row['count'] for row in cursor.fetchall()}
 
         # Configured source names per type (from env vars)
-        configured_sources = _parse_sources_from_env()
+        configured_sources = _get_sources_from_env()
         source_names = {}
         for src in configured_sources:
             stype = src['type']
