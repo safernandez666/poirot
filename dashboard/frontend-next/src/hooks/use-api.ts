@@ -386,7 +386,7 @@ export function useAiStatus() {
   return useApi<{ provider: string; status: string; model?: string; message?: string; models?: string[] }>(`${API_BASE}/ai/status`);
 }
 
-export async function updateAiConfig(config: { provider?: string; openrouter_api_key?: string; openrouter_model?: string }) {
+export async function updateAiConfig(config: { provider?: string; enabled?: boolean; openrouter_api_key?: string; openrouter_model?: string }) {
   return fetcher<{ message: string; provider: string }>(`${API_BASE}/ai/config`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

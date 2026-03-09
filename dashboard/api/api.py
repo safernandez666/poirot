@@ -56,7 +56,7 @@ limiter = Limiter(
 
 # Scan cooldown: track last scan completion time
 _last_scan_finished_at = 0.0  # epoch timestamp
-_SCAN_COOLDOWN_SECONDS = 60
+_SCAN_COOLDOWN_SECONDS = 15
 
 # ── Security Headers ───────────────────────────────────────────────────
 @app.after_request
@@ -2045,7 +2045,7 @@ def _init_scheduler():
 
 
 @app.route('/api/scanner/run', methods=['POST'])
-@limiter.limit("1 per 60 seconds")
+@limiter.limit("1 per 15 seconds")
 @require_role('admin', 'analyst')
 def scanner_run():
     """Start the scanner in background, return scan_id immediately."""
@@ -3110,6 +3110,10 @@ def update_ai_config():
         if provider not in ('ollama', 'openrouter'):
             return jsonify({'error': 'provider must be ollama or openrouter'}), 400
         success = _env_set('AI_PROVIDER', provider) and success
+
+    enabled = data.get('enabled')
+    if enabled is not None:
+        success = _env_set('OLLAMA_ENABLED', 'true' if enabled else 'false') and success
 
     api_key = data.get('openrouter_api_key')
     if api_key is not None:

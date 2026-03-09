@@ -52,6 +52,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useScanSnapshots, useScanCompare, type ScanSnapshot, type ScanCompareResult } from "@/hooks/use-api";
+import { SeverityDonut } from "@/components/severity-donut-improved";
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Types
@@ -210,45 +211,24 @@ function SeverityChart({ data, loading }: SeverityChartProps) {
 function ConfidenceChart({ data, loading }: ConfidenceChartProps) {
   if (loading) {
     return (
-      <div className="h-64 flex items-center justify-center">
-        <Skeleton className="h-48 w-full" />
+      <div className="flex flex-col items-center gap-4 w-full">
+        <Skeleton className="w-56 h-56 rounded-full" />
+        <div className="grid grid-cols-2 gap-2 w-full">
+          <Skeleton className="h-10 rounded-lg" />
+          <Skeleton className="h-10 rounded-lg" />
+          <Skeleton className="h-10 rounded-lg" />
+        </div>
       </div>
     );
   }
 
+  const total = data.reduce((sum, item) => sum + item.value, 0);
+
   return (
-    <div className="h-64">
-      <ResponsiveContainer width="100%" height="100%">
-        <PieChart>
-          <Pie
-            data={data}
-            cx="50%"
-            cy="50%"
-            innerRadius={60}
-            outerRadius={80}
-            paddingAngle={5}
-            dataKey="value"
-          >
-            {data.map((entry, index) => (
-              <Cell key={`cell-${index}`} fill={entry.color} />
-            ))}
-          </Pie>
-          <Tooltip
-            contentStyle={{
-              backgroundColor: '#0f172a',
-              border: '1px solid #334155',
-              borderRadius: '8px',
-            }}
-            labelStyle={{ color: '#f8fafc' }}
-          />
-          <Legend 
-            verticalAlign="bottom" 
-            height={36}
-            formatter={(value) => <span className="text-muted-foreground text-sm">{value}</span>}
-          />
-        </PieChart>
-      </ResponsiveContainer>
-    </div>
+    <SeverityDonut 
+      data={data}
+      total={total}
+    />
   );
 }
 
@@ -608,7 +588,7 @@ export default function ComparePage() {
       ]
     : [];
 
-  // Confidence distribution from severity as proxy (backend doesn't store confidence in snapshots yet)
+  // Confidence distribution mapped to severity colors for consistent visual
   const confidenceChartData = comparisonData?.after?.by_severity
     ? [
         {

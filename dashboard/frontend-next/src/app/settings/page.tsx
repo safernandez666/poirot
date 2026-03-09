@@ -827,7 +827,7 @@ export default function SettingsPage() {
   const handleSaveAiConfig = async () => {
     setSavingAiConfig(true);
     try {
-      await updateAiConfig({ provider: aiProvider, openrouter_api_key: openrouterKey || undefined, openrouter_model: openrouterModel || undefined });
+      await updateAiConfig({ provider: aiProvider, enabled: ollamaConfig.enabled, openrouter_api_key: openrouterKey || undefined, openrouter_model: openrouterModel || undefined });
       toast.success(`AI provider set to ${aiProvider}`);
       refetchAiStatus();
     } catch (err: any) {
@@ -1019,7 +1019,17 @@ export default function SettingsPage() {
                   ? openrouterStatus ? { status: openrouterStatus.status === "connected" ? "connected" : "error", enabled: true, message: openrouterStatus.message } : undefined
                   : ollamaStatus ?? (ollamaConfig.enabled && !ollamaTestedRef.current ? { status: "warning", enabled: true, message: "Click Load Models to test" } : undefined)
               }
-              onToggle={() => setOllamaConfig((p) => ({ ...p, enabled: !p.enabled }))}
+              onToggle={async () => {
+                const newEnabled = !ollamaConfig.enabled;
+                setOllamaConfig((p) => ({ ...p, enabled: newEnabled }));
+                try {
+                  await updateAiConfig({ enabled: newEnabled });
+                } catch {
+                  // Revert on failure
+                  setOllamaConfig((p) => ({ ...p, enabled: !newEnabled }));
+                  toast.error("Failed to toggle AI provider");
+                }
+              }}
             >
               <div className="space-y-4">
                 {/* Provider selector */}

@@ -47,7 +47,7 @@ class NotificationManager:
         text = self._build_text(summary, stats, new_alerts)
 
         # Pre-warm AI analysis cache before parallel send (computed once, shared by all)
-        if self.ollama_config.get('enabled'):
+        if self._is_ai_enabled():
             try:
                 self._get_cached_analysis(summary)
             except Exception:
@@ -305,8 +305,8 @@ class NotificationManager:
         # Always attach plain text as fallback
         msg.attach(MIMEText(text, 'plain'))
 
-        # If Ollama enabled, generate and attach HTML
-        if self.ollama_config.get('enabled') and summary:
+        # If AI enabled (Ollama or OpenRouter), generate and attach HTML
+        if self._is_ai_enabled() and summary:
             try:
                 email_theme = os.environ.get('SMTP_EMAIL_THEME', cfg.get('email_theme', 'dark_cyber'))
                 html = self._generate_html_with_ollama(text, summary, email_theme)
@@ -350,11 +350,20 @@ class NotificationManager:
             self._analysis_cache[key] = self._get_ollama_analysis(summary)
         return self._analysis_cache[key]
 
+    def _get_ai_provider(self):
+        """Detect AI provider from env vars. Returns 'openrouter' or 'ollama'."""
+        return (os.environ.get('AI_PROVIDER', '') or 'ollama').lower().strip()
+
+    def _is_ai_enabled(self):
+        """Check if any AI provider is enabled (Ollama or OpenRouter)."""
+        if self._get_ai_provider() == 'openrouter' and os.environ.get('OPENROUTER_API_KEY'):
+            return True
+        return bool(self.ollama_config.get('enabled'))
+
     def _get_ollama_analysis(self, summary):
-        """Ask Ollama to generate only the analysis paragraph."""
+        """Ask AI provider (Ollama or OpenRouter) to generate the analysis paragraph."""
         ollama_cfg = self.ollama_config
-        url = ollama_cfg.get('url', 'http://host.docker.internal:11434')
-        model = ollama_cfg.get('model', 'llama3.2')
+        provider = self._get_ai_provider()
 
         by_sev = summary.get('by_severity', {})
         by_src = summary.get('by_source', {})
@@ -390,17 +399,10 @@ RECOMMENDATIONS:
 - Mitigation measure 2
 - Mitigation measure 3"""
 
-        resp = requests.post(
-            f"{url}/api/chat",
-            json={
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "stream": False,
-            },
-            timeout=120,
-        )
-        resp.raise_for_status()
-        analysis = resp.json()["message"]["content"].strip()
+        if provider == 'openrouter':
+            analysis = self._call_openrouter(prompt)
+        else:
+            analysis = self._call_ollama(prompt, ollama_cfg)
 
         # Clean up: remove "Nota:" disclaimers the model sometimes appends
         import re
@@ -411,12 +413,51 @@ RECOMMENDATIONS:
 
         # Remove any HTML tags the model might inject
         analysis = re.sub(r'<[^>]+>', '', analysis)
-        print(f"[ollama] Analysis generated ({len(analysis)} chars)")
+        print(f"[ai:{provider}] Analysis generated ({len(analysis)} chars)")
         return analysis
 
+    def _call_ollama(self, prompt, ollama_cfg):
+        """Call Ollama /api/chat endpoint."""
+        url = ollama_cfg.get('url', 'http://host.docker.internal:11434')
+        model = ollama_cfg.get('model', 'llama3.2')
+        resp = requests.post(
+            f"{url}/api/chat",
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "stream": False,
+            },
+            timeout=120,
+        )
+        resp.raise_for_status()
+        return resp.json()["message"]["content"].strip()
+
+    def _call_openrouter(self, prompt):
+        """Call OpenRouter chat completions endpoint."""
+        api_key = os.environ.get('OPENROUTER_API_KEY', '')
+        model = os.environ.get('OPENROUTER_MODEL', 'openrouter/auto')
+        if not api_key:
+            raise ValueError("OPENROUTER_API_KEY not set")
+        resp = requests.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.7,
+                "max_tokens": 600,
+            },
+            timeout=120,
+        )
+        resp.raise_for_status()
+        return resp.json()["choices"][0]["message"]["content"].strip()
+
     def _get_ollama_analysis_for_slack(self, summary):
-        """Get Ollama analysis formatted for Slack (short and emoji-friendly)."""
-        if not self.ollama_config.get('enabled'):
+        """Get AI analysis formatted for Slack (short and emoji-friendly)."""
+        if not self._is_ai_enabled():
             return None
 
         try:
@@ -825,8 +866,8 @@ RECOMMENDATIONS:
         urlopen(req, timeout=10)
 
     def _get_ollama_analysis_for_teams(self, summary):
-        """Get Ollama analysis formatted for Teams (similar to Slack)."""
-        if not self.ollama_config.get('enabled'):
+        """Get AI analysis formatted for Teams (similar to Slack)."""
+        if not self._is_ai_enabled():
             return None
         
         try:
