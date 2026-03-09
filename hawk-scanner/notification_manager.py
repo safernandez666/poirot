@@ -300,7 +300,12 @@ class NotificationManager:
             msg['From'] = from_address
             
         msg['To'] = cfg.get('to_addresses', '')
-        msg['Subject'] = 'Poirot DSPM - Scan Report'
+        subject = 'Poirot DSPM - Scan Report'
+        if summary:
+            duration = summary.get('duration_seconds')
+            if duration is not None:
+                subject += f' — Duration: {self._format_duration(duration)}'
+        msg['Subject'] = subject
 
         # Always attach plain text as fallback
         msg.attach(MIMEText(text, 'plain'))

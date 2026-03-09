@@ -74,8 +74,7 @@ def set_security_headers(response):
 @app.errorhandler(429)
 def ratelimit_handler(e):
     return jsonify({
-        "error": "too_many_requests",
-        "message": f"Rate limit exceeded: {e.description}. Please try again later."
+        "error": "Too many requests. Please wait a moment and try again."
     }), 429
 
 scheduler = BackgroundScheduler()
@@ -2045,29 +2044,29 @@ def _init_scheduler():
 
 
 @app.route('/api/scanner/run', methods=['POST'])
-@limiter.limit("1 per 15 seconds")
+@limiter.limit("10 per minute")
 @require_role('admin', 'analyst')
 def scanner_run():
     """Start the scanner in background, return scan_id immediately."""
     global _scan_state, _last_scan_finished_at
 
-    # Cooldown: reject if a scan finished less than 60s ago
-    elapsed = time.time() - _last_scan_finished_at
-    if _last_scan_finished_at > 0 and elapsed < _SCAN_COOLDOWN_SECONDS:
-        remaining = int(_SCAN_COOLDOWN_SECONDS - elapsed)
-        return jsonify({
-            'error': 'too_many_requests',
-            'message': f'Scan cooldown active. Please wait {remaining} seconds before triggering another scan.',
-            'retry_after': remaining
-        }), 429
-
+    # Check if a scan is already running FIRST (most common case, friendly message)
     with _scan_lock:
         if _scan_state['running']:
             return jsonify({
                 'status': 'already_running',
-                'message': 'A scan is already in progress',
+                'error': 'A scan is already in progress. Please wait until it finishes.',
                 'scan_id': _scan_state.get('current_scan_id')
             }), 409
+
+    # Cooldown: reject if a scan finished too recently
+    elapsed = time.time() - _last_scan_finished_at
+    if _last_scan_finished_at > 0 and elapsed < _SCAN_COOLDOWN_SECONDS:
+        remaining = int(_SCAN_COOLDOWN_SECONDS - elapsed)
+        return jsonify({
+            'error': f'Please wait {remaining} seconds before starting a new scan.',
+            'retry_after': remaining
+        }), 429
 
     if not _DOCKER_PATH and not _USE_LOCAL_SCANNER:
         return jsonify({'status': 'error', 'message': 'No scanner available (no Docker, no local scanner)'}), 500
