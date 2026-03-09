@@ -582,7 +582,7 @@
           </div>
           <h3>Kubernetes</h3>
           <p>Production-ready manifests for K8s deployment</p>
-          <code class="deploy-code">kubectl apply -f k8s/</code>
+          <code class="deploy-code">kubectl apply -k k8s/</code>
         </div>
         <div class="deploy-card">
           <div class="deploy-icon">
@@ -593,7 +593,7 @@
           </div>
           <h3>Helm</h3>
           <p>Configurable charts for flexible deployments</p>
-          <code class="deploy-code">helm install poirot ./helm</code>
+          <code class="deploy-code">cd k8s/charts/poirot && ./install.sh</code>
         </div>
       </div>
       <div class="deploy-cta">
