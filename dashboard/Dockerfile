@@ -49,6 +49,7 @@ RUN apk add --no-cache --virtual .build-deps gcc musl-dev python3-dev \
     && pip install --no-cache-dir \
     boto3 botocore "pyyaml>=6.0.1" requests kafka-python>=2.0.0 \
     aws-msk-iam-sasl-signer-python "pymysql>=1.1.1" pandas oracledb \
+    "pymssql>=2.2.0" \
     && apk del .build-deps
 
 # numpy gets pulled as optional dep by openpyxl/reportlab but segfaults
@@ -67,6 +68,7 @@ COPY hawk-scanner/s3_scanner.py /app/scanner/
 COPY hawk-scanner/kafka_scanner.py /app/scanner/
 COPY hawk-scanner/oracle_scanner.py /app/scanner/
 COPY hawk-scanner/mysql_scanner.py /app/scanner/
+COPY hawk-scanner/mssql_scanner.py /app/scanner/
 COPY hawk-scanner/safe_regex.py /app/scanner/
 COPY hawk-scanner/safe_regex.py /app/
 COPY hawk-scanner/log_sanitizer.py /app/scanner/

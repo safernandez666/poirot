@@ -34,6 +34,7 @@ const SOURCE_TYPES: Record<string, { icon: React.ElementType; color: string; lab
   onedrive:{ icon: Cloud,     color: "#0ea5e9", label: "OneDrive",     description: "Microsoft storage" },
   kafka:   { icon: Radio,       color: "#ff6b35", label: "Apache Kafka", description: "Event streaming platform" },
   oracle:  { icon: CircleDot,  color: "#f80000", label: "Oracle DB",    description: "Oracle relational database" },
+  mssql:   { icon: Database,   color: "#a855f7", label: "SQL Server",   description: "Microsoft SQL Server" },
 };
 
 const STATUS_CONFIG = {
@@ -142,6 +143,14 @@ const SOURCE_FIELDS: Record<string, FieldDef[]> = {
     { name: "password",     label: "Password",     type: "password", placeholder: "••••••••", required: true },
     { name: "schema",       label: "Schema",       type: "text",     placeholder: "(defaults to username)" },
     { name: "limit_rows",   label: "Limit Rows",   type: "number",   placeholder: "5000" },
+  ],
+  mssql: [
+    { name: "host",       label: "Host",       type: "text",     placeholder: "sqlserver.example.com", required: true },
+    { name: "port",       label: "Port",       type: "number",   placeholder: "1433" },
+    { name: "database",   label: "Database",   type: "text",     placeholder: "mydb",       required: true },
+    { name: "user",       label: "Username",   type: "text",     placeholder: "sa",         required: true },
+    { name: "password",   label: "Password",   type: "password", placeholder: "••••••••",  required: true },
+    { name: "limit_rows", label: "Limit Rows", type: "number",   placeholder: "5000" },
   ],
 };
 

@@ -347,6 +347,26 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
         print(f"✅ mysql completed: {len(all_findings)} findings")
         return True
 
+    # MSSQL / SQL Server: handled natively in Python (pymssql)
+    if source_type == 'mssql':
+        from mssql_scanner import execute as mssql_execute
+        all_findings = []
+        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), source_type):
+            if scanner_state.check_stop():
+                print(f"🛑 MSSQL scan stopped after {src_name}")
+                break
+            emit_event({'type': 'scan_source', 'source': f'mssql:{src_name}', 'timestamp': datetime.now().isoformat()})
+            try:
+                findings = mssql_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name, event_callback=emit_event)
+                all_findings.extend(findings)
+                scanner_state.complete_source(f"mssql:{src_name}", len(findings))
+            except Exception as e:
+                print(f"  [mssql] Error scanning {src_name}: {sanitize(str(e))}")
+        with open(output_file, 'w') as f:
+            json.dump(all_findings, f, indent=2)
+        print(f"✅ mssql completed: {len(all_findings)} findings")
+        return True
+
     # Para otros tipos usar hawk_scanner CLI
     emit_event({"type": "scan_source", "source": source_type, "timestamp": datetime.now().isoformat()})
 
@@ -483,6 +503,11 @@ def display_findings(results):
             elif finding.get('data_source') == 'kafka':
                 print(f"      Topic: {finding.get('topic')}  Partition: {finding.get('partition')}  Offset: {finding.get('offset')}")
             elif finding.get('data_source') == 'oracle':
+                print(f"      Schema: {finding.get('schema', 'N/A')}")
+                print(f"      Table: {finding.get('table', 'N/A')}")
+                print(f"      Column: {finding.get('column', 'N/A')}")
+            elif finding.get('data_source') == 'mssql':
+                print(f"      Database: {finding.get('database', 'N/A')}")
                 print(f"      Schema: {finding.get('schema', 'N/A')}")
                 print(f"      Table: {finding.get('table', 'N/A')}")
                 print(f"      Column: {finding.get('column', 'N/A')}")

@@ -181,7 +181,7 @@ def _format_severity_filter(severity_list):
 # SOURCE ENV VAR HELPERS (.env-based sources)
 # ==========================================
 
-_KNOWN_SOURCE_TYPES = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE']
+_KNOWN_SOURCE_TYPES = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE', 'MSSQL']
 
 
 def _source_env_key(source_type, name):
@@ -1336,6 +1336,7 @@ def add_config_source():
             'onedrive': ['client_id', 'client_secret', 'tenant_id', 'refresh_token'],
             'kafka': ['bootstrap_servers', 'topics'],
             'oracle': ['host', 'user', 'password'],
+            'mssql': ['host', 'user', 'password', 'database'],
         }
         if source_type in required:
             missing = [f for f in required[source_type] if not source_config.get(f)]
@@ -2618,6 +2619,21 @@ def sources_health():
                     conn.close()
                     entry['status'] = 'connected'
                     entry['message'] = f'Authenticated to {host}:{port} ({service_name or sid})'
+                elif source_type == 'mssql':
+                    import pymssql
+                    host = resolve_host(cfg.get('host', 'localhost'))
+                    port = int(cfg.get('port', 1433))
+                    conn = pymssql.connect(
+                        server=host,
+                        port=port,
+                        user=cfg.get('user', ''),
+                        password=cfg.get('password', ''),
+                        database=cfg.get('database', ''),
+                        login_timeout=5,
+                    )
+                    conn.close()
+                    entry['status'] = 'connected'
+                    entry['message'] = f'Authenticated to {host}:{port}/{cfg.get("database", "")}'
                 else:
                     entry['message'] = 'Type not supported for health check'
             except Exception as e:
