@@ -380,9 +380,9 @@ class NotificationManager:
         source_lines = [f"- {src_labels.get(s, s)}: {c} findings" for s, c in by_src.items()]
         pattern_lines = [f"- {p}: {c} detections" for p, c in top_patterns]
 
-        prompt = f"""You are an information security consultant. Perform a security posture analysis based on the results of a vulnerability scan in a test environment.
+        prompt = f"""You are an information security consultant. Perform a security posture analysis based on the results of a Poirot DSPM (Data Security Posture Management) scan.
 
-CONTEXT: This is a defensive scan (Data Security Posture Management) to identify sensitive data exposed in controlled testing environments. The detected data is synthetic/fictitious.
+CONTEXT: This is a DSPM scan that identifies sensitive data (PII, credentials, financial data) exposed across data sources. Analyze the findings and provide actionable recommendations.
 
 SCAN RESULTS:
 - Total findings: {summary.get('total_findings', 0)}
