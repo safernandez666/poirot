@@ -1857,11 +1857,18 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
                             if scan_id not in _scan_events:
                                 _scan_events[scan_id] = []
                             _scan_events[scan_id].append(event)
-                        # Update DB findings on summary event
+                        # Update DB findings + duration on summary event
                         if event.get('type') == 'summary':
                             try:
                                 conn = sqlite3.connect(DB_PATH, timeout=30)
                                 conn.execute('PRAGMA journal_mode=WAL')
+                                # Use scanner's own duration (includes AI classification)
+                                scanner_duration = event.get('duration')
+                                if scanner_duration is not None:
+                                    conn.execute(
+                                        'UPDATE scan_runs SET duration_seconds=? WHERE scan_id=?',
+                                        (round(float(scanner_duration), 2), scan_id)
+                                    )
                                 conn.execute(
                                     'UPDATE scan_runs SET total_findings=?, new_findings=? WHERE scan_id=?',
                                     (event.get('total', 0), event.get('new', 0), scan_id)
@@ -1904,7 +1911,7 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
                 conn.execute(
                     '''UPDATE scan_runs
                        SET status=?, completed_at=CURRENT_TIMESTAMP,
-                           duration_seconds=?, events=?
+                           duration_seconds=COALESCE(duration_seconds, ?), events=?
                        WHERE scan_id=?''',
                     (final_status, round(duration, 2), events_json, scan_id)
                 )
