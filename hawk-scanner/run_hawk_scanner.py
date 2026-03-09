@@ -671,7 +671,7 @@ if __name__ == "__main__":
         if pending:
             count = classify_findings(pending)
             with ai_lock:
-                ai_classified_count += count
+                ai_state['classified'] += count
 
     # Start AI worker thread (it blocks on queue.get until findings arrive)
     ai_thread = threading.Thread(target=_ai_classify_worker, daemon=True)

@@ -9,6 +9,7 @@ against all fingerprint patterns, then deleted.
 """
 
 import json
+import re
 import tempfile
 import os
 from datetime import datetime
@@ -49,6 +50,14 @@ def _save_etag_cache(cache):
     os.makedirs(_ETAG_CACHE_DIR, exist_ok=True)
     with open(_etag_cache_path(), 'w') as f:
         json.dump(cache, f)
+
+
+_ETAG_RE = re.compile(r'^"?[a-f0-9]{32}(-\d+)?"?$')
+
+
+def _valid_etag(etag):
+    """Validate ETag format to prevent cache pollution."""
+    return bool(etag and _ETAG_RE.match(etag))
 
 
 def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None) -> list:
@@ -167,6 +176,9 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 if size > _MAX_FILE_SIZE:
                     skipped += 1
                     continue
+                # Validate ETag format to prevent cache pollution
+                if not _valid_etag(etag):
+                    etag = ''
                 # ETag cache: skip if unchanged since last scan
                 if not force_scan and etag and bucket_cache.get(key) == etag:
                     cached += 1
@@ -185,7 +197,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                     scanned += 1
                     # Update ETag cache for scanned file
                     fkey, fetag = futures[future]
-                    if fetag:
+                    if fetag and _valid_etag(fetag):
                         new_etags[fkey] = fetag
                 except Exception as e:
                     print(f"  [s3] Error: {sanitize(str(e))}")
