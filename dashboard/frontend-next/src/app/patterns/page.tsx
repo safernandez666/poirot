@@ -50,6 +50,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useConfigPatterns, usePatterns } from "@/hooks/use-api";
+import { getValidToken } from "@/lib/keycloak";
 import type { PatternConfig } from "@/types";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
@@ -352,9 +353,12 @@ function AddPatternModal({
     setGenerating(true);
     setOllamaError(null);
     try {
+      const token = await getValidToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
       const res = await fetch("/api/patterns/generate-regex", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ description: description.trim() }),
       });
       const data = await res.json();
@@ -387,9 +391,12 @@ function AddPatternModal({
     if (!regex.trim() || !testText.trim()) return;
     setTesting(true);
     try {
+      const token2 = await getValidToken();
+      const testHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (token2) testHeaders["Authorization"] = `Bearer ${token2}`;
       const res = await fetch("/api/patterns/test-regex", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: testHeaders,
         body: JSON.stringify({ regex: regex.trim(), test_text: testText.trim() }),
       });
       const data = await res.json();
@@ -406,9 +413,12 @@ function AddPatternModal({
     if (!name.trim() || !regex.trim() || regexError) return;
     setSaving(true);
     try {
+      const token3 = await getValidToken();
+      const saveHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (token3) saveHeaders["Authorization"] = `Bearer ${token3}`;
       const res = await fetch("/api/config/patterns", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: saveHeaders,
         body: JSON.stringify({ name: name.trim(), regex: regex.trim(), severity, category }),
       });
       const data = await res.json();
@@ -833,8 +843,12 @@ export default function PatternsPage() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
+      const delToken = await getValidToken();
+      const delHeaders: Record<string, string> = {};
+      if (delToken) delHeaders["Authorization"] = `Bearer ${delToken}`;
       const res = await fetch(`/api/config/patterns/${encodeURIComponent(deleteTarget)}`, {
         method: "DELETE",
+        headers: delHeaders,
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed");
