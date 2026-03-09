@@ -624,8 +624,8 @@ export default function SourcesPage() {
     try {
       await runScan([type]);
       toast.success(`Scan started for ${type}`);
-    } catch {
-      toast.error("Failed to start scan");
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Failed to start scan");
     }
   };
 
