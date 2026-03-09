@@ -30,6 +30,8 @@ configMapGenerator:
   - name: poirot-keycloak-theme
     files:
       - login.css=../keycloak/themes/poirot/login/resources/css/login.css
+      - theme.properties=../keycloak/themes/poirot/login/theme.properties
+      - login.js=../keycloak/themes/poirot/login/resources/js/login.js
 
 generatorOptions:
   disableNameSuffixHash: true
