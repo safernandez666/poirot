@@ -65,6 +65,8 @@ const SOURCE_FIELDS: Record<string, FieldDef[]> = {
     { name: "password",    label: "Password",   type: "password", placeholder: "••••••••",   required: true },
     { name: "limit_start", label: "Limit Start",type: "number",   placeholder: "0" },
     { name: "limit_end",   label: "Limit End",  type: "number",   placeholder: "10000" },
+    { name: "incremental", label: "Incremental Scan", type: "select", placeholder: "",
+      options: [{ value: "true", label: "Enabled (scan new rows only)" }, { value: "false", label: "Disabled (full scan)" }] },
   ],
   s3: [
     { name: "bucket_name",  label: "Bucket Name",  type: "text", placeholder: "my-bucket",      required: true },
@@ -124,6 +126,8 @@ const SOURCE_FIELDS: Record<string, FieldDef[]> = {
       showWhen: { field: "sasl_mechanism", notValue: "IAM" } },
     { name: "password",   label: "Password (SASL)", type: "password", placeholder: "••••••••",
       showWhen: { field: "sasl_mechanism", notValue: "IAM" } },
+    { name: "incremental", label: "Incremental Scan", type: "select", placeholder: "",
+      options: [{ value: "true", label: "Enabled (resume from last offset)" }, { value: "false", label: "Disabled (full scan)" }] },
   ],
   oracle: [
     { name: "host",         label: "Host",         type: "text",     placeholder: "oracle-host.example.com", required: true },
@@ -143,6 +147,8 @@ const SOURCE_FIELDS: Record<string, FieldDef[]> = {
     { name: "password",     label: "Password",     type: "password", placeholder: "••••••••", required: true },
     { name: "schema",       label: "Schema",       type: "text",     placeholder: "(defaults to username)" },
     { name: "limit_rows",   label: "Limit Rows",   type: "number",   placeholder: "5000" },
+    { name: "incremental", label: "Incremental Scan", type: "select", placeholder: "",
+      options: [{ value: "true", label: "Enabled (scan new rows only)" }, { value: "false", label: "Disabled (full scan)" }] },
   ],
   mssql: [
     { name: "host",       label: "Host",       type: "text",     placeholder: "sqlserver.example.com", required: true },
@@ -151,6 +157,8 @@ const SOURCE_FIELDS: Record<string, FieldDef[]> = {
     { name: "user",       label: "Username",   type: "text",     placeholder: "sa",         required: true },
     { name: "password",   label: "Password",   type: "password", placeholder: "••••••••",  required: true },
     { name: "limit_rows", label: "Limit Rows", type: "number",   placeholder: "5000" },
+    { name: "incremental", label: "Incremental Scan", type: "select", placeholder: "",
+      options: [{ value: "true", label: "Enabled (scan new rows only)" }, { value: "false", label: "Disabled (full scan)" }] },
   ],
 };
 

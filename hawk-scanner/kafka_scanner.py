@@ -59,6 +59,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     Scan Kafka topics for sensitive data patterns.
 
     Tail mode: reads last max_messages from each topic/partition.
+    Incremental mode: resumes from last saved offset per topic/partition.
     Returns list of finding dicts.
     """
     from kafka import KafkaConsumer, TopicPartition
@@ -68,6 +69,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     topics = [t.strip() for t in topics_raw.split(',') if t.strip()]
     max_messages = int(config.get('max_messages', 1000))
     group_id = config.get('group_id', 'poirot-scanner')
+    incremental = str(config.get('incremental', 'true')).lower() not in ('false', '0', 'no')
 
     # SASL auth (optional)
     consumer_kwargs = {
@@ -112,6 +114,19 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
 
     patterns = load_patterns(fingerprint_path)
     src_label = source_name or 'kafka'
+    checkpoint_source = f'kafka:{src_label}'
+
+    # Initialize checkpoint system for offset tracking
+    checkpoint_mod = None
+    if incremental:
+        try:
+            import checkpoint_manager
+            checkpoint_manager.init_checkpoints()
+            checkpoint_mod = checkpoint_manager
+            print(f"  [kafka] Incremental scanning enabled (offset tracking)")
+        except Exception as e:
+            print(f"  [kafka] Checkpoint init failed, doing full scan: {e}")
+            incremental = False
 
     def _emit(event):
         if event_callback:
@@ -154,9 +169,16 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                     tp = TopicPartition(topic, partition)
                     consumer.assign([tp])
 
-                    # Seek directly to offset 0 — avoids list_offsets (timestamp)
-                    # API call which times out on newer Kafka brokers (kafka-python 2.x fix)
-                    consumer.seek(tp, 0)
+                    # Incremental: resume from saved offset, otherwise start from 0
+                    start_offset = 0
+                    checkpoint_key = f'{topic}:{partition}'
+                    if incremental and checkpoint_mod:
+                        cp = checkpoint_mod.get_checkpoint(checkpoint_source, checkpoint_key)
+                        if cp and cp.get('last_max_id') is not None:
+                            start_offset = cp['last_max_id'] + 1  # resume after last consumed
+                            print(f"  [kafka]   {topic}:{partition} resuming from offset {start_offset}")
+
+                    consumer.seek(tp, start_offset)
 
                     # Collect the tail per_partition_limit messages via sliding window
                     from collections import deque
@@ -164,7 +186,13 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                     for _msg in consumer:
                         tail_msgs.append(_msg)
 
+                    max_offset = start_offset - 1 if start_offset > 0 else None
+
                     for msg in tail_msgs:
+                        # Track max offset for checkpoint
+                        if max_offset is None or msg.offset > max_offset:
+                            max_offset = msg.offset
+
                         # Deduplicate: skip messages with identical content
                         msg_hash = hashlib.md5(msg.value).hexdigest()
                         if msg_hash in seen_hashes:
@@ -222,6 +250,14 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                                 for m in matches:
                                     if m not in existing['matches'] and len(existing['matches']) < 5:
                                         existing['matches'].append(m)
+
+                    # Save checkpoint for this partition
+                    if incremental and checkpoint_mod and max_offset is not None:
+                        checkpoint_mod.save_checkpoint(
+                            checkpoint_source, checkpoint_key,
+                            last_max_id=max_offset,
+                            row_count=len(tail_msgs),
+                        )
 
                 findings.extend(topic_findings.values())
 

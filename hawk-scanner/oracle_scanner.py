@@ -4,6 +4,7 @@
 Oracle database scanner for Poirot DSPM.
 Connects in thin mode (no Instant Client needed), lists accessible tables in the
 given schema, scans every scannable column for sensitive-data patterns.
+Supports incremental scanning via checkpoint tracking.
 """
 
 import json
@@ -27,6 +28,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
       schema        — schema to scan (defaults to user)
       limit_rows    — max rows per table (default 5000, 0 = no limit)
       batch_size    — rows per fetch chunk (default 1000)
+      incremental   — enable incremental scanning (default true)
     """
     import oracledb
 
@@ -39,6 +41,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     schema = (config.get('schema', '') or user).upper()
     limit_rows = int(config.get('limit_rows', 5000))
     batch_size = int(config.get('batch_size', 1000))
+    incremental = str(config.get('incremental', 'true')).lower() not in ('false', '0', 'no')
 
     if not host or not user or not password:
         print("  [oracle] Missing required fields: host, user, password")
@@ -50,6 +53,19 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     patterns = load_patterns(fingerprint_path)
     all_findings = []
     src_label = source_name or 'oracle'
+    checkpoint_source = f'oracle:{src_label}'
+
+    # Initialize checkpoint system
+    checkpoint_mod = None
+    if incremental:
+        try:
+            import checkpoint_manager
+            checkpoint_manager.init_checkpoints()
+            checkpoint_mod = checkpoint_manager
+            print(f"  [oracle] Incremental scanning enabled")
+        except Exception as e:
+            print(f"  [oracle] Checkpoint init failed, doing full scan: {e}")
+            incremental = False
 
     def _emit(event):
         if event_callback:
@@ -80,7 +96,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
         tables = [row[0] for row in cursor.fetchall()]
         print(f"  [oracle] Found {len(tables)} tables in schema {schema}")
 
-        # Gather table metadata (columns, types) on main connection
+        # Gather table metadata (columns, types) + incremental info on main connection
         table_meta = {}
         for table in tables:
             cursor.execute(
@@ -91,8 +107,48 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 sch=schema, tbl=table
             )
             col_info = cursor.fetchall()
-            if col_info:
-                table_meta[table] = col_info  # list of (col_name, data_type)
+            if not col_info:
+                continue
+
+            # Find ROWID-friendly numeric PK or timestamp column for incremental
+            pk_col = None
+            ts_col = None
+            if incremental:
+                # Look for a numeric primary key (single-column, number type)
+                cursor.execute(
+                    """SELECT cols.column_name
+                       FROM all_constraints cons
+                       JOIN all_cons_columns cols
+                         ON cons.constraint_name = cols.constraint_name
+                         AND cons.owner = cols.owner
+                       JOIN all_tab_columns tc
+                         ON tc.owner = cols.owner
+                         AND tc.table_name = cols.table_name
+                         AND tc.column_name = cols.column_name
+                       WHERE cons.owner = :sch AND cons.table_name = :tbl
+                         AND cons.constraint_type = 'P'
+                         AND tc.data_type = 'NUMBER'
+                       ORDER BY cols.position""",
+                    sch=schema, tbl=table
+                )
+                pk_rows = cursor.fetchall()
+                if len(pk_rows) == 1:
+                    pk_col = pk_rows[0][0]
+
+                if not pk_col:
+                    # Fallback: timestamp column
+                    cursor.execute(
+                        """SELECT column_name FROM all_tab_columns
+                           WHERE owner = :sch AND table_name = :tbl
+                             AND data_type IN ('DATE','TIMESTAMP(6)','TIMESTAMP')
+                             AND LOWER(column_name) IN ('updated_at','modified_at','last_modified','update_time')
+                           ORDER BY column_id""",
+                        sch=schema, tbl=table
+                    )
+                    ts_row = cursor.fetchone()
+                    ts_col = ts_row[0] if ts_row else None
+
+            table_meta[table] = (col_info, pk_col, ts_col)
 
         cursor.close()
         conn.close()
@@ -100,16 +156,35 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
         # Connection params for per-thread connections
         conn_kwargs = dict(user=user, password=password, dsn=dsn)
 
-        def _scan_table(table, col_info):
+        def _scan_table(table, col_info, pk_col, ts_col):
             """Scan a single table in its own connection. Thread-safe."""
             columns = [row[0] for row in col_info]
             col_types = {row[0]: row[1] for row in col_info}
             table_findings = []
 
+            # Check for checkpoint
+            checkpoint = None
+            if incremental and checkpoint_mod:
+                checkpoint = checkpoint_mod.get_checkpoint(checkpoint_source, table)
+
+            incremental_mode = None
+            where_clause = ''
+            where_bind = {}
+
+            if checkpoint and pk_col and checkpoint.get('last_max_id') is not None:
+                where_clause = f'WHERE "{pk_col}" > :last_id'
+                where_bind = {'last_id': checkpoint['last_max_id']}
+                incremental_mode = 'pk'
+            elif checkpoint and ts_col and checkpoint.get('last_scan_timestamp'):
+                where_clause = f"WHERE \"{ts_col}\" > TO_TIMESTAMP(:last_ts, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF')"
+                where_bind = {'last_ts': checkpoint['last_scan_timestamp']}
+                incremental_mode = 'timestamp'
+
+            mode_label = f' (incremental:{incremental_mode})' if incremental_mode else ' (full)'
             _emit({
                 'type': 'scan_progress',
                 'source': f'oracle:{src_label}',
-                'message': f'Scanning table {table} ({len(columns)} columns)',
+                'message': f'Scanning table {table} ({len(columns)} columns){mode_label}',
                 'timestamp': datetime.now().isoformat(),
             })
 
@@ -120,14 +195,20 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 else:
                     select_cols.append(f'"{col}"')
 
+            # Include PK column for tracking max_id
+            pk_in_select = False
+            if pk_col and pk_col not in columns:
+                select_cols.insert(0, f'"{pk_col}"')
+                pk_in_select = True
+
             tconn = oracledb.connect(**conn_kwargs)
             tcursor = tconn.cursor()
             try:
                 if limit_rows > 0:
-                    query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}" FETCH FIRST {limit_rows} ROWS ONLY'
+                    query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}" {where_clause} FETCH FIRST {limit_rows} ROWS ONLY'
                 else:
-                    query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}"'
-                tcursor.execute(query)
+                    query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}" {where_clause}'
+                tcursor.execute(query, **where_bind) if where_bind else tcursor.execute(query)
                 tcursor.arraysize = batch_size
             except Exception as tbl_err:
                 print(f"  [oracle]   Skip {table}: {tbl_err}")
@@ -136,13 +217,31 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 return table_findings
 
             rows_scanned = 0
+            max_id = checkpoint['last_max_id'] if checkpoint and checkpoint.get('last_max_id') is not None else None
+            scan_ts = datetime.now().isoformat()
+
             while True:
                 rows = tcursor.fetchmany(batch_size)
                 if not rows:
                     break
                 rows_scanned += len(rows)
                 for row in rows:
-                    for col_name, value in zip(columns, row):
+                    # Track max PK
+                    if pk_in_select:
+                        pk_val = row[0]
+                        data_row = row[1:]
+                        if pk_val is not None and (max_id is None or pk_val > max_id):
+                            max_id = pk_val
+                    elif pk_col and pk_col in columns:
+                        pk_idx = columns.index(pk_col)
+                        pk_val = row[pk_idx]
+                        data_row = row
+                        if pk_val is not None and (max_id is None or pk_val > max_id):
+                            max_id = pk_val
+                    else:
+                        data_row = row
+
+                    for col_name, value in zip(columns, data_row):
                         if value is None:
                             continue
                         text = str(value)
@@ -157,12 +256,23 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                                 column=col_name,
                                 location=location,
                             ))
+
             _emit({
                 'type': 'scan_progress',
                 'source': f'oracle:{src_label}',
-                'message': f'{table}: scanned {rows_scanned} rows',
+                'message': f'{table}: scanned {rows_scanned} rows{mode_label}',
                 'timestamp': datetime.now().isoformat(),
             })
+
+            # Save checkpoint
+            if incremental and checkpoint_mod:
+                checkpoint_mod.save_checkpoint(
+                    checkpoint_source, table,
+                    last_max_id=max_id,
+                    last_scan_timestamp=scan_ts,
+                    row_count=rows_scanned,
+                )
+
             tcursor.close()
             tconn.close()
             return table_findings
@@ -171,8 +281,8 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
         max_workers = min(4, len(table_meta)) if table_meta else 1
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             futures = {
-                pool.submit(_scan_table, tbl, cols): tbl
-                for tbl, cols in table_meta.items()
+                pool.submit(_scan_table, tbl, cols, pk, ts): tbl
+                for tbl, (cols, pk, ts) in table_meta.items()
             }
             for future in as_completed(futures):
                 try:

@@ -69,6 +69,7 @@ COPY hawk-scanner/kafka_scanner.py /app/scanner/
 COPY hawk-scanner/oracle_scanner.py /app/scanner/
 COPY hawk-scanner/mysql_scanner.py /app/scanner/
 COPY hawk-scanner/mssql_scanner.py /app/scanner/
+COPY hawk-scanner/checkpoint_manager.py /app/scanner/
 COPY hawk-scanner/safe_regex.py /app/scanner/
 COPY hawk-scanner/safe_regex.py /app/
 COPY hawk-scanner/log_sanitizer.py /app/scanner/
