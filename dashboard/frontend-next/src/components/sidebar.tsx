@@ -47,7 +47,8 @@ const navSections: NavSection[] = [
   {
     label: "Operations",
     items: [
-      { title: "Dashboard", href: "/", icon: LayoutDashboard },
+      { title: "Overview", href: "/overview", icon: LayoutDashboard },
+      { title: "Dashboard", href: "/", icon: Activity },
       { title: "Scans", href: "/scans", icon: Scan },
     ],
   },

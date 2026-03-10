@@ -5,6 +5,7 @@ import { AlertTriangle, Clock, FileText, Cloud, Database, Target, CheckCircle2, 
 import type { Alert } from "@/types";
 import { cn, getSeverityIconColor, formatRelativeTime } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const STATUS_COLORS: Record<string, string> = {
   NEW:            "text-blue-400",
@@ -57,16 +58,25 @@ interface AlertCardProps {
   onClick?: () => void;
   index?: number;
   onAction?: (alertHash: string, status: string) => void;
+  selected?: boolean;
+  onSelect?: (hash: string) => void;
+  selectionMode?: boolean;
 }
 
-export function AlertCard({ alert, onClick, index = 0, onAction }: AlertCardProps) {
+export function AlertCard({ alert, onClick, index = 0, onAction, selected, onSelect, selectionMode }: AlertCardProps) {
   const isActive = alert.status === "NEW" || alert.status === "REOPENED";
   const isFaded  = alert.status === "CLOSED" || alert.status === "FALSE_POSITIVE";
   const color    = SEVERITY_COLOR[alert.severity] ?? SEVERITY_COLOR.LOW;
+  const showCheckbox = selectionMode || selected || onSelect;
 
   const handleAction = (e: React.MouseEvent, status: string) => {
     e.stopPropagation();
     onAction?.(alert.alert_hash, status);
+  };
+
+  const handleSelect = (e: React.MouseEvent | React.ChangeEvent) => {
+    e.stopPropagation();
+    onSelect?.(alert.alert_hash);
   };
 
   return (
@@ -78,7 +88,8 @@ export function AlertCard({ alert, onClick, index = 0, onAction }: AlertCardProp
       className={cn(
         "group relative p-4 pl-5 rounded-xl border border-cyber-border bg-cyber-dark cursor-pointer overflow-hidden",
         "transition-all duration-200 hover:scale-[1.02] hover:shadow-xl hover:border-cyber-cyan/30",
-        isFaded && "opacity-50"
+        isFaded && "opacity-50",
+        selected && "border-cyber-cyan bg-cyber-cyan/5 shadow-[0_0_20px_rgba(0,240,255,0.1)]"
       )}
     >
       {/* Left accent bar */}
@@ -100,8 +111,24 @@ export function AlertCard({ alert, onClick, index = 0, onAction }: AlertCardProp
         </div>
       )}
 
+      {/* Checkbox - top left, visible on hover or selection mode */}
+      {showCheckbox && (
+        <div 
+          className={cn(
+            "absolute top-3 left-3 z-20 transition-opacity",
+            selectionMode || selected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          )}
+          onClick={handleSelect}
+        >
+          <Checkbox 
+            checked={selected} 
+            className="border-cyber-border data-[state=checked]:bg-cyber-cyan data-[state=checked]:border-cyber-cyan"
+          />
+        </div>
+      )}
+
       {/* Header row */}
-      <div className="flex items-start justify-between gap-2 mb-2">
+      <div className={cn("flex items-start justify-between gap-2 mb-2", showCheckbox && "pl-6")}>
         <div className="flex items-center gap-2 flex-wrap">
           <Badge
             className="text-[10px] uppercase font-bold"

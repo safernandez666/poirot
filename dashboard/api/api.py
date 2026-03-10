@@ -526,6 +526,118 @@ def system_info():
     })
 
 
+@app.route('/api/dashboard/overview', methods=['GET'])
+@require_auth
+def dashboard_overview():
+    """Return aggregated data for the dashboard overview page in a single call."""
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        # ── summary ──
+        cur.execute('SELECT COUNT(*) FROM alerts')
+        total_alerts = cur.fetchone()[0]
+
+        cur.execute("SELECT COUNT(*) FROM alerts WHERE status IN ('NEW','REOPENED','SENT')")
+        open_alerts = cur.fetchone()[0]
+
+        cur.execute("SELECT COUNT(*) FROM alerts WHERE severity='CRITICAL' AND status IN ('NEW','REOPENED','SENT')")
+        critical_open = cur.fetchone()[0]
+
+        cur.execute("SELECT COUNT(*) FROM alerts WHERE status='FALSE_POSITIVE'")
+        fp_count = cur.fetchone()[0]
+        false_positive_rate = round((fp_count / total_alerts * 100) if total_alerts > 0 else 0)
+
+        sources_configured = len(_get_sources_from_env())
+
+        # Last scan info
+        cur.execute("SELECT completed_at, duration_seconds FROM scan_runs WHERE status='completed' ORDER BY completed_at DESC LIMIT 1")
+        last_run = cur.fetchone()
+        last_scan = last_run['completed_at'] if last_run else None
+        last_scan_duration = None
+        if last_run and last_run['duration_seconds'] is not None:
+            secs = int(last_run['duration_seconds'])
+            if secs >= 60:
+                last_scan_duration = f"{secs // 60}m {secs % 60}s"
+            else:
+                last_scan_duration = f"{secs}s"
+
+        summary = {
+            'total_alerts': total_alerts,
+            'open_alerts': open_alerts,
+            'critical_open': critical_open,
+            'false_positive_rate': false_positive_rate,
+            'sources_configured': sources_configured,
+            'last_scan': last_scan,
+            'last_scan_duration': last_scan_duration,
+        }
+
+        # ── trend (last 7 days) ──
+        cur.execute("""
+            SELECT date(last_seen) AS day,
+                   SUM(CASE WHEN status IN ('NEW','REOPENED','SENT') THEN 1 ELSE 0 END) AS new,
+                   SUM(CASE WHEN status IN ('CLOSED','FALSE_POSITIVE') THEN 1 ELSE 0 END) AS resolved
+            FROM alerts
+            WHERE last_seen >= date('now', '-7 days')
+            GROUP BY day
+            ORDER BY day
+        """)
+        trend = [{'date': row['day'], 'new': row['new'], 'resolved': row['resolved']} for row in cur.fetchall()]
+
+        # ── top_patterns ──
+        cur.execute("""
+            SELECT pattern_name, COUNT(*) AS count, severity
+            FROM alerts
+            GROUP BY pattern_name
+            ORDER BY count DESC
+            LIMIT 5
+        """)
+        top_patterns = [{'pattern_name': row['pattern_name'], 'count': row['count'], 'severity': row['severity']} for row in cur.fetchall()]
+
+        # ── top_sources ──
+        cur.execute("""
+            SELECT COALESCE(source_name, data_source) AS source,
+                   UPPER(data_source) AS type,
+                   COUNT(*) AS alert_count
+            FROM alerts
+            GROUP BY source
+            ORDER BY alert_count DESC
+            LIMIT 5
+        """)
+        top_sources = [{'source': row['source'], 'type': row['type'], 'alert_count': row['alert_count']} for row in cur.fetchall()]
+
+        # ── severity_distribution ──
+        cur.execute("SELECT severity, COUNT(*) AS count FROM alerts GROUP BY severity")
+        severity_distribution = {row['severity']: row['count'] for row in cur.fetchall()}
+        # Ensure all keys present
+        for sev in ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW'):
+            severity_distribution.setdefault(sev, 0)
+
+        # ── recent_alerts ──
+        cur.execute("""
+            SELECT id, alert_hash, pattern_name, data_source, location, severity, status,
+                   confidence, last_seen, count
+            FROM alerts
+            ORDER BY last_seen DESC
+            LIMIT 5
+        """)
+        recent_alerts = [dict(row) for row in cur.fetchall()]
+
+        conn.close()
+
+        return jsonify({
+            'summary': summary,
+            'trend': trend,
+            'top_patterns': top_patterns,
+            'top_sources': top_sources,
+            'severity_distribution': severity_distribution,
+            'recent_alerts': recent_alerts,
+        })
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/api/stats', methods=['GET'])
 @require_auth
 def get_stats():
@@ -857,6 +969,94 @@ def update_alert_status(alert_hash):
 
         conn.close()
         return jsonify({'message': f'Status updated to {new_status}', 'thehive_updated': thehive_updated})
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/alerts/bulk-status', methods=['PATCH'])
+@limiter.limit("30 per minute")
+@require_role('admin', 'analyst')
+def bulk_update_alert_status():
+    """Update status for multiple alerts at once."""
+    try:
+        data = request.get_json() or {}
+        alert_hashes = data.get('alert_hashes', [])
+        new_status = (data.get('status') or '').upper()
+
+        # Validate
+        if not isinstance(alert_hashes, list) or len(alert_hashes) == 0:
+            return jsonify({'error': 'alert_hashes must be a non-empty list'}), 400
+        if len(alert_hashes) > 100:
+            return jsonify({'error': 'Maximum 100 alerts per batch'}), 400
+        valid_statuses = ['NEW', 'ACKNOWLEDGED', 'CLOSED', 'FALSE_POSITIVE']
+        if new_status not in valid_statuses:
+            return jsonify({'error': f'Invalid status: {new_status}. Valid: {valid_statuses}'}), 400
+
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        updated = 0
+        errors = []
+        thehive_synced = 0
+
+        # TheHive status mapping
+        th_map = {
+            'ACKNOWLEDGED':   'InProgress',
+            'FALSE_POSITIVE': 'FalsePositive',
+            'CLOSED':         'TruePositive',
+            'NEW':            'New',
+        }
+        thehive_enabled = _is_thehive_enabled()
+
+        for alert_hash in alert_hashes:
+            if not isinstance(alert_hash, str) or not alert_hash.strip():
+                errors.append({'hash': str(alert_hash), 'error': 'Invalid hash'})
+                continue
+
+            cursor.execute('SELECT alert_hash, thehive_case_id FROM alerts WHERE alert_hash = ?', (alert_hash,))
+            row = cursor.fetchone()
+            if not row:
+                errors.append({'hash': alert_hash, 'error': 'Not found'})
+                continue
+
+            cursor.execute(
+                'UPDATE alerts SET status = ?, last_seen = CURRENT_TIMESTAMP WHERE alert_hash = ?',
+                (new_status, alert_hash)
+            )
+            updated += 1
+
+            # Sync to TheHive if case exists
+            case_id = row['thehive_case_id']
+            if case_id and thehive_enabled and new_status in th_map:
+                try:
+                    url, _ = _get_thehive_config()
+                    payload = {'status': th_map[new_status]}
+                    if new_status == 'FALSE_POSITIVE':
+                        payload['addTags'] = ['false_positive']
+                    r = requests.patch(
+                        f'{url}/api/v1/case/{case_id}',
+                        headers=thehive_headers(),
+                        json=payload,
+                        timeout=5
+                    )
+                    if r.status_code in (200, 201, 204):
+                        cursor.execute(
+                            'UPDATE alerts SET thehive_status = ? WHERE alert_hash = ?',
+                            (th_map[new_status], alert_hash)
+                        )
+                        thehive_synced += 1
+                except Exception:
+                    pass
+
+        conn.commit()
+        conn.close()
+
+        return jsonify({
+            'updated': updated,
+            'errors': errors,
+            'thehive_synced': thehive_synced,
+        })
 
     except Exception as e:
         return jsonify({'error': str(e)}), 500

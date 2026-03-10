@@ -542,6 +542,42 @@ export function useScanSnapshots() {
   return useApi<{ snapshots: ScanSnapshot[] }>(`${API_BASE}/scans/snapshots`);
 }
 
+// Dashboard Overview
+export interface DashboardOverview {
+  summary: {
+    total_alerts: number;
+    critical_alerts: number;
+    needs_attention: number;
+    fp_rate: number;
+    sources_count: number;
+    patterns_count: number;
+  };
+  trends: Array<{
+    date: string;
+    count: number;
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+  }>;
+  top_patterns: Array<{
+    pattern_name: string;
+    count: number;
+    severity: string;
+  }>;
+  top_sources: Array<{
+    data_source: string;
+    count: number;
+    severity: string;
+  }>;
+  severity_distribution: Record<string, number>;
+  recent_alerts: Alert[];
+}
+
+export function useDashboardOverview() {
+  return useApi<DashboardOverview>(`${API_BASE}/dashboard/overview`);
+}
+
 export function useScanCompare(beforeId: string | null, afterId: string | null) {
   const url = beforeId && afterId
     ? `${API_BASE}/scans/compare?before=${encodeURIComponent(beforeId)}&after=${encodeURIComponent(afterId)}`

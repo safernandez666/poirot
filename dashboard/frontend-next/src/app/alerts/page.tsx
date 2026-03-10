@@ -14,6 +14,7 @@ import {
   AlertTriangle, Filter, RefreshCw, Search, Shield,
   CheckCircle2, XCircle, EyeOff, RotateCcw, ExternalLink,
   FileText, Clock, Cloud, Database, Target, ArrowUpDown,
+  CheckSquare, Square, X
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, getSeverityBgColor, formatRelativeTime } from "@/lib/utils";
@@ -245,6 +246,10 @@ export default function AlertsPage() {
   const [selected, setSelected]   = useState<Alert | null>(null);
   const [optimisticStatuses, setOptimisticStatuses] = useState<Record<string, string>>({});
   
+  // Bulk selection state
+  const [selectedHashes, setSelectedHashes] = useState<Set<string>>(new Set());
+  const [bulkActionLoading, setBulkActionLoading] = useState(false);
+  
   // Confidence filter and sort
   const [minConfidence, setMinConfidence] = useState<number>(0);
   const [sortBy, setSortBy] = useState<SortField>("severity");
@@ -348,8 +353,62 @@ export default function AlertsPage() {
     }
   }, [handleUpdate]);
 
+  // Bulk selection handlers
+  const toggleSelection = useCallback((hash: string) => {
+    setSelectedHashes(prev => {
+      const next = new Set(prev);
+      if (next.has(hash)) {
+        next.delete(hash);
+      } else {
+        next.add(hash);
+      }
+      return next;
+    });
+  }, []);
+
+  const selectAll = useCallback(() => {
+    setSelectedHashes(new Set(filtered.map(a => a.alert_hash)));
+  }, [filtered]);
+
+  const clearSelection = useCallback(() => {
+    setSelectedHashes(new Set());
+  }, []);
+
+  const handleBulkAction = useCallback(async (status: string) => {
+    if (selectedHashes.size === 0) return;
+    
+    setBulkActionLoading(true);
+    try {
+      const token = await getValidToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      
+      const res = await fetch(`/api/alerts/bulk-status`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ 
+          hashes: Array.from(selectedHashes),
+          status 
+        }),
+      });
+      
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed");
+      
+      // Update optimistic statuses for all selected
+      selectedHashes.forEach(hash => handleUpdate(hash, status));
+      toast.success(`${selectedHashes.size} alerts marked as ${status.replace("_", " ")}`);
+      clearSelection();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Bulk action failed");
+    } finally {
+      setBulkActionLoading(false);
+    }
+  }, [selectedHashes, handleUpdate, clearSelection]);
+
   const handleRefetch = () => {
     setOptimisticStatuses({});
+    setSelectedHashes(new Set());
     refetch();
   };
 
@@ -359,6 +418,7 @@ export default function AlertsPage() {
     setSortBy("severity");
     setSortDir("desc");
     setOptimisticStatuses({});
+    setSelectedHashes(new Set());
   };
 
   const hasFilters = severity !== "ALL" || status !== "ALL" || source !== "ALL" || search !== "" || minConfidence > 0 || sortBy !== "severity";
@@ -466,6 +526,29 @@ export default function AlertsPage() {
         <Card className="border-cyber-border">
           <CardContent className="p-4">
             <div className="flex flex-wrap items-center gap-3">
+              {/* Select All Checkbox */}
+              {filtered.length > 0 && (
+                <button
+                  onClick={selectedHashes.size === filtered.length ? clearSelection : selectAll}
+                  className="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-muted-foreground hover:text-foreground transition-colors"
+                  title={selectedHashes.size === filtered.length ? "Deselect all" : "Select all"}
+                >
+                  {selectedHashes.size === filtered.length ? (
+                    <CheckSquare className="h-4 w-4 text-cyber-cyan" />
+                  ) : selectedHashes.size > 0 ? (
+                    <div className="relative">
+                      <Square className="h-4 w-4 text-cyber-cyan" />
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <div className="w-2 h-2 bg-cyber-cyan rounded-sm" />
+                      </div>
+                    </div>
+                  ) : (
+                    <Square className="h-4 w-4" />
+                  )}
+                  {selectedHashes.size > 0 ? `${selectedHashes.size} selected` : "Select all"}
+                </button>
+              )}
+              
               <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
 
               {/* Status inline buttons */}
@@ -592,6 +675,9 @@ export default function AlertsPage() {
                 index={i}
                 onClick={() => setSelected(alert)}
                 onAction={handleQuickAction}
+                selected={selectedHashes.has(alert.alert_hash)}
+                onSelect={toggleSelection}
+                selectionMode={selectedHashes.size > 0}
               />
             ))}
           </div>
@@ -607,6 +693,63 @@ export default function AlertsPage() {
             onClose={() => setSelected(null)}
             onUpdate={handleUpdate}
           />
+        )}
+      </AnimatePresence>
+
+      {/* Bulk Action Floating Bar */}
+      <AnimatePresence>
+        {selectedHashes.size > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 50 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 50 }}
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40"
+          >
+            <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-cyber-panel/95 backdrop-blur-md border border-cyber-cyan/30 shadow-[0_0_30px_rgba(0,240,255,0.15)]">
+              <span className="text-sm font-medium text-cyber-cyan whitespace-nowrap">
+                {selectedHashes.size} selected
+              </span>
+              
+              <div className="w-px h-5 bg-cyber-border" />
+              
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handleBulkAction("ACKNOWLEDGED")}
+                  disabled={bulkActionLoading}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-500/10 border border-green-500/20 text-green-400 text-xs font-medium hover:bg-green-500/20 transition-colors disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Acknowledge
+                </button>
+                <button
+                  onClick={() => handleBulkAction("FALSE_POSITIVE")}
+                  disabled={bulkActionLoading}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-400 text-xs font-medium hover:bg-purple-500/20 transition-colors disabled:opacity-50"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  False Positive
+                </button>
+                <button
+                  onClick={() => handleBulkAction("CLOSED")}
+                  disabled={bulkActionLoading}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-500/10 border border-gray-500/20 text-gray-400 text-xs font-medium hover:bg-gray-500/20 transition-colors disabled:opacity-50"
+                >
+                  <EyeOff className="h-3.5 w-3.5" />
+                  Close
+                </button>
+              </div>
+              
+              <div className="w-px h-5 bg-cyber-border" />
+              
+              <button
+                onClick={clearSelection}
+                disabled={bulkActionLoading}
+                className="p-1.5 rounded-lg hover:bg-cyber-dark text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </motion.div>
         )}
       </AnimatePresence>
     </>
