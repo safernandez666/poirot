@@ -13,13 +13,9 @@ import {
   useAiStatus,
   updateAiConfig,
   testOpenRouter,
-  useSchedulerJobs,
-  createSchedulerJob,
-  deleteSchedulerJob,
   useKeycloakRealm,
   updateKeycloakRealm,
 } from "@/hooks/use-api";
-import type { SchedulerJob } from "@/types";
 import type { NotificationChannel, OllamaConfig } from "@/types";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -580,46 +576,15 @@ function IntegrationCard({
 // SCHEDULER JOB CARD
 // ============================================================================
 
-function JobCard({ job, onDelete, deletingId }: { job: SchedulerJob; onDelete: (job: SchedulerJob) => void; deletingId: string | null }) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="flex items-center justify-between p-4 rounded-xl border border-cyber-border bg-cyber-dark hover:border-cyber-cyan/30 transition-all"
-    >
-      <div className="flex items-center gap-3">
-        <div className="p-2 rounded-lg bg-cyber-panel border-l-2 border-cyber-cyan">
-          <Clock className="h-4 w-4 text-cyber-cyan" />
-        </div>
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-sm">{job.name}</span>
-            <span className="px-1.5 py-0.5 rounded bg-cyber-panel border border-cyber-border text-xs font-mono text-cyber-cyan">
-              {job.schedule_type === "interval" ? `every ${job.interval_hours}h` : job.cron_expression}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
-            <span>Sources: {job.sources.length > 0 ? job.sources.join(", ") : "All"}</span>
-            {job.next_run && <><span>·</span><span>Next: {new Date(job.next_run).toLocaleString()}</span></>}
-          </div>
-        </div>
-      </div>
-      <Button variant="ghost" size="sm" onClick={() => onDelete(job)} disabled={deletingId === job.id} className="text-red-400 hover:text-red-300 hover:bg-red-500/10">
-        {deletingId === job.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-      </Button>
-    </motion.div>
-  );
-}
+
 
 // ============================================================================
 // MAIN PAGE
 // ============================================================================
 
-type Tab = "integrations" | "notifications" | "automations" | "security";
+type Tab = "integrations" | "security";
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: "integrations",  label: "Integrations",  icon: Plug },
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "automations",   label: "Automations",   icon: Cpu  },
   { id: "security",      label: "Security",      icon: Shield },
 ];
 
@@ -657,19 +622,7 @@ export default function SettingsPage() {
   const [testingOpenRouter, setTestingOpenRouter] = useState(false);
   const [openrouterStatus, setOpenrouterStatus] = useState<{ status: string; message?: string } | undefined>(undefined);
 
-  // Scheduler
-  const { data: jobsData, loading: jobsLoading, refetch: refetchJobs } = useSchedulerJobs();
-  const [showNewJobForm, setShowNewJobForm] = useState(false);
-  const [newJobName, setNewJobName]         = useState("");
-  const [newJobType, setNewJobType]         = useState<"interval" | "cron">("interval");
-  const [newJobInterval, setNewJobInterval] = useState("24");
-  const [newJobCronDay, setNewJobCronDay]   = useState("1");
-  const [newJobCronHour, setNewJobCronHour] = useState("9");
-  const [newJobSources, setNewJobSources]   = useState<string[]>([]);
-  const [savingJob, setSavingJob]           = useState(false);
-  const [deletingJobId, setDeletingJobId]   = useState<string | null>(null);
-  const [jobToDelete, setJobToDelete]       = useState<SchedulerJob | null>(null);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
+
 
   useEffect(() => {
     if (data?.channels) {
@@ -1119,127 +1072,6 @@ export default function SettingsPage() {
           </motion.div>
         )}
 
-        {/* ── NOTIFICATIONS (with expand/collapse) ── */}
-        {activeTab === "notifications" && (
-          <motion.div key="notifications" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-4">
-            {(["smtp", "slack", "teams", "webhook"] as const).map((key) => (
-              <NotificationCard
-                key={key}
-                channelKey={key}
-                channel={localChannels[key] ?? getDefaultChannel(key)}
-                statusInfo={statusData?.channels?.[key === "smtp" ? "email" : key]}
-                onToggle={() => handleToggleNotification(key)}
-                onSave={handleSaveNotification}
-                onTest={handleTestNotification}
-                saving={savingChannel === key}
-                testing={testingChannel === key}
-              />
-            ))}
-          </motion.div>
-        )}
-
-        {/* ── AUTOMATIONS ── */}
-        {activeTab === "automations" && (
-          <motion.div key="automations" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-4">
-            {jobsData?.jobs && jobsData.jobs.length > 0 && (
-              <div className="space-y-2">
-                {jobsData.jobs.map((job) => (
-                  <JobCard key={job.id} job={job} onDelete={(j) => { setJobToDelete(j); setShowDeleteModal(true); }} deletingId={deletingJobId} />
-                ))}
-              </div>
-            )}
-
-            <Card className="border-cyber-border">
-              <CardHeader
-                icon={<Clock className="h-4 w-4 text-cyber-cyan" />}
-                action={
-                  <Button size="sm" variant="secondary" onClick={() => setShowNewJobForm(!showNewJobForm)} leftIcon={<Plus className="h-3.5 w-3.5" />}>
-                    {showNewJobForm ? "Cancel" : "Add Task"}
-                  </Button>
-                }
-              >
-                <CardTitle className="text-sm">Scheduled Tasks</CardTitle>
-              </CardHeader>
-
-              <AnimatePresence>
-                {showNewJobForm && (
-                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2 }} className="overflow-hidden">
-                    <CardContent className="px-4 pb-4 space-y-4 border-t border-cyber-border pt-4">
-                      <div className="space-y-1">
-                        <label className="text-xs text-muted-foreground">Task Name</label>
-                        <Input placeholder="e.g. Daily MySQL scan" value={newJobName} onChange={(e) => setNewJobName(e.target.value)} className="bg-cyber-dark border-cyber-border text-sm h-8" />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-xs text-muted-foreground">Schedule type</label>
-                        <Select value={newJobType} onValueChange={(v) => setNewJobType(v as "interval" | "cron")}>
-                          <SelectTrigger className="h-8 bg-cyber-dark border-cyber-border text-sm"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="interval">Regular interval</SelectItem>
-                            <SelectItem value="cron">Specific schedule</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-xs text-muted-foreground">Sources to scan</label>
-                        <div className="flex flex-wrap gap-4">
-                          {["mysql", "s3"].map((src) => (
-                            <div key={src} className="flex items-center gap-2">
-                              <Checkbox id={`newjob-${src}`} checked={newJobSources.includes(src)}
-                                onCheckedChange={(checked) => setNewJobSources(checked ? [...newJobSources, src] : newJobSources.filter((s) => s !== src))} />
-                              <label htmlFor={`newjob-${src}`} className="text-xs text-muted-foreground cursor-pointer uppercase font-mono">{src}</label>
-                            </div>
-                          ))}
-                        </div>
-                        {newJobSources.length === 0 && <p className="text-xs text-muted-foreground/70">No source selected = all sources will be scanned.</p>}
-                      </div>
-                      {newJobType === "interval" ? (
-                        <div className="space-y-1">
-                          <label className="text-xs text-muted-foreground">Scan frequency</label>
-                          <Select value={newJobInterval} onValueChange={setNewJobInterval}>
-                            <SelectTrigger className="h-8 bg-cyber-dark border-cyber-border text-sm"><SelectValue /></SelectTrigger>
-                            <SelectContent>{INTERVAL_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
-                          </Select>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="space-y-1">
-                            <label className="text-xs text-muted-foreground">Day of week</label>
-                            <Select value={newJobCronDay} onValueChange={setNewJobCronDay}>
-                              <SelectTrigger className="h-8 bg-cyber-dark border-cyber-border text-sm"><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                {["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"].map((d, i) => <SelectItem key={i} value={String(i)}>{d}</SelectItem>)}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-xs text-muted-foreground">Hour (24h)</label>
-                            <Select value={newJobCronHour} onValueChange={setNewJobCronHour}>
-                              <SelectTrigger className="h-8 bg-cyber-dark border-cyber-border text-sm"><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                {Array.from({ length: 24 }, (_, i) => <SelectItem key={i} value={String(i)}>{String(i).padStart(2, "0")}:00</SelectItem>)}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        </div>
-                      )}
-                      <Button size="sm" onClick={handleCreateJob} disabled={savingJob}
-                        leftIcon={savingJob ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}>Create Task</Button>
-                    </CardContent>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              {!showNewJobForm && !jobsData?.jobs?.length && (
-                <CardContent className="px-4 pb-6 pt-0 text-center">
-                  <Clock className="h-8 w-8 mx-auto mb-2 text-muted-foreground/40" />
-                  <p className="text-sm text-muted-foreground">No scheduled tasks</p>
-                  <p className="text-xs text-muted-foreground/60 mt-1">Click &quot;Add Task&quot; to create one</p>
-                </CardContent>
-              )}
-            </Card>
-          </motion.div>
-        )}
-
         {/* ── SECURITY ── */}
         {activeTab === "security" && (
           <motion.div key="security" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-4">
@@ -1283,41 +1115,7 @@ export default function SettingsPage() {
 
       </AnimatePresence>
 
-      {/* ── Delete Job Confirmation (simplified) ── */}
-      <AnimatePresence>
-        {showDeleteModal && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
-            onClick={() => setShowDeleteModal(false)}
-          >
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="w-full max-w-sm bg-cyber-panel border border-cyber-border rounded-xl p-6 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center gap-3 mb-4">
-                <div className="p-2 rounded-lg bg-red-500/10">
-                  <AlertTriangle className="h-5 w-5 text-red-400" />
-                </div>
-                <h2 className="text-lg font-bold">Confirm deletion</h2>
-              </div>
-              <p className="text-sm text-muted-foreground mb-6">
-                Are you sure you want to delete task &quot;{jobToDelete?.name}&quot;? This action cannot be undone.
-              </p>
-              <div className="flex justify-end gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setShowDeleteModal(false)}>Cancel</Button>
-                <Button variant="destructive" size="sm" onClick={handleDeleteJob} disabled={deletingJobId !== null}
-                  leftIcon={deletingJobId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}>Delete</Button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+
     </div>
   );
 }
