@@ -2,8 +2,12 @@
 
 import { useState, useCallback } from "react";
 import { motion } from "framer-motion";
-import { useNotifications, useNotificationsStatus } from "@/hooks/use-api";
-import { getValidToken } from "@/lib/keycloak";
+import { 
+  useNotifications, 
+  useNotificationsStatus, 
+  updateNotificationChannel 
+} from "@/hooks/use-api";
+import type { NotificationChannel } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +24,8 @@ import {
   XCircle,
   Send,
   Settings,
-  Loader2
+  Loader2,
+  ExternalLink
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -55,35 +60,34 @@ interface ChannelStatus {
 interface ChannelCardProps {
   config: ChannelConfig;
   status?: ChannelStatus;
+  channelData?: NotificationChannel;
   loading?: boolean;
+  onToggle: (key: string, enabled: boolean) => void;
+  toggling?: boolean;
 }
 
-function ChannelCard({ config, status, loading }: ChannelCardProps) {
+function ChannelCard({ config, status, channelData, loading, onToggle, toggling }: ChannelCardProps) {
   const [testing, setTesting] = useState(false);
   const Icon = config.icon;
 
   const handleTest = useCallback(async () => {
+    if (!channelData) return;
     setTesting(true);
     try {
-      const token = await getValidToken();
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-      
-      const res = await fetch(`/api/config/notifications/${config.key}/test`, {
-        method: "POST",
-        headers,
-      });
-      
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Test failed");
-      
+      const { testNotificationChannel } = await import("@/hooks/use-api");
+      await testNotificationChannel(config.key, channelData);
       toast.success(`${config.name} test notification sent!`);
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "Test failed");
     } finally {
       setTesting(false);
     }
-  }, [config.key, config.name]);
+  }, [config.key, config.name, channelData]);
+
+  const handleToggle = () => {
+    if (toggling) return;
+    onToggle(config.key, !status?.enabled);
+  };
 
   if (loading) {
     return <Skeleton className="h-48 rounded-xl" />;
@@ -110,7 +114,7 @@ function ChannelCard({ config, status, loading }: ChannelCardProps) {
     >
       <Card className={cn(
         "bg-cyber-dark border-cyber-border h-full",
-        isDisabled && "opacity-60"
+        isDisabled && "opacity-70"
       )}>
         <CardHeader className="pb-3">
           <div className="flex items-start justify-between">
@@ -125,7 +129,8 @@ function ChannelCard({ config, status, loading }: ChannelCardProps) {
             </div>
             <Switch 
               checked={status?.enabled ?? false} 
-              disabled={true} // Would need PATCH endpoint for toggle
+              onCheckedChange={handleToggle}
+              disabled={toggling || isNotConfigured}
             />
           </div>
         </CardHeader>
@@ -140,11 +145,11 @@ function ChannelCard({ config, status, loading }: ChannelCardProps) {
             </p>
           )}
 
-          {/* Config summary placeholder */}
+          {/* Config summary */}
           <div className="p-2.5 rounded-lg bg-cyber-panel/50 border border-cyber-border/50">
             <p className="text-xs text-muted-foreground">
               {isNotConfigured 
-                ? "Not configured. Go to Settings to configure this channel."
+                ? "Not configured. Click Configure to set up this channel in Settings."
                 : isDisabled 
                   ? "Channel is disabled. Enable to receive notifications."
                   : `Channel is active and ready to send notifications.`
@@ -177,7 +182,8 @@ function ChannelCard({ config, status, loading }: ChannelCardProps) {
               className="flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-cyber-panel border border-cyber-border text-muted-foreground text-sm font-medium hover:text-foreground hover:border-cyber-cyan/30 transition-colors"
             >
               <Settings className="h-4 w-4" />
-              Config
+              Configure
+              <ExternalLink className="h-3 w-3 opacity-50" />
             </Link>
           </div>
         </CardContent>
@@ -191,17 +197,41 @@ function ChannelCard({ config, status, loading }: ChannelCardProps) {
 export default function NotificationsPage() {
   const { data: channelsData, loading: channelsLoading } = useNotifications();
   const { data: statusData, loading: statusLoading, refetch: refetchStatus } = useNotificationsStatus();
+  const [togglingChannel, setTogglingChannel] = useState<string | null>(null);
 
   const loading = channelsLoading || statusLoading;
 
   // Map channel data with status
   const channelsWithStatus = CHANNELS.map(channel => {
     const status = statusData?.channels?.[channel.key];
+    const channelData = channelsData?.channels?.[channel.key];
     return {
       config: channel,
       status,
+      channelData,
     };
   });
+
+  const handleToggle = useCallback(async (key: string, enabled: boolean) => {
+    const channelData = channelsData?.channels?.[key];
+    if (!channelData) {
+      toast.error("Channel configuration not found");
+      return;
+    }
+
+    setTogglingChannel(key);
+    try {
+      // Update the channel with new enabled state
+      const updatedConfig = { ...channelData, enabled };
+      await updateNotificationChannel(key, updatedConfig);
+      toast.success(`${CHANNELS.find(c => c.key === key)?.name} ${enabled ? "enabled" : "disabled"}`);
+      refetchStatus();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Failed to update channel");
+    } finally {
+      setTogglingChannel(null);
+    }
+  }, [channelsData, refetchStatus]);
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
@@ -256,11 +286,14 @@ export default function NotificationsPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {loading
           ? CHANNELS.map((_, i) => <Skeleton key={i} className="h-48 rounded-xl" />)
-          : channelsWithStatus.map(({ config, status }) => (
+          : channelsWithStatus.map(({ config, status, channelData }) => (
               <ChannelCard
                 key={config.key}
                 config={config}
                 status={status}
+                channelData={channelData}
+                onToggle={handleToggle}
+                toggling={togglingChannel === config.key}
               />
             ))}
       </div>
@@ -268,12 +301,13 @@ export default function NotificationsPage() {
       {/* Help text */}
       <div className="p-4 rounded-xl bg-cyber-panel/50 border border-cyber-border/50">
         <p className="text-sm text-muted-foreground">
-          <strong className="text-foreground">Note:</strong> Enable/disable toggles and detailed configuration 
-          can be managed in the{" "}
+          <strong className="text-foreground">Quick overview:</strong> This page shows the status of all notification channels. 
+          Use the toggles to quickly enable/disable channels, or click{" "}
+          <strong className="text-foreground">Configure</strong> to set up API keys, webhooks, and other settings in the{" "}
           <Link href="/settings" className="text-cyber-cyan hover:underline">
             Settings page
           </Link>
-          . Test buttons send a sample notification to verify channel connectivity.
+          . Test buttons send a sample notification to verify connectivity.
         </p>
       </div>
     </div>
