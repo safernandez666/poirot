@@ -535,7 +535,6 @@ export default function NotificationsPage() {
                 testing={testingChannel === key}
               />
             ))}
-        }
       </div>
     </div>
   );
