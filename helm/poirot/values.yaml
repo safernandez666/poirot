@@ -8,7 +8,7 @@ namespace:
 # ── Images ────────────────────────────────────────────────────────────────────
 scanner:
   image:
-    repository: ghcr.io/safernandez666/poirot-scanner
+    repository: safernandez666/poirot-scanner
     tag: latest
     pullPolicy: Always
   resources:
@@ -21,7 +21,7 @@ scanner:
 
 dashboard:
   image:
-    repository: ghcr.io/safernandez666/poirot-dashboard
+    repository: safernandez666/poirot-dashboard
     tag: latest
     pullPolicy: Always
   resources:
