@@ -96,7 +96,7 @@ function getDefaultChannel(name: string): NotificationChannel {
   if (name === "slack" || name === "teams") return { ...base, webhook_url: "" };
   if (name === "webhook") return { ...base, url: "", method: "POST" };
   if (name === "pagerduty") return { ...base, routing_key: "" };
-  return { ...base, host: "", port: "", username: "", password: "", from_address: "", from_name: "", to_addresses: "", use_tls: true, email_theme: "dark_cyber" };
+  return { ...base, host: "", port: 587, username: "", password: "", from_address: "", from_name: "", to_addresses: "", use_tls: true, email_theme: "dark_cyber" };
 }
 
 function getConfigPreview(key: string, channel: NotificationChannel): string {
