@@ -14,7 +14,7 @@ import {
   AlertTriangle, Filter, RefreshCw, Search, Shield,
   CheckCircle2, XCircle, EyeOff, RotateCcw, ExternalLink,
   FileText, Clock, Cloud, Database, Target, ArrowUpDown,
-  CheckSquare, Square, X
+  CheckSquare, Square, X, Download
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, getSeverityBgColor, formatRelativeTime } from "@/lib/utils";
@@ -250,6 +250,9 @@ export default function AlertsPage() {
   const [selectedHashes, setSelectedHashes] = useState<Set<string>>(new Set());
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
   
+  // Export loading state
+  const [exportLoading, setExportLoading] = useState(false);
+  
   // Confidence filter and sort
   const [minConfidence, setMinConfidence] = useState<number>(0);
   const [sortBy, setSortBy] = useState<SortField>("severity");
@@ -406,6 +409,46 @@ export default function AlertsPage() {
     }
   }, [selectedHashes, handleUpdate, clearSelection]);
 
+  const handleExport = useCallback(async () => {
+    if (filtered.length === 0) return;
+    
+    setExportLoading(true);
+    toast.info(`Exporting ${filtered.length} alerts...`);
+    
+    try {
+      const token = await getValidToken();
+      const params = new URLSearchParams();
+      params.append("format", "csv");
+      if (severity !== "ALL") params.append("severity", severity);
+      if (status !== "ALL") params.append("status", status);
+      if (source !== "ALL") params.append("source", source);
+      if (minConfidence > 0) params.append("min_confidence", minConfidence.toString());
+      
+      const headers: Record<string, string> = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      
+      const res = await fetch(`/api/alerts/export?${params.toString()}`, { headers });
+      
+      if (!res.ok) throw new Error("Export failed");
+      
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `alerts_${new Date().toISOString().split("T")[0]}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      
+      toast.success("Export complete!");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Export failed");
+    } finally {
+      setExportLoading(false);
+    }
+  }, [filtered.length, severity, status, source, minConfidence]);
+
   const handleRefetch = () => {
     setOptimisticStatuses({});
     setSelectedHashes(new Set());
@@ -433,10 +476,22 @@ export default function AlertsPage() {
             <h1 className="text-2xl font-bold tracking-tight">Security Alerts</h1>
             <p className="text-muted-foreground text-sm mt-1">Manage and respond to security findings</p>
           </div>
-          <Button variant="outline" size="sm" onClick={handleRefetch} className="border-cyber-border hover:border-cyber-cyan/50 gap-2">
-            <RefreshCw className="h-4 w-4" />
-            Refresh
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={handleExport} 
+              disabled={exportLoading || filtered.length === 0}
+              className="border-cyber-border hover:border-cyber-cyan/50 gap-2"
+            >
+              <Download className={cn("h-4 w-4", exportLoading && "animate-bounce")} />
+              {exportLoading ? "Exporting..." : "Export CSV"}
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleRefetch} className="border-cyber-border hover:border-cyber-cyan/50 gap-2">
+              <RefreshCw className="h-4 w-4" />
+              Refresh
+            </Button>
+          </div>
         </div>
 
         {/* Stats Summary Row */}

@@ -24,6 +24,8 @@ import {
   LogOut,
   User,
   BarChart3,
+  Bell,
+  CalendarClock,
 } from "lucide-react";
 import { useFeatures, useNotifications, useScanStatus, useSystemInfo } from "@/hooks/use-api";
 import { useAuth } from "./auth-provider";
@@ -50,6 +52,7 @@ const navSections: NavSection[] = [
       { title: "Overview", href: "/overview", icon: LayoutDashboard },
       { title: "Dashboard", href: "/", icon: Activity },
       { title: "Scans", href: "/scans", icon: Scan },
+      { title: "Scheduling", href: "/scheduling", icon: CalendarClock },
     ],
   },
   {
@@ -67,6 +70,7 @@ const navSections: NavSection[] = [
     label: "Integrations",
     items: [
       { title: "Cases", href: "/cases", icon: Briefcase, requiresTheHive: true },
+      { title: "Notifications", href: "/notifications", icon: Bell },
     ],
   },
   {
