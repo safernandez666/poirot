@@ -993,25 +993,69 @@ Rules:
 - The regex must be valid Python re syntax
 - severity_suggestion: CRITICAL for financial/PCI, HIGH for PII/credentials, MEDIUM for contact info, LOW for general"""
 
+    def _parse_ai_json(text):
+        """Try multiple strategies to extract JSON from AI response."""
+        if not text or not text.strip():
+            return None
+        # 1. Direct JSON parse
+        try:
+            return json.loads(text)
+        except (json.JSONDecodeError, ValueError):
+            pass
+        # 2. Strip markdown code blocks (```json\n{...}\n``` or ```{...}```)
+        import re as _re
+        stripped = _re.sub(r'^```(?:json)?\s*\n?', '', text.strip(), count=1)
+        stripped = _re.sub(r'\n?```\s*$', '', stripped, count=1)
+        if stripped != text.strip():
+            try:
+                return json.loads(stripped)
+            except (json.JSONDecodeError, ValueError):
+                pass
+        # 3. Find first { to last }
+        start = text.find('{')
+        end = text.rfind('}')
+        if start != -1 and end > start:
+            try:
+                return json.loads(text[start:end + 1])
+            except (json.JSONDecodeError, ValueError):
+                pass
+        # 4. Regex extract JSON object pattern (limit input to 5KB to avoid slow parsing)
+        search_text = text[:5000] if len(text) > 5000 else text
+        m = _re.search(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', search_text)
+        if m:
+            try:
+                return json.loads(m.group())
+            except (json.JSONDecodeError, ValueError):
+                pass
+        return None
+
     try:
         ai_result = _call_ai(prompt, temperature=0.1, max_tokens=500, timeout=30)
         response_text = ai_result['text']
 
-        # Parse JSON from response
-        parsed = None
-        try:
-            parsed = json.loads(response_text)
-        except json.JSONDecodeError:
-            start = response_text.find('{')
-            end = response_text.rfind('}')
-            if start != -1 and end > start:
-                try:
-                    parsed = json.loads(response_text[start:end + 1])
-                except json.JSONDecodeError:
-                    pass
+        if not response_text or not response_text.strip():
+            return jsonify({'error': 'AI returned empty response, try again'}), 502
+
+        parsed = _parse_ai_json(response_text)
+
+        # Retry once with stricter prompt if parse failed
+        if not parsed or 'regex' not in parsed:
+            app.logger.warning(f'[generate-regex] First attempt parse failed, raw: {response_text[:300]}')
+            retry_prompt = prompt + '\n\nIMPORTANT: You MUST respond with ONLY a JSON object. No markdown, no explanation, no code blocks. Just the raw JSON.'
+            try:
+                retry_result = _call_ai(retry_prompt, temperature=0.0, max_tokens=500, timeout=30)
+                retry_text = retry_result['text']
+                if retry_text and retry_text.strip():
+                    parsed = _parse_ai_json(retry_text)
+                    if parsed and 'regex' in parsed:
+                        response_text = retry_text
+                    else:
+                        app.logger.warning(f'[generate-regex] Retry parse also failed, raw: {retry_text[:300]}')
+            except Exception as retry_err:
+                app.logger.warning(f'[generate-regex] Retry call failed: {retry_err}')
 
         if not parsed or 'regex' not in parsed:
-            return jsonify({'error': 'Could not parse AI response', 'raw': response_text[:500]}), 502
+            return jsonify({'error': 'Could not parse AI response. Try rephrasing your description.', 'raw': response_text[:500]}), 502
 
         # Validate the regex
         regex_str = parsed['regex']
@@ -2881,7 +2925,7 @@ def _call_ai(prompt, system_prompt=None, temperature=0.7, max_tokens=600, timeou
                 'Content-Type': 'application/json',
             },
             json={
-                'model': _env_get('OPENROUTER_MODEL') or 'openrouter/auto',
+                'model': _env_get('OPENROUTER_MODEL') or 'openrouter/free',
                 'messages': messages,
                 'temperature': temperature,
                 'max_tokens': max_tokens,
@@ -2897,7 +2941,7 @@ def _call_ai(prompt, system_prompt=None, temperature=0.7, max_tokens=600, timeou
         usage = data.get('usage', {})
         return {
             'text': choice.get('message', {}).get('content', '').strip(),
-            'model': data.get('model', 'openrouter/auto'),
+            'model': data.get('model', 'openrouter/free'),
             'prompt_tokens': usage.get('prompt_tokens', 0),
             'completion_tokens': usage.get('completion_tokens', 0),
         }
@@ -3077,7 +3121,7 @@ def ai_status():
     try:
         if provider == 'openrouter':
             api_key = _env_get('OPENROUTER_API_KEY', '').strip()
-            result['model'] = _env_get('OPENROUTER_MODEL') or 'openrouter/auto'
+            result['model'] = _env_get('OPENROUTER_MODEL') or 'openrouter/free'
             if not api_key:
                 result['status'] = 'not_configured'
                 result['message'] = 'API key not set'

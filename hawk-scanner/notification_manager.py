@@ -440,7 +440,7 @@ RECOMMENDATIONS:
     def _call_openrouter(self, prompt):
         """Call OpenRouter chat completions endpoint."""
         api_key = os.environ.get('OPENROUTER_API_KEY', '')
-        model = os.environ.get('OPENROUTER_MODEL', 'openrouter/auto')
+        model = os.environ.get('OPENROUTER_MODEL', 'openrouter/free')
         if not api_key:
             raise ValueError("OPENROUTER_API_KEY not set")
         resp = requests.post(

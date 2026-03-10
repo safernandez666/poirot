@@ -652,7 +652,7 @@ export default function SettingsPage() {
   const { data: aiStatusData, refetch: refetchAiStatus } = useAiStatus();
   const [aiProvider, setAiProvider]           = useState<"ollama" | "openrouter">("ollama");
   const [openrouterKey, setOpenrouterKey]     = useState("");
-  const [openrouterModel, setOpenrouterModel] = useState("openrouter/auto");
+  const [openrouterModel, setOpenrouterModel] = useState("openrouter/free");
   const [savingAiConfig, setSavingAiConfig]   = useState(false);
   const [testingOpenRouter, setTestingOpenRouter] = useState(false);
   const [openrouterStatus, setOpenrouterStatus] = useState<{ status: string; message?: string } | undefined>(undefined);
@@ -1088,7 +1088,7 @@ export default function SettingsPage() {
                     </div>
                     <div className="space-y-1">
                       <label className="text-xs text-muted-foreground">Model</label>
-                      <Input type="text" placeholder="openrouter/auto" value={openrouterModel}
+                      <Input type="text" placeholder="openrouter/free" value={openrouterModel}
                         onChange={(e) => setOpenrouterModel(e.target.value)}
                         className="bg-cyber-dark border-cyber-border text-sm h-8" />
                     </div>
