@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { AlertTriangle, Clock, FileText, Cloud, Database, Target } from "lucide-react";
+import { AlertTriangle, Clock, FileText, Cloud, Database, Target, CheckCircle2, XCircle, EyeOff } from "lucide-react";
 import type { Alert } from "@/types";
 import { cn, getSeverityIconColor, formatRelativeTime } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -56,12 +56,18 @@ interface AlertCardProps {
   alert: Alert;
   onClick?: () => void;
   index?: number;
+  onAction?: (alertHash: string, status: string) => void;
 }
 
-export function AlertCard({ alert, onClick, index = 0 }: AlertCardProps) {
+export function AlertCard({ alert, onClick, index = 0, onAction }: AlertCardProps) {
   const isActive = alert.status === "NEW" || alert.status === "REOPENED";
   const isFaded  = alert.status === "CLOSED" || alert.status === "FALSE_POSITIVE";
   const color    = SEVERITY_COLOR[alert.severity] ?? SEVERITY_COLOR.LOW;
+
+  const handleAction = (e: React.MouseEvent, status: string) => {
+    e.stopPropagation();
+    onAction?.(alert.alert_hash, status);
+  };
 
   return (
     <motion.div
@@ -162,6 +168,36 @@ export function AlertCard({ alert, onClick, index = 0 }: AlertCardProps) {
           </span>
         </div>
       </div>
+
+      {/* Quick Actions - Hover only (hidden on touch devices) */}
+      {onAction && (
+        <div className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity hidden md:flex items-center gap-1">
+          <button
+            onClick={(e) => handleAction(e, "ACKNOWLEDGED")}
+            disabled={alert.status === "ACKNOWLEDGED"}
+            className="p-1.5 rounded-lg bg-cyber-panel/90 backdrop-blur-sm border border-cyber-border hover:border-green-500/40 text-green-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+            title="Acknowledge"
+          >
+            <CheckCircle2 className="h-4 w-4" />
+          </button>
+          <button
+            onClick={(e) => handleAction(e, "FALSE_POSITIVE")}
+            disabled={alert.status === "FALSE_POSITIVE"}
+            className="p-1.5 rounded-lg bg-cyber-panel/90 backdrop-blur-sm border border-cyber-border hover:border-purple-500/40 text-purple-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+            title="False Positive"
+          >
+            <XCircle className="h-4 w-4" />
+          </button>
+          <button
+            onClick={(e) => handleAction(e, "CLOSED")}
+            disabled={alert.status === "CLOSED"}
+            className="p-1.5 rounded-lg bg-cyber-panel/90 backdrop-blur-sm border border-cyber-border hover:border-gray-500/40 text-gray-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+            title="Close"
+          >
+            <EyeOff className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </motion.div>
   );
 }

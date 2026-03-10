@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAlerts, useFeatures, useSources } from "@/hooks/use-api";
+import { getValidToken } from "@/lib/keycloak";
 import type { Alert } from "@/types";
 import { AlertCard } from "@/components/alert-card";
 import { Card, CardContent } from "@/components/ui/card";
@@ -59,9 +60,12 @@ function DetailModal({ alert, thehiveEnabled, onClose, onUpdate }: DetailModalPr
   const act = useCallback(async (status: string) => {
     setBusy(true);
     try {
+      const token = await getValidToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
       const res = await fetch(`/api/alerts/${alert.alert_hash}/status`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ status }),
       });
       const data = await res.json();
@@ -302,6 +306,16 @@ export default function AlertsPage() {
     return acc;
   }, {} as Record<string, number>);
 
+  // Stats summary using useMemo
+  const stats = useMemo(() => {
+    const total = alerts.length;
+    const critical = alerts.filter((a) => a.severity === "CRITICAL").length;
+    const needsAttention = alerts.filter((a) => a.status === "NEW" || a.status === "REOPENED").length;
+    const falsePositives = alerts.filter((a) => a.status === "FALSE_POSITIVE").length;
+    const fpRate = total > 0 ? Math.round((falsePositives / total) * 100) : 0;
+    return { total, critical, needsAttention, fpRate };
+  }, [alerts]);
+
   const handleUpdate = useCallback((hash: string, newStatus: string) => {
     setOptimisticStatuses((prev) => ({ ...prev, [hash]: newStatus }));
     // Update selected alert in-place
@@ -310,6 +324,29 @@ export default function AlertsPage() {
       : prev
     );
   }, []);
+
+  const handleQuickAction = useCallback(async (alertHash: string, status: string) => {
+    try {
+      const token = await getValidToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      
+      const res = await fetch(`/api/alerts/${alertHash}/status`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ status }),
+      });
+      
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed");
+      
+      handleUpdate(alertHash, status);
+      const suffix = data.thehive_updated ? " · synced to TheHive" : "";
+      toast.success(`Alert marked as ${status.replace("_", " ")}${suffix}`);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Action failed");
+    }
+  }, [handleUpdate]);
 
   const handleRefetch = () => {
     setOptimisticStatuses({});
@@ -341,6 +378,62 @@ export default function AlertsPage() {
             Refresh
           </Button>
         </div>
+
+        {/* Stats Summary Row */}
+        {loading ? (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-20 rounded-xl" />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card className="bg-cyber-dark border-cyber-border">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-cyber-cyan/10">
+                  <Shield className="h-5 w-5 text-cyber-cyan" />
+                </div>
+                <div>
+                  <p className="font-mono tabular-nums text-2xl font-bold text-cyber-cyan">{stats.total}</p>
+                  <p className="text-xs text-muted-foreground uppercase">Total Alerts</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="bg-cyber-dark border-cyber-border">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-red-500/10">
+                  <AlertTriangle className="h-5 w-5 text-red-500" />
+                </div>
+                <div>
+                  <p className="font-mono tabular-nums text-2xl font-bold text-red-500">{stats.critical}</p>
+                  <p className="text-xs text-muted-foreground uppercase">Critical</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="bg-cyber-dark border-cyber-border">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-orange-500/10">
+                  <Clock className="h-5 w-5 text-orange-500" />
+                </div>
+                <div>
+                  <p className="font-mono tabular-nums text-2xl font-bold text-orange-500">{stats.needsAttention}</p>
+                  <p className="text-xs text-muted-foreground uppercase">Needs Attention</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="bg-cyber-dark border-cyber-border">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-purple-500/10">
+                  <XCircle className="h-5 w-5 text-purple-500" />
+                </div>
+                <div>
+                  <p className="font-mono tabular-nums text-2xl font-bold text-purple-500">{stats.fpRate}%</p>
+                  <p className="text-xs text-muted-foreground uppercase">False Positive Rate</p>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
 
         {/* Severity chips */}
         <div className="flex flex-wrap gap-2">
@@ -498,6 +591,7 @@ export default function AlertsPage() {
                 alert={alert}
                 index={i}
                 onClick={() => setSelected(alert)}
+                onAction={handleQuickAction}
               />
             ))}
           </div>
