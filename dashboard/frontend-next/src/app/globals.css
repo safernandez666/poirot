@@ -6,39 +6,45 @@
 
 @layer base {
   :root {
-    /* Cyber dark theme */
-    --background: 240 20% 4%;
-    --foreground: 0 0% 98%;
-    --card: 240 15% 8%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 15% 10%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 186 100% 50%;
-    --primary-foreground: 240 20% 4%;
-    --secondary: 240 10% 12%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 10% 15%;
-    --muted-foreground: 240 5% 55%;
-    --accent: 186 100% 50%;
-    --accent-foreground: 240 20% 4%;
+    /* Light theme */
+    --background: 0 0% 100%;
+    --foreground: 240 10% 10%;
+    --card: 0 0% 98%;
+    --card-foreground: 240 10% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 10% 10%;
+    --primary: 186 100% 40%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 5% 92%;
+    --secondary-foreground: 240 10% 10%;
+    --muted: 240 5% 95%;
+    --muted-foreground: 240 5% 45%;
+    --accent: 186 100% 40%;
+    --accent-foreground: 0 0% 100%;
     --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 10% 18%;
-    --input: 240 10% 15%;
-    --ring: 186 100% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 5% 85%;
+    --input: 240 5% 90%;
+    --ring: 186 100% 40%;
     --radius: 0.75rem;
     /* Sidebar */
-    --sidebar-background: 240 15% 6%;
-    --sidebar-foreground: 0 0% 85%;
-    --sidebar-primary: 186 100% 50%;
-    --sidebar-primary-foreground: 240 20% 4%;
-    --sidebar-accent: 240 10% 12%;
-    --sidebar-accent-foreground: 0 0% 98%;
-    --sidebar-border: 240 10% 18%;
-    --sidebar-ring: 186 100% 50%;
+    --sidebar-background: 0 0% 98%;
+    --sidebar-foreground: 240 10% 25%;
+    --sidebar-primary: 186 100% 40%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 240 5% 92%;
+    --sidebar-accent-foreground: 240 10% 10%;
+    --sidebar-border: 240 5% 85%;
+    --sidebar-ring: 186 100% 40%;
+    /* Cyber theme vars */
+    --cyber-black: 0 0% 100%;
+    --cyber-dark: 0 0% 98%;
+    --cyber-panel: 240 5% 96%;
+    --cyber-border: 240 5% 85%;
+    --cyber-cyan: 186 100% 40%;
   }
 
-  /* Keep .dark in sync so next-themes dark class works */
+  /* Dark theme (cyber) */
   .dark {
     --background: 240 20% 4%;
     --foreground: 0 0% 98%;
@@ -67,6 +73,12 @@
     --sidebar-accent-foreground: 0 0% 98%;
     --sidebar-border: 240 10% 18%;
     --sidebar-ring: 186 100% 50%;
+    /* Cyber theme vars */
+    --cyber-black: 240 20% 4%;
+    --cyber-dark: 240 15% 8%;
+    --cyber-panel: 240 15% 12%;
+    --cyber-border: 240 10% 18%;
+    --cyber-cyan: 186 100% 50%;
   }
 }
 
@@ -78,7 +90,6 @@
   body {
     @apply bg-background text-foreground;
     font-family: 'Inter', system-ui, sans-serif;
-    background-color: #0a0a0f;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     line-height: 1.5;

@@ -43,13 +43,13 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
-        // Cyber theme colors
+        // Cyber theme colors (using CSS variables for theme switching)
         cyber: {
-          black: "#0a0a0f",
-          dark: "#12121a",
-          panel: "#1a1a25",
-          border: "#2a2a3a",
-          cyan: "#00f0ff",
+          black: "hsl(var(--cyber-black))",
+          dark: "hsl(var(--cyber-dark))",
+          panel: "hsl(var(--cyber-panel))",
+          border: "hsl(var(--cyber-border))",
+          cyan: "hsl(var(--cyber-cyan))",
           green: "#00ff88",
           amber: "#ffb800",
           red: "#ff4757",

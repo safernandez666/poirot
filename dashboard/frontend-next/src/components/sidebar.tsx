@@ -26,9 +26,12 @@ import {
   BarChart3,
   Bell,
   CalendarClock,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { useFeatures, useNotifications, useScanStatus, useSystemInfo } from "@/hooks/use-api";
 import { useAuth } from "./auth-provider";
+import { useTheme } from "next-themes";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface NavItem {
@@ -91,11 +94,18 @@ interface SidebarProps {
 export function Sidebar({ open = true, className }: SidebarProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const { authEnabled, user: authUser, logout, isAdmin } = useAuth();
   const { data: features, refetch: refetchFeatures } = useFeatures();
   const { refetch: refetchNotifications } = useNotifications();
   const { data: scanStatus } = useScanStatus(5000);
   const { data: systemInfo } = useSystemInfo();
+  const { theme, setTheme } = useTheme();
+
+  // Avoid hydration mismatch
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const isScanning = scanStatus?.running ?? false;
   const buildVersion = systemInfo?.build_commit
@@ -291,6 +301,31 @@ export function Sidebar({ open = true, className }: SidebarProps) {
           </div>
         </div>
       )}
+
+      {/* Theme toggle */}
+      <div className="border-t border-cyber-border p-3">
+        <button
+          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          disabled={!mounted}
+          className={cn(
+            "group flex items-center rounded-xl px-3 py-2.5 text-sm text-muted-foreground hover:text-cyber-cyan hover:bg-cyber-panel/50 transition-all duration-200",
+            collapsed ? "justify-center w-full px-2" : "gap-2 w-full"
+          )}
+        >
+          <div className="p-1.5 rounded-lg bg-cyber-dark group-hover:bg-cyber-cyan/10 transition-colors">
+            {mounted && theme === "dark" ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </div>
+          {!collapsed && (
+            <span className="text-xs font-medium">
+              {mounted ? (theme === "dark" ? "Light mode" : "Dark mode") : "Theme"}
+            </span>
+          )}
+        </button>
+      </div>
 
       {/* Collapse button */}
       <div className="border-t border-cyber-border p-3">
