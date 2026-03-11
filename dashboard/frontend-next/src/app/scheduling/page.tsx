@@ -9,24 +9,39 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   CalendarClock,
   Plus,
   Clock,
   Calendar,
   Database,
-  Play,
-  Pause,
   Pencil,
   Trash2,
   X,
   Loader2,
   ChevronRight,
-  AlertCircle
+  AlertCircle,
+  CheckCircle,
+  ArrowLeft,
+  ArrowRight,
+  Save,
+  Play,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import { useAuth } from "@/components/auth-provider";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+type Step = 1 | 2 | 3;
+type ScheduleType = "interval" | "cron";
 
 // ─── Format Helpers ───────────────────────────────────────────────────────────
 
@@ -41,13 +56,12 @@ function formatSchedule(job: SchedulerJob): string {
     return `Every ${job.interval_hours} hours`;
   }
   if (job.schedule_type === "cron" && job.cron_expression) {
-    // Simple cron display - could be enhanced with a parser
     return job.cron_expression;
   }
   return "Unknown schedule";
 }
 
-function getSchedulePreview(type: "cron" | "interval", value: string): string {
+function getSchedulePreview(type: ScheduleType, value: string, cronDay?: string, cronHour?: string): string {
   if (type === "interval") {
     const hours = parseFloat(value);
     if (isNaN(hours)) return "Invalid interval";
@@ -55,21 +69,24 @@ function getSchedulePreview(type: "cron" | "interval", value: string): string {
     if (hours === 1) return "Every hour";
     return `Every ${hours} hours`;
   }
-  // Basic cron preview
-  const parts = value.split(" ");
-  if (parts.length !== 5) return "Invalid cron expression";
-  const [min, hour, day, month, weekday] = parts;
-  if (min === "0" && hour === "0" && day === "*" && month === "*" && weekday === "*") {
-    return "Daily at midnight";
-  }
-  if (min === "0" && hour !== "*" && day === "*" && month === "*" && weekday === "*") {
-    return `Daily at ${hour.padStart(2, "0")}:00`;
-  }
-  if (min === "0" && hour !== "*" && day === "*" && month === "*" && weekday === "0") {
-    return `Every Sunday at ${hour.padStart(2, "0")}:00`;
+  // For cron using day/hour selectors
+  if (cronDay !== undefined && cronHour !== undefined) {
+    const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const dayName = days[parseInt(cronDay)] || "Sunday";
+    return `Every ${dayName} at ${cronHour.padStart(2, "0")}:00`;
   }
   return `Cron: ${value}`;
 }
+
+const INTERVAL_OPTIONS = [
+  { value: "1", label: "Every 1 hour" },
+  { value: "2", label: "Every 2 hours" },
+  { value: "6", label: "Every 6 hours" },
+  { value: "12", label: "Every 12 hours" },
+  { value: "24", label: "Every 24 hours (daily)" },
+];
+
+const DAYS_OF_WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 // ─── Job Card Component ───────────────────────────────────────────────────────
 
@@ -196,7 +213,7 @@ function JobCard({ job, onEdit, onDelete, onToggle, isAdmin, isUpdating }: JobCa
   );
 }
 
-// ─── Create/Edit Modal ────────────────────────────────────────────────────────
+// ─── 3-Step Wizard Modal ──────────────────────────────────────────────────────
 
 interface JobModalProps {
   job?: SchedulerJob | null;
@@ -209,23 +226,57 @@ interface JobModalProps {
 
 function JobModal({ job, isOpen, onClose, onSave, sources, loading }: JobModalProps) {
   const isEditing = !!job;
+  const [step, setStep] = useState<Step>(isEditing ? 2 : 1);
+  
+  // Step 1: Schedule Type
+  const [scheduleType, setScheduleType] = useState<ScheduleType>(job?.schedule_type || "interval");
+  
+  // Step 2: Configure
   const [name, setName] = useState(job?.name || "");
-  const [scheduleType, setScheduleType] = useState<"interval" | "cron">(job?.schedule_type || "interval");
   const [intervalHours, setIntervalHours] = useState(job?.interval_hours?.toString() || "6");
-  const [cronExpression, setCronExpression] = useState(job?.cron_expression || "0 9 * * 1");
+  const [cronDay, setCronDay] = useState("1");
+  const [cronHour, setCronHour] = useState("9");
   const [selectedSources, setSelectedSources] = useState<string[]>(job?.sources || []);
 
   const preview = useMemo(() => {
     if (scheduleType === "interval") {
       return getSchedulePreview("interval", intervalHours);
     }
-    return getSchedulePreview("cron", cronExpression);
-  }, [scheduleType, intervalHours, cronExpression]);
+    return getSchedulePreview("cron", "", cronDay, cronHour);
+  }, [scheduleType, intervalHours, cronDay, cronHour]);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const cronExpression = useMemo(() => {
+    return `0 ${cronHour} * * ${cronDay}`;
+  }, [cronHour, cronDay]);
+
+  function reset() {
+    setStep(isEditing ? 2 : 1);
+    setScheduleType(job?.schedule_type || "interval");
+    setName(job?.name || "");
+    setIntervalHours(job?.interval_hours?.toString() || "6");
+    setCronDay("1");
+    setCronHour("9");
+    setSelectedSources(job?.sources || []);
+  }
+
+  function handleClose() {
+    reset();
+    onClose();
+  }
+
+  function handleNext() {
+    if (step === 1) setStep(2);
+    else if (step === 2 && name.trim() && selectedSources.length > 0) setStep(3);
+  }
+
+  function handleBack() {
+    if (step === 2 && !isEditing) setStep(1);
+    else if (step === 3) setStep(2);
+  }
+
+  function handleSubmit() {
     const data: Partial<SchedulerJob> = {
-      name,
+      name: name.trim(),
       schedule_type: scheduleType,
       sources: selectedSources,
     };
@@ -235,7 +286,7 @@ function JobModal({ job, isOpen, onClose, onSave, sources, loading }: JobModalPr
       data.cron_expression = cronExpression;
     }
     onSave(data);
-  };
+  }
 
   const toggleSource = (source: string) => {
     setSelectedSources(prev => 
@@ -245,167 +296,326 @@ function JobModal({ job, isOpen, onClose, onSave, sources, loading }: JobModalPr
     );
   };
 
+  const canProceedStep2 = name.trim().length > 0 && selectedSources.length > 0;
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 10 }}
-        className="w-full max-w-md bg-cyber-panel border border-cyber-border rounded-xl overflow-hidden shadow-2xl"
-      >
-        <div className="p-5 border-b border-cyber-border flex items-center justify-between">
-          <h2 className="text-lg font-bold">
-            {isEditing ? "Edit Schedule" : "New Schedule"}
-          </h2>
-          <button
-            onClick={onClose}
-            className="p-1.5 hover:bg-cyber-dark rounded-lg transition-colors text-muted-foreground"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {/* Name */}
-          <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-              Schedule Name
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Daily Security Scan"
-              required
-              className="w-full px-3 py-2 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50"
-            />
-          </div>
-
-          {/* Schedule Type */}
-          <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-              Schedule Type
-            </label>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setScheduleType("interval")}
-                className={cn(
-                  "flex-1 px-3 py-2 rounded-lg border text-sm font-medium transition-colors",
-                  scheduleType === "interval"
-                    ? "bg-cyber-cyan/10 border-cyber-cyan/30 text-cyber-cyan"
-                    : "bg-cyber-dark border-cyber-border text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <Clock className="h-4 w-4 inline mr-1.5" />
-                Interval
-              </button>
-              <button
-                type="button"
-                onClick={() => setScheduleType("cron")}
-                className={cn(
-                  "flex-1 px-3 py-2 rounded-lg border text-sm font-medium transition-colors",
-                  scheduleType === "cron"
-                    ? "bg-cyber-cyan/10 border-cyber-cyan/30 text-cyber-cyan"
-                    : "bg-cyber-dark border-cyber-border text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <Calendar className="h-4 w-4 inline mr-1.5" />
-                Cron
-              </button>
+    <Dialog open={isOpen} onOpenChange={(v) => !v && handleClose()}>
+      <DialogContent className="sm:max-w-2xl bg-cyber-panel border-cyber-border p-0 gap-0">
+        {/* Header */}
+        <DialogHeader className="p-6 pb-4 border-b border-cyber-border">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-cyber-cyan/10">
+              {isEditing ? <Pencil className="h-5 w-5 text-cyber-cyan" /> : <CalendarClock className="h-5 w-5 text-cyber-cyan" />}
             </div>
-          </div>
-
-          {/* Schedule Input */}
-          {scheduleType === "interval" ? (
             <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-                Interval (hours)
-              </label>
-              <input
-                type="number"
-                min="0.5"
-                step="0.5"
-                value={intervalHours}
-                onChange={(e) => setIntervalHours(e.target.value)}
-                required
-                className="w-full px-3 py-2 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50"
-              />
-            </div>
-          ) : (
-            <div>
-              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-                Cron Expression
-              </label>
-              <input
-                type="text"
-                value={cronExpression}
-                onChange={(e) => setCronExpression(e.target.value)}
-                placeholder="0 9 * * 1"
-                required
-                className="w-full px-3 py-2 rounded-lg bg-cyber-dark border border-cyber-border text-sm font-mono focus:outline-none focus:border-cyber-cyan/50"
-              />
-              <p className="text-[10px] text-muted-foreground mt-1">
-                Format: min hour day month weekday
+              <DialogTitle className="text-xl font-bold">
+                {isEditing ? "Edit Schedule" : "New Schedule"}
+              </DialogTitle>
+              <p className="text-sm text-muted-foreground mt-0.5">
+                {isEditing 
+                  ? `${job?.name}` 
+                  : `Step ${step} of 3 — ${step === 1 ? "Schedule type" : step === 2 ? "Configure" : "Review & Confirm"}`
+                }
               </p>
             </div>
-          )}
-
-          {/* Preview */}
-          <div className="p-3 rounded-lg bg-cyber-dark border border-cyber-border">
-            <p className="text-xs text-muted-foreground">Preview</p>
-            <p className="text-sm font-medium text-cyber-cyan">{preview}</p>
           </div>
-
-          {/* Sources */}
-          <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-              Sources to Scan
-            </label>
-            <div className="space-y-1.5 max-h-32 overflow-y-auto p-2 rounded-lg bg-cyber-dark border border-cyber-border">
-              {sources.length === 0 ? (
-                <p className="text-xs text-muted-foreground py-2">No sources configured</p>
-              ) : (
-                sources.map(source => (
-                  <label key={source} className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedSources.includes(source)}
-                      onChange={() => toggleSource(source)}
-                      className="rounded border-cyber-border bg-cyber-panel text-cyber-cyan focus:ring-cyber-cyan"
-                    />
-                    <span className="text-sm">{source}</span>
-                  </label>
-                ))
-              )}
+          
+          {/* Step indicator */}
+          {!isEditing && (
+            <div className="flex items-center justify-center gap-2 mt-4">
+              {[1, 2, 3].map((s) => (
+                <div key={s} className="flex items-center gap-2">
+                  <div className={cn(
+                    "w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold transition-colors",
+                    step === s ? "bg-cyber-cyan text-cyber-dark" : 
+                    step > s ? "bg-cyber-cyan/20 text-cyber-cyan" : "bg-cyber-border text-muted-foreground"
+                  )}>
+                    {step > s ? <CheckCircle className="h-4 w-4" /> : s}
+                  </div>
+                  {s < 3 && <div className={cn("w-12 h-0.5 transition-colors", step > s ? "bg-cyber-cyan" : "bg-cyber-border")} />}
+                </div>
+              ))}
             </div>
-          </div>
+          )}
+        </DialogHeader>
 
-          {/* Actions */}
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 px-4 py-2.5 rounded-lg bg-cyber-dark border border-cyber-border text-muted-foreground text-sm font-medium hover:text-foreground transition-colors"
+        {/* Content */}
+        <div className="p-6 min-h-[350px] max-h-[55vh] overflow-y-auto">
+          <AnimatePresence mode="wait">
+            {/* Step 1: Schedule Type */}
+            {step === 1 && !isEditing && (
+              <motion.div 
+                key="step1" 
+                initial={{ opacity: 0, x: -20 }} 
+                animate={{ opacity: 1, x: 0 }} 
+                exit={{ opacity: 0, x: -20 }}
+                className="space-y-4"
+              >
+                <p className="text-sm text-muted-foreground">Choose how often you want the scan to run:</p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Interval Option */}
+                  <button
+                    onClick={() => setScheduleType("interval")}
+                    className={cn(
+                      "p-6 rounded-xl border-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyber-cyan",
+                      scheduleType === "interval"
+                        ? "border-cyber-cyan bg-cyber-cyan/5 shadow-[0_0_20px_rgba(0,240,255,0.1)]"
+                        : "border-cyber-border hover:border-cyber-cyan/40 hover:bg-cyber-dark/50"
+                    )}
+                  >
+                    <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-blue-500/10">
+                      <Clock className="h-6 w-6 text-blue-400" />
+                    </div>
+                    <h3 className="font-semibold text-lg mb-2">Interval</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Run scans at regular intervals (every X hours). Good for continuous monitoring.
+                    </p>
+                  </button>
+
+                  {/* Cron Option */}
+                  <button
+                    onClick={() => setScheduleType("cron")}
+                    className={cn(
+                      "p-6 rounded-xl border-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyber-cyan",
+                      scheduleType === "cron"
+                        ? "border-cyber-cyan bg-cyber-cyan/5 shadow-[0_0_20px_rgba(0,240,255,0.1)]"
+                        : "border-cyber-border hover:border-cyber-cyan/40 hover:bg-cyber-dark/50"
+                    )}
+                  >
+                    <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-purple-500/10">
+                      <Calendar className="h-6 w-6 text-purple-400" />
+                    </div>
+                    <h3 className="font-semibold text-lg mb-2">Cron</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Run scans at specific times (e.g., every Monday at 9 AM). Good for scheduled maintenance windows.
+                    </p>
+                  </button>
+                </div>
+              </motion.div>
+            )}
+
+            {/* Step 2: Configure */}
+            {(step === 2 || isEditing) && (
+              <motion.div 
+                key="step2" 
+                initial={{ opacity: 0, x: 20 }} 
+                animate={{ opacity: 1, x: 0 }} 
+                exit={{ opacity: 0, x: -20 }}
+                className="space-y-5"
+              >
+                {/* Schedule Type Badge */}
+                {!isEditing && (
+                  <div className="flex items-center gap-3 p-3 rounded-lg bg-cyber-dark/50 border border-cyber-border">
+                    <div className={cn(
+                      "w-8 h-8 rounded-lg flex items-center justify-center",
+                      scheduleType === "interval" ? "bg-blue-500/10" : "bg-purple-500/10"
+                    )}>
+                      {scheduleType === "interval" ? <Clock className="h-4 w-4 text-blue-400" /> : <Calendar className="h-4 w-4 text-purple-400" />}
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Schedule Type</p>
+                      <p className="font-semibold text-sm capitalize">{scheduleType}</p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Job Name */}
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-medium text-muted-foreground">
+                    Schedule Name <span className="text-red-400">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Daily Security Scan"
+                    className="w-full px-3 py-2 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50"
+                  />
+                </div>
+
+                {/* Schedule Configuration */}
+                {scheduleType === "interval" ? (
+                  <div className="space-y-1.5">
+                    <label className="block text-sm font-medium text-muted-foreground">
+                      Scan Frequency
+                    </label>
+                    <select
+                      value={intervalHours}
+                      onChange={(e) => setIntervalHours(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50"
+                    >
+                      {INTERVAL_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <label className="block text-sm font-medium text-muted-foreground">
+                      Schedule
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-xs text-muted-foreground block mb-1">Day of week</label>
+                        <select
+                          value={cronDay}
+                          onChange={(e) => setCronDay(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50"
+                        >
+                          {DAYS_OF_WEEK.map((d, i) => (
+                            <option key={i} value={String(i)}>{d}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-xs text-muted-foreground block mb-1">Hour (24h)</label>
+                        <select
+                          value={cronHour}
+                          onChange={(e) => setCronHour(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg bg-cyber-dark border border-cyber-border text-sm focus:outline-none focus:border-cyber-cyan/50"
+                        >
+                          {Array.from({ length: 24 }, (_, i) => (
+                            <option key={i} value={String(i)}>{String(i).padStart(2, "0")}:00</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Preview */}
+                <div className="p-3 rounded-lg bg-cyber-dark border border-cyber-border">
+                  <p className="text-xs text-muted-foreground">Preview</p>
+                  <p className="text-sm font-medium text-cyber-cyan">{preview}</p>
+                </div>
+
+                {/* Sources */}
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-medium text-muted-foreground">
+                    Sources to Scan <span className="text-red-400">*</span>
+                  </label>
+                  <div className="space-y-1.5 max-h-32 overflow-y-auto p-2 rounded-lg bg-cyber-dark border border-cyber-border">
+                    {sources.length === 0 ? (
+                      <p className="text-xs text-muted-foreground py-2">No sources configured</p>
+                    ) : (
+                      sources.map(source => (
+                        <label key={source} className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={selectedSources.includes(source)}
+                            onChange={() => toggleSource(source)}
+                            className="rounded border-cyber-border bg-cyber-panel text-cyber-cyan focus:ring-cyber-cyan"
+                          />
+                          <span className="text-sm">{source}</span>
+                        </label>
+                      ))
+                    )}
+                  </div>
+                  {selectedSources.length === 0 && (
+                    <p className="text-xs text-amber-400">Select at least one source</p>
+                  )}
+                </div>
+              </motion.div>
+            )}
+
+            {/* Step 3: Review & Confirm */}
+            {step === 3 && !isEditing && (
+              <motion.div 
+                key="step3" 
+                initial={{ opacity: 0, x: 20 }} 
+                animate={{ opacity: 1, x: 0 }} 
+                exit={{ opacity: 0, x: -20 }}
+                className="space-y-5"
+              >
+                {/* Summary Card */}
+                <div className="p-5 rounded-xl border border-cyber-border bg-cyber-dark/50 space-y-4">
+                  <h3 className="font-semibold text-sm flex items-center gap-2">
+                    <CheckCircle className="h-4 w-4 text-green-400" />
+                    Schedule Summary
+                  </h3>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Name</p>
+                      <p className="text-sm font-medium">{name}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Type</p>
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "text-[10px] mt-1",
+                          scheduleType === "interval"
+                            ? "bg-blue-500/10 text-blue-400 border-blue-500/20"
+                            : "bg-purple-500/10 text-purple-400 border-purple-500/20"
+                        )}
+                      >
+                        {scheduleType === "interval" ? "Interval" : "Cron"}
+                      </Badge>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Schedule</p>
+                      <p className="text-sm font-medium text-cyber-cyan">{preview}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Sources</p>
+                      <p className="text-sm font-medium">{selectedSources.length} selected</p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-muted-foreground mb-1">Selected Sources</p>
+                    <div className="flex flex-wrap gap-1">
+                      {selectedSources.map(source => (
+                        <Badge key={source} variant="outline" className="text-[10px] bg-cyber-panel">
+                          {source}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-sm text-muted-foreground text-center">
+                  Review your schedule above. Click Create to save it.
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Footer */}
+        <div className="p-6 border-t border-cyber-border bg-cyber-dark/50 flex gap-3">
+          {(step > 1 || isEditing) && (
+            <Button variant="secondary" onClick={handleBack} leftIcon={<ArrowLeft className="h-4 w-4" />}>
+              Back
+            </Button>
+          )}
+          <div className="flex-1" />
+          <Button variant="secondary" onClick={handleClose}>
+            Cancel
+          </Button>
+          {isEditing || step < 3 ? (
+            <Button 
+              onClick={handleNext}
+              disabled={step === 2 && !canProceedStep2}
+              leftIcon={<ArrowRight className="h-4 w-4" />}
             >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading || !name || selectedSources.length === 0}
-              className="flex-1 px-4 py-2.5 rounded-lg bg-cyber-cyan/10 border border-cyber-cyan/30 text-cyber-cyan text-sm font-medium hover:bg-cyber-cyan/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              {isEditing ? "Review" : "Next"}
+            </Button>
+          ) : (
+            <Button
+              onClick={handleSubmit}
+              disabled={loading || !canProceedStep2}
+              leftIcon={loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin inline mr-1.5" />
-              ) : null}
-              {isEditing ? "Save Changes" : "Create Schedule"}
-            </button>
-          </div>
-        </form>
-      </motion.div>
-    </div>
+              {loading ? "Creating..." : "Create Schedule"}
+            </Button>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
