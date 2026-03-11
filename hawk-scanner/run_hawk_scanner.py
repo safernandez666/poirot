@@ -604,6 +604,10 @@ if __name__ == "__main__":
     summary_output = f"{RESULTS_DIR}/summary_{timestamp}.json"
     latest_output = f"{RESULTS_DIR}/latest.json"
 
+    # Pre-warm: load pattern hit counts from previous scans for ranking
+    from scanner_base import load_hit_counts, save_hit_counts
+    load_hit_counts()
+
     # Load and expand config (env vars + dynamic sources from SOURCE_* env vars)
     expanded_config = load_expanded_config()
     sources_config = expanded_config.get('sources', {})
@@ -908,6 +912,12 @@ if __name__ == "__main__":
             thehive_thread.join(timeout=120)  # wait up to 2 min; done emitted after
         else:
             print("\n⏹️  Notifications skipped - scan was stopped by user")
+
+        # 7.5. PERSIST pattern hit counts for future ranking
+        try:
+            save_hit_counts()
+        except Exception:
+            pass
 
         # 8. DONE — emitted last so the UI marks completion after TheHive finishes
         final_status = "stopped" if stopped_by_user else "completed"

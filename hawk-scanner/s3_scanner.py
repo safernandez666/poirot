@@ -186,8 +186,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                     continue
                 scannable.append((key, ext, etag))
 
-        # Download and scan in parallel
-        max_workers = min(5, len(scannable)) if scannable else 1
+        # Download and scan in parallel (I/O-bound: 4 * CPU cores, overridable)
+        _cpu = os.cpu_count() or 2
+        _default = min(_cpu * 4, len(scannable)) if scannable else 1
+        max_workers = int(os.environ.get('SCAN_MAX_WORKERS', _default)) if scannable else 1
+        max_workers = max(1, min(max_workers, len(scannable)))
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             futures = {pool.submit(_download_and_scan, key, ext): (key, etag) for key, ext, etag in scannable}
             for future in as_completed(futures):

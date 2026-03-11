@@ -8,6 +8,7 @@ Supports incremental scanning via checkpoint tracking.
 """
 
 import json
+import os
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from scanner_base import load_patterns, scan_text, build_finding
@@ -278,7 +279,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             return table_findings
 
         # Scan tables in parallel (each thread gets its own connection)
-        max_workers = min(4, len(table_meta)) if table_meta else 1
+        # Dynamic: 2 * CPU cores (capped at table count), overridable via SCAN_MAX_WORKERS
+        _cpu = os.cpu_count() or 2
+        _default = min(_cpu * 2, len(table_meta)) if table_meta else 1
+        max_workers = int(os.environ.get('SCAN_MAX_WORKERS', _default)) if table_meta else 1
+        max_workers = max(1, min(max_workers, len(table_meta)))
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             futures = {
                 pool.submit(_scan_table, tbl, cols, pk, ts): tbl
