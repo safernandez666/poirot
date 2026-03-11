@@ -562,27 +562,41 @@ def dashboard_overview():
             else:
                 last_scan_duration = f"{secs}s"
 
+        # Count patterns
+        try:
+            fp_path = os.environ.get('FINGERPRINT_PATH', '/app/config/fingerprint.yml')
+            with open(fp_path) as f:
+                fp_data = yaml.safe_load(f) or {}
+            patterns_count = sum(len(v) if isinstance(v, list) else 0 for v in fp_data.values())
+        except Exception:
+            patterns_count = 0
+
         summary = {
             'total_alerts': total_alerts,
-            'open_alerts': open_alerts,
-            'critical_open': critical_open,
-            'false_positive_rate': false_positive_rate,
-            'sources_configured': sources_configured,
+            'critical_alerts': critical_open,
+            'needs_attention': open_alerts,
+            'fp_rate': false_positive_rate,
+            'sources_count': sources_configured,
+            'patterns_count': patterns_count,
             'last_scan': last_scan,
             'last_scan_duration': last_scan_duration,
         }
 
-        # ── trend (last 7 days) ──
+        # ── trends (last 30 days) ──
         cur.execute("""
             SELECT date(last_seen) AS day,
-                   SUM(CASE WHEN status IN ('NEW','REOPENED','SENT') THEN 1 ELSE 0 END) AS new,
-                   SUM(CASE WHEN status IN ('CLOSED','FALSE_POSITIVE') THEN 1 ELSE 0 END) AS resolved
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN severity='CRITICAL' THEN 1 ELSE 0 END) AS critical,
+                   SUM(CASE WHEN severity='HIGH' THEN 1 ELSE 0 END) AS high,
+                   SUM(CASE WHEN severity='MEDIUM' THEN 1 ELSE 0 END) AS medium,
+                   SUM(CASE WHEN severity='LOW' THEN 1 ELSE 0 END) AS low
             FROM alerts
-            WHERE last_seen >= date('now', '-7 days')
+            WHERE last_seen >= date('now', '-30 days')
             GROUP BY day
             ORDER BY day
         """)
-        trend = [{'date': row['day'], 'new': row['new'], 'resolved': row['resolved']} for row in cur.fetchall()]
+        trends = [{'date': row['day'], 'count': row['total'], 'critical': row['critical'],
+                   'high': row['high'], 'medium': row['medium'], 'low': row['low']} for row in cur.fetchall()]
 
         # ── top_patterns ──
         cur.execute("""
@@ -596,15 +610,15 @@ def dashboard_overview():
 
         # ── top_sources ──
         cur.execute("""
-            SELECT COALESCE(source_name, data_source) AS source,
-                   UPPER(data_source) AS type,
-                   COUNT(*) AS alert_count
+            SELECT COALESCE(source_name, data_source) AS data_source,
+                   COUNT(*) AS count,
+                   (SELECT severity FROM alerts a2 WHERE COALESCE(a2.source_name, a2.data_source) = COALESCE(alerts.source_name, alerts.data_source) GROUP BY severity ORDER BY COUNT(*) DESC LIMIT 1) AS severity
             FROM alerts
-            GROUP BY source
-            ORDER BY alert_count DESC
+            GROUP BY data_source
+            ORDER BY count DESC
             LIMIT 5
         """)
-        top_sources = [{'source': row['source'], 'type': row['type'], 'alert_count': row['alert_count']} for row in cur.fetchall()]
+        top_sources = [{'data_source': row['data_source'], 'count': row['count'], 'severity': row['severity']} for row in cur.fetchall()]
 
         # ── severity_distribution ──
         cur.execute("SELECT severity, COUNT(*) AS count FROM alerts GROUP BY severity")
@@ -627,7 +641,7 @@ def dashboard_overview():
 
         return jsonify({
             'summary': summary,
-            'trend': trend,
+            'trends': trends,
             'top_patterns': top_patterns,
             'top_sources': top_sources,
             'severity_distribution': severity_distribution,
