@@ -610,9 +610,9 @@ def dashboard_overview():
 
         # ── top_sources ──
         cur.execute("""
-            SELECT COALESCE(source_name, data_source) AS data_source,
+            SELECT data_source,
                    COUNT(*) AS count,
-                   (SELECT severity FROM alerts a2 WHERE COALESCE(a2.source_name, a2.data_source) = COALESCE(alerts.source_name, alerts.data_source) GROUP BY severity ORDER BY COUNT(*) DESC LIMIT 1) AS severity
+                   MAX(severity) AS severity
             FROM alerts
             GROUP BY data_source
             ORDER BY count DESC
