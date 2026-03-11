@@ -275,12 +275,12 @@ export function Sidebar({ open = true, className }: SidebarProps) {
         })}
       </nav>
 
-      {/* User info + Logout (only when auth is enabled) */}
+      {/* User info + Theme toggle + Logout (only when auth is enabled) */}
       {authEnabled && authUser && (
         <div className="border-t border-cyber-border p-3">
           <div className={cn(
             "flex items-center rounded-xl px-3 py-2",
-            collapsed ? "justify-center px-2" : "gap-3"
+            collapsed ? "justify-center px-2 gap-2" : "gap-3"
           )}>
             <div className="p-1.5 rounded-lg bg-cyber-cyan/10 shrink-0">
               <User className="h-4 w-4 text-cyber-cyan" />
@@ -291,6 +291,19 @@ export function Sidebar({ open = true, className }: SidebarProps) {
                 <div className="text-[10px] text-muted-foreground truncate">{authUser.email}</div>
               </div>
             )}
+            {/* Theme toggle */}
+            <button
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              disabled={!mounted}
+              title={mounted ? (theme === "dark" ? "Switch to light mode" : "Switch to dark mode") : "Theme"}
+              className="p-1.5 rounded-lg hover:bg-cyber-cyan/10 text-muted-foreground hover:text-cyber-cyan transition-colors shrink-0"
+            >
+              {mounted && theme === "dark" ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
             <button
               onClick={logout}
               title="Logout"
@@ -302,30 +315,32 @@ export function Sidebar({ open = true, className }: SidebarProps) {
         </div>
       )}
 
-      {/* Theme toggle */}
-      <div className="border-t border-cyber-border p-3">
-        <button
-          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-          disabled={!mounted}
-          className={cn(
-            "group flex items-center rounded-xl px-3 py-2.5 text-sm text-muted-foreground hover:text-cyber-cyan hover:bg-cyber-panel/50 transition-all duration-200",
-            collapsed ? "justify-center w-full px-2" : "gap-2 w-full"
-          )}
-        >
-          <div className="p-1.5 rounded-lg bg-cyber-dark group-hover:bg-cyber-cyan/10 transition-colors">
-            {mounted && theme === "dark" ? (
-              <Sun className="h-4 w-4" />
-            ) : (
-              <Moon className="h-4 w-4" />
+      {/* Theme toggle when auth disabled */}
+      {!authEnabled && (
+        <div className="border-t border-cyber-border p-3">
+          <button
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            disabled={!mounted}
+            className={cn(
+              "group flex items-center rounded-xl px-3 py-2.5 text-sm text-muted-foreground hover:text-cyber-cyan hover:bg-cyber-panel/50 transition-all duration-200",
+              collapsed ? "justify-center w-full px-2" : "gap-2 w-full"
             )}
-          </div>
-          {!collapsed && (
-            <span className="text-xs font-medium">
-              {mounted ? (theme === "dark" ? "Light mode" : "Dark mode") : "Theme"}
-            </span>
-          )}
-        </button>
-      </div>
+          >
+            <div className="p-1.5 rounded-lg bg-cyber-dark group-hover:bg-cyber-cyan/10 transition-colors">
+              {mounted && theme === "dark" ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </div>
+            {!collapsed && (
+              <span className="text-xs font-medium">
+                {mounted ? (theme === "dark" ? "Light mode" : "Dark mode") : "Theme"}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* Collapse button */}
       <div className="border-t border-cyber-border p-3">
