@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: {{ include "poirot.namespace" . }}
-  labels:
-    {{- include "poirot.labels" . | nindent 4 }}
