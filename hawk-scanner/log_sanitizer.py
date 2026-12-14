@@ -54,3 +54,37 @@ def sanitize(msg):
     msg = re.sub(r'(webhook\.office\.com/webhookb2/)\S+', r'\g<1>****', msg)
 
     return msg
+
+
+# ---------------------------------------------------------------------------
+# Finding redaction — for anything written to logs or disk
+# ---------------------------------------------------------------------------
+
+def mask_match(value):
+    """
+    Mask a detected sensitive value so it can be shown in logs/files.
+    Keeps at most 2 leading and 2 trailing characters plus the length,
+    e.g. '4111111111111111' -> '41…11 (16 chars)'.
+    """
+    s = str(value)
+    n = len(s)
+    if n <= 4:
+        return f'**** ({n} chars)'
+    if n < 10:
+        return f'{s[0]}… ({n} chars)'
+    return f'{s[:2]}…{s[-2:]} ({n} chars)'
+
+
+def redact_finding(finding):
+    """
+    Return a copy of a finding that is safe to persist or log: matched values
+    are masked and the raw sample text is removed.
+    """
+    if not isinstance(finding, dict):
+        return finding
+    redacted = dict(finding)
+    if isinstance(redacted.get('matches'), list):
+        redacted['matches'] = [mask_match(m) for m in redacted['matches']]
+    if 'sample_text' in redacted:
+        redacted['sample_text'] = '[redacted]'
+    return redacted

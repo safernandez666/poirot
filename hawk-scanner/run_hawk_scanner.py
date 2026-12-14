@@ -17,10 +17,12 @@ from severity_classifier import reclassify_findings, get_critical_findings
 from alert_manager import AlertManager
 from notification_manager import NotificationManager
 from scanner_state import scanner_state, check_stop_on_each_iteration
-from log_sanitizer import sanitize
+from log_sanitizer import sanitize, mask_match, redact_finding
 
 ALERTS_DIR = "/app/alerts"
 RESULTS_DIR = "/app/alerts"
+# Scan result files (redacted) kept on disk: older runs are pruned
+RESULTS_KEEP_RUNS = int(os.environ.get("RESULTS_KEEP_RUNS", "10"))
 
 os.makedirs(ALERTS_DIR, exist_ok=True)
 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -423,6 +425,32 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
         return False
 
 
+def _write_redacted_json(path, data):
+    """Write scan results to disk with matched values masked (never raw)."""
+    if isinstance(data, list):
+        data = [redact_finding(f) for f in data]
+    with open(path, 'w') as f:
+        json.dump(data, f, indent=2, default=str)
+
+
+def _prune_old_results(keep=None):
+    """Keep only the newest `keep` runs of consolidated/summary files."""
+    keep = RESULTS_KEEP_RUNS if keep is None else keep
+    for prefix in ('consolidated_', 'summary_'):
+        try:
+            files = sorted(
+                (f for f in os.listdir(RESULTS_DIR) if f.startswith(prefix) and f.endswith('.json')),
+                reverse=True,
+            )
+        except OSError:
+            return
+        for old in files[keep:]:
+            try:
+                os.remove(os.path.join(RESULTS_DIR, old))
+            except OSError:
+                pass
+
+
 def consolidate_results(source_files, output_file):
     """Consolidate results from all scanned sources into a single file."""
     all_results = []
@@ -438,11 +466,16 @@ def consolidate_results(source_files, output_file):
                         all_results.extend(findings)
             elif isinstance(data, list):
                 all_results.extend(data)
+        # Per-source files hold raw matched values; they're only an
+        # intermediate step, so remove them once consolidated.
+        try:
+            os.remove(source_file)
+        except OSError:
+            pass
 
     all_results = reclassify_findings(all_results)
 
-    with open(output_file, 'w') as f:
-        json.dump(all_results, f, indent=2)
+    _write_redacted_json(output_file, all_results)
 
     print(f"📊 Consolidated results: {len(all_results)} findings")
     return all_results
@@ -515,7 +548,7 @@ def display_findings(results):
             matches = finding.get('matches', [])
             if matches:
                 match_preview = matches[:3]
-                print(f"      Matches: {', '.join(match_preview)}")
+                print(f"      Matches: {', '.join(mask_match(m) for m in match_preview)}")
                 if len(matches) > 3:
                     print(f"      ... and {len(matches) - 3} more")
 
@@ -536,8 +569,7 @@ def generate_final_summary(results, output_file, tracking_stats, cases_created, 
         "findings": valid_results
     }
 
-    with open(output_file, 'w') as f:
-        json.dump(summary, f, indent=2, default=str)
+    _write_redacted_json(output_file, {**summary, "findings": [redact_finding(r) for r in valid_results]})
 
     print(f"\n{'='*70}")
     print(f"📈 FINAL CONSOLIDATED SUMMARY")
@@ -868,8 +900,8 @@ if __name__ == "__main__":
             "stopped": stopped_by_user
         })
 
-        with open(latest_output, 'w') as f:
-            json.dump(results, f, indent=2)
+        _write_redacted_json(latest_output, results)
+        _prune_old_results()
 
         # 5. FINAL SUMMARY (written to file)
         stats_final = alert_mgr.get_stats()
