@@ -55,7 +55,7 @@ class _Conn:
 
     def send_command(self):
         if self.unbuffered_active:
-            warnings.warn("Previous unbuffered result was left incomplete")
+            warnings.warn("Previous unbuffered result was left incomplete", stacklevel=2)
             self.unbuffered_active = False
 
     def cursor(self, cursor=None):

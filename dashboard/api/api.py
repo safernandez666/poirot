@@ -51,7 +51,6 @@ _SHARED_MODULES_DIR = _add_shared_modules_path()
 from safe_regex import sandboxed_finditer, validate_regex
 from secret_masking import mask_secrets, merge_secrets, contains_mask
 from db_schema import ensure_alerts_schema
-import os
 
 # Load .env file if it exists
 ENV_PATH = os.environ.get('POIROT_ENV_PATH', '/app/.env')
@@ -3508,7 +3507,6 @@ def get_connection_config():
 # SCHEDULER JOBS ENDPOINTS (Multi-job support)
 # ==========================================
 
-import uuid
 
 def _run_scheduled_scan_with_sources(sources=None):
     """Wrapper to run scan with specific sources (used by APScheduler jobs)."""

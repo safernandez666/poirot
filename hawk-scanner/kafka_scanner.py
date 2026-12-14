@@ -119,7 +119,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             import checkpoint_manager
             checkpoint_manager.init_checkpoints()
             checkpoint_mod = checkpoint_manager
-            print(f"  [kafka] Incremental scanning enabled (offset tracking)")
+            print("  [kafka] Incremental scanning enabled (offset tracking)")
         except Exception as e:
             print(f"  [kafka] Checkpoint init failed, doing full scan: {e}")
             incremental = False

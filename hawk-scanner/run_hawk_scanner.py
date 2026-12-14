@@ -10,7 +10,6 @@ import re as regex_module
 import argparse
 import threading
 import queue
-import time
 from datetime import datetime
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -461,13 +460,13 @@ def consolidate_results(source_files, output_file):
     """Consolidate results from all scanned sources into a single file."""
     all_results = []
 
-    for source_type, source_file in source_files.items():
+    for _source_type, source_file in source_files.items():
         if not os.path.exists(source_file):
             continue
         with open(source_file, 'r') as f:
             data = json.load(f)
             if isinstance(data, dict):
-                for key, findings in data.items():
+                for _key, findings in data.items():
                     if isinstance(findings, list):
                         all_results.extend(findings)
             elif isinstance(data, list):
@@ -494,7 +493,7 @@ def display_findings(results):
         return
 
     print(f"\n{'='*70}")
-    print(f"🔍 FINDINGS DETECTED")
+    print("🔍 FINDINGS DETECTED")
     print(f"{'='*70}")
 
     by_severity = {}
@@ -578,53 +577,53 @@ def generate_final_summary(results, output_file, tracking_stats, cases_created, 
     _write_redacted_json(output_file, {**summary, "findings": [redact_finding(r) for r in valid_results]})
 
     print(f"\n{'='*70}")
-    print(f"📈 FINAL CONSOLIDATED SUMMARY")
+    print("📈 FINAL CONSOLIDATED SUMMARY")
     print(f"{'='*70}")
 
-    print(f"\n📊 Findings Detected:")
+    print("\n📊 Findings Detected:")
     print(f"   • Total: {summary['total_findings']}")
 
-    print(f"\n   🚨 By severity:")
+    print("\n   🚨 By severity:")
     severity_display_order = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
     for severity in severity_display_order:
         count = summary['by_severity'].get(severity, 0)
         if count > 0:
             print(f"      {severity}: {count}")
 
-    print(f"\n   📁 By source:")
+    print("\n   📁 By source:")
     for source, count in summary['by_source'].items():
         print(f"      {source}: {count}")
 
-    print(f"\n   🔍 Top 5 patterns:")
+    print("\n   🔍 Top 5 patterns:")
     top_patterns = sorted(summary['by_pattern'].items(),
                          key=lambda x: x[1], reverse=True)[:5]
     for pattern, count in top_patterns:
         print(f"      {pattern}: {count}")
 
-    print(f"\n📋 Tracking System:")
+    print("\n📋 Tracking System:")
     critical_count = tracking_stats.get('by_severity', {}).get('CRITICAL', 0)
     high_count = tracking_stats.get('by_severity', {}).get('HIGH', 0)
     print(f"   • Total critical/high: {critical_count + high_count}")
     print(f"   • Pending review: {tracking_stats['critical_pending']}")
 
     if tracking_stats.get('reopened_alerts', 0) > 0:
-        print(f"\n   🔄 Re-openings detected:")
+        print("\n   🔄 Re-openings detected:")
         print(f"      • Cases reopened: {tracking_stats['reopened_alerts']}")
         print(f"      • Total re-occurrences: {tracking_stats.get('total_reopens', 0)}")
 
     if thehive_available:
-        print(f"\n🎯 TheHive Integration:")
+        print("\n🎯 TheHive Integration:")
         if cases_created > 0:
             print(f"   • New cases created: {cases_created}")
         if tracking_stats.get('thehive_stats'):
-            print(f"\n   📊 Case status:")
+            print("\n   📊 Case status:")
             thehive_stats = tracking_stats['thehive_stats']
             for status, count in thehive_stats.items():
                 if status:
                     print(f"      • {status}: {count}")
-        print(f"\n   🌐 Dashboard: http://localhost:9000")
+        print("\n   🌐 Dashboard: http://localhost:9000")
     else:
-        print(f"\n⚠️  TheHive: Unavailable")
+        print("\n⚠️  TheHive: Unavailable")
 
     critical = get_critical_findings(valid_results)
     if critical:
@@ -839,7 +838,7 @@ if __name__ == "__main__":
 
         # Consolidate representative findings per location
         consolidated_findings = []
-        for alert_hash, findings_group in findings_by_hash.items():
+        for _alert_hash, findings_group in findings_by_hash.items():
             if scanner_state.check_stop():
                 print("🛑 Stopping processing due to user request")
                 break
@@ -876,7 +875,7 @@ if __name__ == "__main__":
             else:
                 duplicate_count += 1
 
-        print(f"\n📊 Tracking results:")
+        print("\n📊 Tracking results:")
         print(f"   • Total findings: {len(results)}")
         print(f"   • Unique locations: {len(findings_by_hash)}")
         print(f"   • NEW alerts: {len(new_alerts)}")
@@ -970,16 +969,16 @@ if __name__ == "__main__":
 
         if stopped_by_user:
             print(f"\n{'='*70}")
-            print(f"⏹️  Scan stopped by user")
+            print("⏹️  Scan stopped by user")
             print(f"📁 Partial results saved in: {ALERTS_DIR}/")
             print(f"{'='*70}\n")
         else:
             print(f"\n{'='*70}")
-            print(f"✅ Scan completed successfully")
+            print("✅ Scan completed successfully")
             print(f"📁 Results saved in: {ALERTS_DIR}/")
             print(f"{'='*70}\n")
     else:
         emit_event({"type": "done", "status": "stopped"})
         print(f"\n{'='*70}")
-        print(f"⏹️  Scan stopped - no results")
+        print("⏹️  Scan stopped - no results")
         print(f"{'='*70}\n")

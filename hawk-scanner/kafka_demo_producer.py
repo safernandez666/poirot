@@ -155,7 +155,7 @@ def produce_messages(bootstrap_servers):
     total = 0
     for topic, generator in TOPICS_CONFIG.items():
         print(f"[kafka-setup] Producing {MESSAGES_PER_TOPIC} messages to '{topic}'...")
-        for i in range(MESSAGES_PER_TOPIC):
+        for _ in range(MESSAGES_PER_TOPIC):
             msg = generator()
             producer.send(topic, value=msg)
             total += 1

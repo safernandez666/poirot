@@ -108,7 +108,7 @@ def _run_sandbox_unlocked(request, timeout):
         )
     except subprocess.TimeoutExpired:
         # subprocess.run() kills the child before re-raising
-        raise TimeoutError(f'Regex execution timed out after {timeout}s')
+        raise TimeoutError(f'Regex execution timed out after {timeout}s') from None
     if proc.returncode != 0:
         err = (proc.stderr.strip().splitlines() or ['regex worker failed'])[-1]
         raise re.error(err)

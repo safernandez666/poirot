@@ -10,7 +10,6 @@ import os
 import pytest
 import yaml
 
-import scanner_base
 from scanner_base import scan_text
 
 pytestmark = pytest.mark.unit

@@ -63,7 +63,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             import checkpoint_manager
             checkpoint_manager.init_checkpoints()
             checkpoint_mod = checkpoint_manager
-            print(f"  [oracle] Incremental scanning enabled")
+            print("  [oracle] Incremental scanning enabled")
         except Exception as e:
             print(f"  [oracle] Checkpoint init failed, doing full scan: {e}")
             incremental = False

@@ -1,0 +1,13 @@
+# Ruff lint config (CI: `ruff check .`).
+# Focused on correctness, not style: pyflakes (F), syntax/IO errors (E9)
+# and bugbear (B) for likely bugs.
+target-version = "py311"
+extend-exclude = ["dashboard/frontend-next"]
+
+[lint]
+select = ["F", "E9", "B"]
+ignore = [
+    # zip(..., strict=): strict=True would change runtime behavior and
+    # strict=False is just noise; mismatched lengths are intentional here.
+    "B905",
+]

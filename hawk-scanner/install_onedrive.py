@@ -10,10 +10,8 @@ Run this after pip install hawk_scanner:
     python install_onedrive.py
 """
 
-import importlib
 import os
 import shutil
-import re
 import sys
 
 

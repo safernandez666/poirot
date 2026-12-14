@@ -194,7 +194,7 @@ Consider:
     except urllib.error.URLError as e:
         print(f"  [ai] Ollama connection error: {e.reason}")
     except json.JSONDecodeError:
-        print(f"  [ai] Failed to parse Ollama response")
+        print("  [ai] Failed to parse Ollama response")
     except Exception as e:
         print(f"  [ai] Error classifying finding: {e}")
 

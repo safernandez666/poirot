@@ -3,9 +3,8 @@
 
 import os
 import requests
-import json
 from datetime import datetime
-from typing import Dict, List
+from typing import Dict
 
 class TheHiveIntegration:
     def __init__(self, url="http://thehive:9000", api_key=None):
@@ -85,7 +84,7 @@ class TheHiveIntegration:
 
     def _build_description(self, finding: Dict, alert_hash: str, is_reopen: bool = False) -> str:
         """Construye descripción detallada del caso"""
-        desc = f"# Hallazgo de Datos Sensibles"
+        desc = "# Hallazgo de Datos Sensibles"
 
         if is_reopen:
             desc += " - ⚠️ RE-APERTURA\n\n"
@@ -94,22 +93,22 @@ class TheHiveIntegration:
         else:
             desc += "\n\n"
 
-        desc += f"**Detectado por:** Hawk-Eye Scanner\n"
+        desc += "**Detectado por:** Hawk-Eye Scanner\n"
         desc += f"**Fecha:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
         desc += f"**Hash de Alerta:** `{alert_hash}`\n\n"
 
-        desc += f"## Detalles del Hallazgo\n\n"
+        desc += "## Detalles del Hallazgo\n\n"
         desc += f"- **Patrón:** {finding['pattern_name']}\n"
         desc += f"- **Severidad:** {finding.get('severity', 'Unknown')}\n"
         desc += f"- **Fuente:** {finding['data_source']}\n\n"
 
         if finding['data_source'] == 'mysql':
-            desc += f"### Base de Datos MySQL\n\n"
+            desc += "### Base de Datos MySQL\n\n"
             desc += f"- **Base de datos:** {finding.get('database')}\n"
             desc += f"- **Tabla:** {finding.get('table')}\n"
             desc += f"- **Columna:** {finding.get('column')}\n\n"
         elif finding['data_source'] == 's3':
-            desc += f"### Amazon S3\n\n"
+            desc += "### Amazon S3\n\n"
             desc += f"- **Bucket:** {finding.get('bucket')}\n"
             desc += f"- **Archivo:** {finding.get('file_path')}\n\n"
 
@@ -123,7 +122,7 @@ class TheHiveIntegration:
                 desc += f"... y {len(matches) - 10} más\n"
             desc += "```\n\n"
 
-        desc += f"## Acciones Recomendadas\n\n"
+        desc += "## Acciones Recomendadas\n\n"
 
         if is_reopen:
             desc += "🔴 **RE-OCURRENCIA - ACCIÓN URGENTE REQUERIDA**\n\n"
@@ -199,7 +198,7 @@ class TheHiveIntegration:
 
         synced = {'open': 0, 'resolved': 0, 'error': 0}
 
-        for alert_hash, pattern, severity, case_id, old_status, location in critical_alerts:
+        for alert_hash, pattern, _severity, case_id, old_status, _location in critical_alerts:
             if case_id:
                 try:
                     response = requests.get(
@@ -226,7 +225,7 @@ class TheHiveIntegration:
                     else:
                         synced['error'] += 1
 
-                except Exception as e:
+                except Exception:
                     synced['error'] += 1
 
         return synced

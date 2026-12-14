@@ -170,7 +170,6 @@ def setup_mysql():
 
 def wait_for_s3(retries=30, delay=3):
     import boto3
-    from botocore.exceptions import EndpointConnectionError, ClientError
     print(f"[s3] Waiting for {S3_ENDPOINT}...")
     for attempt in range(1, retries + 1):
         try:

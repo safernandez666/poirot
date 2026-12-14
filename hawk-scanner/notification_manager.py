@@ -11,7 +11,6 @@ from datetime import datetime
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from urllib.request import Request, urlopen
-from urllib.error import URLError
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests

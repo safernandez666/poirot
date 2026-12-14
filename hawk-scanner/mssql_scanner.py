@@ -55,7 +55,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             import checkpoint_manager
             checkpoint_manager.init_checkpoints()
             checkpoint_mod = checkpoint_manager
-            print(f"  [mssql] Incremental scanning enabled")
+            print("  [mssql] Incremental scanning enabled")
         except Exception as e:
             print(f"  [mssql] Checkpoint init failed, doing full scan: {e}")
             incremental = False

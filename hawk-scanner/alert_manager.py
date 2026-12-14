@@ -6,8 +6,7 @@ import sqlite3
 from db_schema import ensure_alerts_schema
 import hashlib
 import json
-from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 class AlertManager:
     def __init__(self, db_path=None):
