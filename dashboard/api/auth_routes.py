@@ -34,7 +34,10 @@ def _get_service_account_token():
 
     token_url = f"{KEYCLOAK_URL}/realms/{KEYCLOAK_REALM}/protocol/openid-connect/token"
     client_id = os.environ.get("KEYCLOAK_CLIENT_ID", "poirot-api")
-    client_secret = os.environ.get("KEYCLOAK_CLIENT_SECRET", "poirot-api-secret")
+    # Same variable the realm import uses; no hard-coded fallback secret.
+    client_secret = os.environ.get("KEYCLOAK_CLIENT_SECRET") or os.environ.get("KC_API_CLIENT_SECRET")
+    if not client_secret:
+        return None
 
     token_resp = http_requests.post(token_url, data={
         "grant_type": "client_credentials",

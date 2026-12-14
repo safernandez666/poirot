@@ -25,6 +25,14 @@ KEYCLOAK_REALM = os.environ.get("KEYCLOAK_REALM", "poirot")
 KEYCLOAK_PUBLIC_URL = os.environ.get("KEYCLOAK_PUBLIC_URL", KEYCLOAK_URL)
 AUTH_ENABLED = os.environ.get("AUTH_ENABLED", "true").lower() == "true"
 
+# Only user tokens issued to these Keycloak clients are accepted. Service
+# account tokens (client_credentials) are rejected: they carry the realm's
+# default roles (viewer) and anyone holding the client secret could mint
+# them. Programmatic access uses Poirot API keys instead.
+ALLOWED_TOKEN_CLIENTS = {
+    c.strip() for c in os.environ.get("KEYCLOAK_ALLOWED_CLIENTS", "poirot-dashboard").split(",") if c.strip()
+}
+
 JWKS_URL = f"{KEYCLOAK_URL}/realms/{KEYCLOAK_REALM}/protocol/openid-connect/certs"
 ISSUER = f"{KEYCLOAK_PUBLIC_URL}/realms/{KEYCLOAK_REALM}"
 
@@ -80,6 +88,12 @@ def require_auth(f):
                     issuer=ISSUER,
                     options={"verify_exp": True},
                 )
+                if payload.get("azp") not in ALLOWED_TOKEN_CLIENTS:
+                    logger.warning("JWT rejected: azp=%s not allowed", payload.get("azp"))
+                    return jsonify({"error": "invalid_token", "message": "Token inválido"}), 401
+                if str(payload.get("preferred_username", "")).startswith("service-account-"):
+                    logger.warning("JWT rejected: service account token")
+                    return jsonify({"error": "invalid_token", "message": "Token inválido"}), 401
                 roles = payload.get("realm_access", {}).get("roles", [])
                 role = "viewer"
                 if "admin" in roles:
