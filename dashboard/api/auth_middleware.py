@@ -61,13 +61,12 @@ def require_auth(f):
             g.auth_method = "none"
             return f(*args, **kwargs)
 
-        # 1. Try JWT (Keycloak) — from header or query param (for SSE/EventSource)
+        # 1. Try JWT (Keycloak) — Authorization header only. Tokens in the URL
+        #    leak into proxy/access logs; SSE uses single-use stream tickets.
         auth_header = request.headers.get("Authorization", "")
         token = None
         if auth_header.startswith("Bearer "):
             token = auth_header[7:]
-        elif request.args.get("token"):
-            token = request.args.get("token")
         if token:
             try:
                 logger.debug("JWT validation: JWKS_URL=%s, ISSUER=%s, audience=poirot-api", JWKS_URL, ISSUER)

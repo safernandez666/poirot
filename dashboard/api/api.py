@@ -15,6 +15,7 @@ import subprocess
 import threading
 import time
 import uuid
+import secrets
 import yaml
 import requests
 from datetime import datetime
@@ -27,7 +28,8 @@ from secret_masking import mask_secrets, merge_secrets, contains_mask
 import os
 
 # Load .env file if it exists
-load_dotenv('/app/.env', override=False)
+ENV_PATH = os.environ.get('POIROT_ENV_PATH', '/app/.env')
+load_dotenv(ENV_PATH, override=False)
 
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -100,7 +102,6 @@ DB_PATH = os.environ.get('ALERTS_DB_PATH', '/app/data/alerts.db')
 # Paths a archivos de configuración
 FINGERPRINT_PATH = os.environ.get('FINGERPRINT_PATH', '/app/config/fingerprint.yml')
 CONNECTION_PATH = os.environ.get('CONNECTION_PATH', '/app/config/connection.yml')
-ENV_PATH = '/app/.env'
 
 # TheHive config
 _THEHIVE_ENABLED_ENV = os.environ.get('THEHIVE_ENABLED', '').lower()
@@ -2058,7 +2059,7 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
         # Load .env vars for the scanner
         scanner_env_vars = {}
         try:
-            with open('/app/.env') as _ef:
+            with open(ENV_PATH) as _ef:
                 for _line in _ef:
                     _line = _line.strip()
                     if not _line or _line.startswith('#') or '=' not in _line:
@@ -2423,14 +2424,60 @@ def scanner_status():
         return jsonify(response)
 
 
-@app.route('/api/scanner/stream', methods=['GET'])
+# ── SSE stream tickets ──────────────────────────────────────────────────
+# EventSource can't send an Authorization header. Instead of putting the JWT
+# in the URL (it would end up in proxy/access logs), the browser exchanges
+# its JWT for a random ticket: single use, valid 30s, bound to one scan_id.
+_STREAM_TICKET_TTL = 30
+_stream_tickets = {}  # ticket -> (scan_id, expires_at)
+_stream_tickets_lock = threading.Lock()
+
+
+def _issue_stream_ticket(scan_id):
+    now = time.time()
+    ticket = secrets.token_urlsafe(32)
+    with _stream_tickets_lock:
+        for t, (_, exp) in list(_stream_tickets.items()):
+            if exp < now:
+                del _stream_tickets[t]
+        _stream_tickets[ticket] = (scan_id, now + _STREAM_TICKET_TTL)
+    return ticket
+
+
+def _consume_stream_ticket(ticket, scan_id):
+    """Return True if the ticket is valid for scan_id. Tickets are single-use."""
+    with _stream_tickets_lock:
+        entry = _stream_tickets.pop(ticket, None)
+    return bool(entry) and entry[0] == scan_id and entry[1] >= time.time()
+
+
+@app.route('/api/scanner/stream-ticket', methods=['POST'])
+@limiter.limit("30 per minute")
 @require_auth
+def scanner_stream_ticket():
+    """Exchange the caller's credentials for a short-lived SSE ticket."""
+    data = request.get_json(silent=True) or {}
+    scan_id = str(data.get('scan_id') or '').strip()
+    if not scan_id:
+        return jsonify({'error': 'scan_id is required'}), 400
+    return jsonify({'ticket': _issue_stream_ticket(scan_id), 'expires_in': _STREAM_TICKET_TTL})
+
+
+@app.route('/api/scanner/stream', methods=['GET'])
 def scanner_stream():
-    """SSE stream of scan events for a given scan_id."""
+    """SSE stream of scan events. Auth: ?ticket= (see stream-ticket) or Authorization header."""
     scan_id = request.args.get('scan_id')
     if not scan_id:
         return jsonify({'error': 'scan_id is required'}), 400
+    ticket = request.args.get('ticket')
+    if ticket:
+        if not _consume_stream_ticket(ticket, scan_id):
+            return jsonify({'error': 'invalid_ticket', 'message': 'Stream ticket invalid or expired'}), 401
+        return _scanner_stream_response(scan_id)
+    return require_auth(_scanner_stream_response)(scan_id)
 
+
+def _scanner_stream_response(scan_id):
     def generate():
         last_idx = 0
         idle_ticks = 0

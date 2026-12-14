@@ -189,11 +189,20 @@ export function useScanStream(scanId: string | null, onStreamEnd?: () => void) {
     let cancelled = false;
     let es: EventSource | null = null;
 
-    // EventSource can't send Authorization headers, so pass token as query param
-    getValidToken().then((token) => {
+    // EventSource can't send Authorization headers. Exchange the JWT for a
+    // single-use, short-lived stream ticket so the token never goes in a URL.
+    fetcher<{ ticket: string }>(`${API_BASE}/scanner/stream-ticket`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scan_id: scanId }),
+    }).catch(() => null).then((res) => {
       if (cancelled) return;
-      const tokenParam = token ? `&token=${encodeURIComponent(token)}` : "";
-      es = new EventSource(`${API_BASE}/scanner/stream?scan_id=${scanId}${tokenParam}`);
+      if (!res?.ticket) {
+        onStreamEndRef.current?.();
+        return;
+      }
+      const params = new URLSearchParams({ scan_id: scanId, ticket: res.ticket });
+      es = new EventSource(`${API_BASE}/scanner/stream?${params}`);
 
       es.onopen = () => setConnected(true);
 
