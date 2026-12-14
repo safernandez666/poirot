@@ -147,6 +147,24 @@ def _resolve_scanner_mode():
 _USE_LOCAL_SCANNER = _resolve_scanner_mode()
 
 
+# Values every install shared before poirot-init generated per-install
+# secrets; upgrades keep them until rotated (see hawk-scanner/init_secrets.py).
+_PUBLIC_DEFAULT_SECRETS = {
+    'API_KEY_SECRET': 'poirot-default-salt-change-me',
+    'KC_API_CLIENT_SECRET': '-change-me-in-production',
+}
+
+
+def _insecure_defaults():
+    return sorted(k for k, v in _PUBLIC_DEFAULT_SECRETS.items()
+                  if os.environ.get(k, v if k == 'API_KEY_SECRET' else '') == v)
+
+
+if _insecure_defaults():
+    print(f"[security] WARNING: public default secrets in use: {', '.join(_insecure_defaults())}."
+          " Rotate them (see `docker compose logs poirot-init`).")
+
+
 def _scanner_available():
     return _USE_LOCAL_SCANNER or bool(_SCANNER_SERVICE_URL)
 
@@ -552,6 +570,7 @@ def system_info():
     return jsonify({
         'build_commit': build_commit,
         'scanner_mode': scanner_mode,
+        'insecure_defaults': _insecure_defaults(),
         'uptime_seconds': uptime_seconds,
         'db': db_info,
         'containers': containers,

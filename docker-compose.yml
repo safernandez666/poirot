@@ -4,13 +4,44 @@ services:
   # CORE — always started (docker compose up -d)
   # ============================================================================
 
+  # One-shot: generates this install's secrets on first start (Keycloak admin
+  # password, poirot-api client secret, API key salt, initial user password)
+  # into the poirot_secrets volume, and prints the passwords once:
+  #   docker compose logs poirot-init
+  # KC_ADMIN_PASSWORD / KC_API_CLIENT_SECRET / API_KEY_SECRET /
+  # POIROT_INITIAL_PASSWORD in .env override the generated values.
+  poirot-init:
+    build: .
+    platform: linux/amd64
+    user: "0"
+    entrypoint: ["python", "/app/init_secrets.py"]
+    environment:
+      KC_ADMIN_USER: ${KC_ADMIN_USER:-admin}
+      KC_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:-}
+      KC_API_CLIENT_SECRET: ${KC_API_CLIENT_SECRET:-}
+      API_KEY_SECRET: ${API_KEY_SECRET:-}
+      POIROT_INITIAL_PASSWORD: ${POIROT_INITIAL_PASSWORD:-}
+    volumes:
+      - poirot_secrets:/run/poirot-secrets
+      - keycloak_data:/keycloak-data:ro  # detects upgrades (realm already imported)
+    restart: "no"
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.1
     container_name: keycloak
+    depends_on:
+      poirot-init:
+        condition: service_completed_successfully
+    # Load the generated secrets: bootstrap admin password, and the values the
+    # realm import substitutes (${KC_API_CLIENT_SECRET}, ${POIROT_INITIAL_PASSWORD}).
+    entrypoint:
+      - /bin/bash
+      - -c
+      - set -a && . /run/poirot-secrets/secrets.env && set +a && export KC_BOOTSTRAP_ADMIN_PASSWORD="$$KC_ADMIN_PASSWORD" && exec /opt/keycloak/bin/kc.sh "$$@"
+      - kc.sh
     command: start-dev --import-realm --health-enabled=true
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER:-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:-admin}
       KC_DB: dev-file
       KC_HOSTNAME_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
       KC_HTTP_ENABLED: "true"
@@ -23,6 +54,7 @@ services:
       - ./keycloak/poirot-realm.json:/opt/keycloak/data/import/poirot-realm.json:ro
       - ./keycloak/themes/poirot:/opt/keycloak/themes/poirot:ro
       - keycloak_data:/opt/keycloak/data
+      - poirot_secrets:/run/poirot-secrets:ro
     networks:
       - hawk-network
     healthcheck:
@@ -71,6 +103,8 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
+      poirot-init:
+        condition: service_completed_successfully
       hawk-scanner:
         condition: service_started
       keycloak:
@@ -102,6 +136,7 @@ services:
       - ./hawk-scanner/notification_manager.py:/app/notification_manager.py
       - ./.env:/app/.env
       - scanner_sources:/app/sources
+      - poirot_secrets:/run/poirot-secrets:ro
     networks:
       - hawk-network
     restart: unless-stopped
@@ -396,6 +431,7 @@ networks:
 
 volumes:
   keycloak_data:
+  poirot_secrets:
   mysql_data:
   oracle_data:
   cassandra_data:

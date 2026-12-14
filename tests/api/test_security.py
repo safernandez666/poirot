@@ -177,3 +177,10 @@ def test_auth_debug_disabled_by_default(client, monkeypatch):
 def test_system_info_requires_auth(as_role, client):
     assert client.get("/api/system/info").status_code == 401
     assert as_role("viewer").get("/api/system/info").status_code == 200
+
+
+def test_insecure_defaults_reported(api_module, as_role, monkeypatch):
+    assert as_role("viewer").get("/api/system/info").get_json()["insecure_defaults"] == []
+    monkeypatch.setenv("KC_API_CLIENT_SECRET", "-change-me-in-production")
+    monkeypatch.delenv("API_KEY_SECRET")
+    assert api_module._insecure_defaults() == ["API_KEY_SECRET", "KC_API_CLIENT_SECRET"]

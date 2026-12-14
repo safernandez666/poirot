@@ -114,19 +114,34 @@ Poirot uses **Keycloak** as identity provider. It starts automatically with `doc
 | Service | URL | Credentials |
 |---------|-----|-------------|
 | Dashboard | http://localhost:8080 | Redirects to Keycloak login |
-| Keycloak Admin Console | http://localhost:8180 | `admin` / `admin` |
+| Keycloak Admin Console | http://localhost:8180 | `admin` / generated on first start |
 
-#### Test Users
+**Credentials are generated on the first start** (there are no default
+passwords). Read them once with:
 
-Three pre-configured users are available for testing RBAC:
+```bash
+docker compose logs poirot-init
+```
 
-| User | Password | Role | Permissions |
-|------|----------|------|-------------|
-| `admin-user` | `Test1234!` | **admin** | Full access — settings, sources, patterns, scans, delete |
-| `analyst-user` | `Test1234!` | **analyst** | Run scans, add sources/patterns — no settings or delete |
-| `viewer-user` | `Test1234!` | **viewer** | Read-only — dashboard, alerts, timeline, reports |
+It shows the Keycloak admin password and the initial password of the
+pre-configured users. They are stored in the `poirot_secrets` volume; to
+choose your own, set `KC_ADMIN_PASSWORD`, `POIROT_INITIAL_PASSWORD`,
+`KC_API_CLIENT_SECRET` and/or `API_KEY_SECRET` in `.env` before the first start.
 
-> Passwords are temporary — Keycloak will prompt you to change them on first login.
+#### Pre-configured Users
+
+| User | Role | Permissions |
+|------|------|-------------|
+| `admin-user` | **admin** | Full access — settings, sources, patterns, scans, delete |
+| `analyst-user` | **analyst** | Run scans, add sources/patterns — no settings or delete |
+| `viewer-user` | **viewer** | Read-only — dashboard, alerts, timeline, reports |
+
+> All of them start with the initial password and must set a new one at first login.
+
+> **Upgrading** an install that already had Keycloak: existing users and
+> passwords are kept, and `poirot-init` warns that the old public defaults
+> (`admin`/`admin`, the `poirot-api` client secret, the API key salt) are still
+> in use and explains how to rotate them.
 
 #### API Keys
 
