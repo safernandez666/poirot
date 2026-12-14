@@ -12,8 +12,8 @@ on:
 env:
   GHCR_SCANNER: ghcr.io/safernandez666/poirot-scanner
   GHCR_DASHBOARD: ghcr.io/safernandez666/poirot-dashboard
-  DH_SCANNER: ${{ secrets.docker_username }}/poirot-scanner
-  DH_DASHBOARD: ${{ secrets.docker_username }}/poirot-dashboard
+  DH_SCANNER: ${{ secrets.DOCKERHUB_USERNAME }}/poirot-scanner
+  DH_DASHBOARD: ${{ secrets.DOCKERHUB_USERNAME }}/poirot-dashboard
 
 jobs:
   # ── Build each platform on its native runner (runs in parallel) ──────────
@@ -45,8 +45,8 @@ jobs:
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
-          username: ${{ secrets.docker_username }}
-          password: ${{ secrets.docker_token }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Set up QEMU (multi-arch)
         uses: docker/setup-qemu-action@v3
@@ -109,8 +109,8 @@ jobs:
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
-          username: ${{ secrets.docker_username }}
-          password: ${{ secrets.docker_token }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       # ── GHCR manifests ───────────────────────────────────────────────
       - name: Create GHCR multi-arch manifest for scanner

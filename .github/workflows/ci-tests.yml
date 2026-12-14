@@ -156,7 +156,9 @@ jobs:
         run: |
           if [ -d tests/ ] && find tests/ -name '*.py' | grep -q .; then
             mkdir -p test-results
-            pytest tests/ -m "integration or rbac" -v --tb=short --junitxml=test-results/integration.xml
+            # Exit code 5 = no tests collected (no integration/rbac suites yet);
+            # the stack still comes up and is health-checked above.
+            pytest tests/ -m "integration or rbac" -v --tb=short --junitxml=test-results/integration.xml || [ $? -eq 5 ]
           else
             echo "No test files found in tests/ — skipping integration/RBAC tests"
             mkdir -p test-results
