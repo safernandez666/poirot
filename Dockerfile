@@ -1,5 +1,5 @@
 # Dockerfile corregido
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 ARG BUILD_COMMIT=dev
 ENV BUILD_COMMIT=${BUILD_COMMIT}
