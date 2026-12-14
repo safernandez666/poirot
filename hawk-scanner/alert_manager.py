@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Sistema de tracking y deduplicación de alertas"""
 
+import os
 import sqlite3
 from db_schema import ensure_alerts_schema
 import hashlib
@@ -9,7 +10,8 @@ from datetime import datetime
 from typing import Dict, List, Optional
 
 class AlertManager:
-    def __init__(self, db_path='/app/data/alerts.db'):
+    def __init__(self, db_path=None):
+        db_path = db_path or os.environ.get('ALERTS_DB_PATH', '/app/data/alerts.db')
         self.db_path = db_path
         self._init_db()
 

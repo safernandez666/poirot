@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 import subprocess
+import shutil
 import json
 import os
 import sys
@@ -19,8 +20,8 @@ from notification_manager import NotificationManager
 from scanner_state import scanner_state, check_stop_on_each_iteration
 from log_sanitizer import sanitize, mask_match, redact_finding
 
-ALERTS_DIR = "/app/alerts"
-RESULTS_DIR = "/app/alerts"
+ALERTS_DIR = os.environ.get("POIROT_RESULTS_DIR", "/app/alerts")
+RESULTS_DIR = ALERTS_DIR
 # Scan result files (redacted) kept on disk: older runs are pruned
 RESULTS_KEEP_RUNS = int(os.environ.get("RESULTS_KEEP_RUNS", "10"))
 
@@ -391,6 +392,11 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
     output_data = {'sources': {source_type: coerced_sources}}
     with open(temp_connection, 'w') as f:
         yaml.dump(output_data, f, default_flow_style=False, allow_unicode=True)
+
+    if shutil.which("hawk_scanner") is None:
+        print(f"❌ {source_type}: the hawk_scanner CLI is not installed in this image. "
+              f"{source_type} sources need the scanner container (SCANNER_MODE=docker).")
+        return False
 
     cmd = [
         "hawk_scanner",

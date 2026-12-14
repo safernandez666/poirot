@@ -114,13 +114,35 @@ scheduler.start()
 # won't work there because the scanner runs as a separate pod, not a
 # Docker container.  Force local mode in that case.
 _DOCKER_PATH = shutil.which('docker')
-_SCANNER_LOCAL_DIR = '/app/scanner'
+_SCANNER_LOCAL_DIR = os.environ.get('POIROT_SCANNER_DIR') or '/app/scanner'
 _IN_KUBERNETES = bool(os.environ.get('KUBERNETES_SERVICE_HOST'))
-_USE_LOCAL_SCANNER = (_IN_KUBERNETES or not _DOCKER_PATH) and os.path.exists(
-    os.path.join(_SCANNER_LOCAL_DIR, 'run_hawk_scanner.py')
-)
+
+
+def _resolve_scanner_mode():
+    """
+    SCANNER_MODE selects how scans run:
+      local  - run the scanner bundled in this image as a subprocess. No
+               Docker socket needed (recommended; GDrive/OneDrive need docker).
+      docker - `docker exec hawk-scanner ...` (needs /var/run/docker.sock).
+      auto   - previous behaviour: local in Kubernetes or without a docker
+               CLI, docker otherwise.
+    """
+    mode = os.environ.get('SCANNER_MODE', 'auto').strip().lower()
+    local_available = os.path.exists(os.path.join(_SCANNER_LOCAL_DIR, 'run_hawk_scanner.py'))
+    if mode == 'local':
+        if not local_available:
+            print(f"[scanner] SCANNER_MODE=local but {_SCANNER_LOCAL_DIR}/run_hawk_scanner.py is missing")
+        return local_available
+    if mode == 'docker':
+        return False
+    if mode != 'auto':
+        print(f"[scanner] Unknown SCANNER_MODE={mode!r}, using auto")
+    return (_IN_KUBERNETES or not _DOCKER_PATH) and local_available
+
+
+_USE_LOCAL_SCANNER = _resolve_scanner_mode()
 print(f"[scanner] mode={'local' if _USE_LOCAL_SCANNER else 'docker'}"
-      f" (k8s={_IN_KUBERNETES}, docker={bool(_DOCKER_PATH)})")
+      f" (SCANNER_MODE={os.environ.get('SCANNER_MODE', 'auto')}, k8s={_IN_KUBERNETES}, docker={bool(_DOCKER_PATH)})")
 
 # Path a la base de datos de hawk-scanner
 DB_PATH = os.environ.get('ALERTS_DB_PATH', '/app/data/alerts.db')
@@ -2065,7 +2087,7 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
         if _USE_LOCAL_SCANNER:
             # Local mode: run scanner as subprocess
             cmd = [
-                'python3', '-u',
+                sys.executable, '-u',
                 os.path.join(_SCANNER_LOCAL_DIR, 'run_hawk_scanner.py'),
                 '--events',
             ]

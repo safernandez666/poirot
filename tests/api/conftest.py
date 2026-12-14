@@ -30,7 +30,13 @@ def api_env(tmp_path_factory):
         "CONNECTION_PATH": str(tmp / "connection.yml"),
         "HITS_DATA_DIR": str(tmp),
         "KEYCLOAK_URL": "http://127.0.0.1:9",  # unreachable on purpose
+        # Scans run the real scanner from the checkout as a local subprocess
+        "SCANNER_MODE": "local",
+        "POIROT_SCANNER_DIR": os.path.join(ROOT, "hawk-scanner"),
+        "POIROT_RESULTS_DIR": str(tmp / "results"),
+        "SCAN_PROCESSES": "1",
     }
+    (tmp / "results").mkdir()
     os.environ.update(env)
     return tmp
 

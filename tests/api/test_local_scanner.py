@@ -1,0 +1,50 @@
+"""SCANNER_MODE=local end to end: API -> real run_hawk_scanner subprocess -> events."""
+import time
+
+import pytest
+
+pytestmark = pytest.mark.api
+
+
+def test_scanner_mode_resolution(api_module, monkeypatch, tmp_path):
+    (tmp_path / "run_hawk_scanner.py").write_text("")
+    monkeypatch.setattr(api_module, "_SCANNER_LOCAL_DIR", str(tmp_path))
+    for mode, docker, expected in [("local", "/usr/bin/docker", True), ("docker", None, False),
+                                   ("auto", "/usr/bin/docker", False), ("auto", None, True)]:
+        monkeypatch.setenv("SCANNER_MODE", mode)
+        monkeypatch.setattr(api_module, "_DOCKER_PATH", docker)
+        monkeypatch.setattr(api_module, "_IN_KUBERNETES", False)
+        assert api_module._resolve_scanner_mode() is expected, (mode, docker)
+    monkeypatch.setattr(api_module, "_SCANNER_LOCAL_DIR", str(tmp_path / "missing"))
+    monkeypatch.setenv("SCANNER_MODE", "local")
+    assert api_module._resolve_scanner_mode() is False
+
+
+def test_local_scan_runs_real_scanner_end_to_end(api_module, as_role):
+    assert api_module._USE_LOCAL_SCANNER
+    admin = as_role("admin")
+    # A MySQL source on a closed port: the scanner imports mysql_scanner and
+    # scanner_base (missing from the published image), fails to connect and
+    # still completes the run.
+    r = admin.post("/api/config/sources", json={"type": "mysql", "name": "unreachable", "config": {
+        "host": "127.0.0.1", "port": 9, "user": "u", "password": "p", "database": "d"}})
+    assert r.status_code == 201
+    try:
+        r = as_role("analyst").post("/api/scanner/run", json={})
+        assert r.status_code == 200, r.get_json()
+        scan_id = r.get_json()["scan_id"]
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            status = as_role("viewer").get("/api/scanner/status").get_json()
+            if not status["running"]:
+                break
+            time.sleep(0.5)
+        assert not status["running"], "scan did not finish"
+        events = api_module._scan_events.get(scan_id, [])
+        types = [e.get("type") for e in events]
+        logs = "\n".join(api_module._scan_state["logs"])
+        assert "done" in types, (types, logs[-2000:])
+        assert "ModuleNotFoundError" not in logs and "Traceback" not in logs, logs[-2000:]
+        assert "[mysql]" in logs  # the MySQL scanner really ran
+    finally:
+        admin.delete("/api/config/sources/mysql/unreachable")
