@@ -6,13 +6,9 @@ Tails the last N messages from each topic/partition and applies fingerprint patt
 """
 
 import json
-import re
 import hashlib
 from datetime import datetime
-from scanner_base import load_patterns
-from safe_regex import safe_findall
-from validators import get_validator
-from confidence import calculate_confidence
+from scanner_base import load_patterns, scan_batch
 from log_sanitizer import sanitize
 
 
@@ -188,6 +184,10 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
 
                     max_offset = start_offset - 1 if start_offset > 0 else None
 
+                    # Collect every scannable string of the new messages, then
+                    # scan them in one batch with the shared engine (prefilters,
+                    # validators, confidence, multi-core).
+                    items, metas = [], []
                     for msg in tail_msgs:
                         # Track max offset for checkpoint
                         if max_offset is None or msg.offset > max_offset:
@@ -205,51 +205,33 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                         except Exception:
                             continue
 
-                        # Extract all scannable strings
-                        scan_strings = _extract_strings(raw_value)
+                        for s in _extract_strings(raw_value):
+                            items.append((s, {}))
+                            metas.append((msg, raw_value))
 
-                        for pattern_name, pinfo in patterns.items():
-                            validator_fn = get_validator(pinfo.get('validator')) if pinfo.get('validator') else None
-                            for s in scan_strings:
-                                try:
-                                    matches = safe_findall(pinfo['regex'], s)
-                                except (re.error, TimeoutError):
-                                    continue
-                                if not matches:
-                                    continue
-                                if validator_fn:
-                                    matches = [m for m in matches if validator_fn(str(m))]
-                                    if not matches:
-                                        continue
-
-                                # Deduplicate per (topic, pattern_name)
-                                key = (topic, pattern_name)
-                                if key not in topic_findings:
-                                    conf = calculate_confidence(
-                                        str(matches[0]), pattern_name,
-                                        {'has_validator': bool(validator_fn),
-                                         'validator_passed': bool(validator_fn),
-                                         'category': pinfo.get('category', '')}
-                                    )
-                                    topic_findings[key] = {
-                                        'data_source': 'kafka',
-                                        'pattern_name': pattern_name,
-                                        'severity': pinfo['severity'],
-                                        'confidence': conf,
-                                        'topic': topic,
-                                        'partition': msg.partition,
-                                        'offset': msg.offset,
-                                        'location': topic,
-                                        'matches': [],
-                                        'sample_text': raw_value[:200],
-                                        'source_name': source_name or 'kafka',
-                                    }
-
-                                existing = topic_findings[key]
-                                # Accumulate up to 5 unique sample matches
-                                for m in matches:
-                                    if m not in existing['matches'] and len(existing['matches']) < 5:
-                                        existing['matches'].append(m)
+                    for (msg, raw_value), hits in zip(metas, scan_batch(items, patterns, fingerprint_path)):
+                        for hit in hits:
+                            # Deduplicate per (topic, pattern_name)
+                            key = (topic, hit['pattern_name'])
+                            if key not in topic_findings:
+                                topic_findings[key] = {
+                                    'data_source': 'kafka',
+                                    'pattern_name': hit['pattern_name'],
+                                    'severity': hit['severity'],
+                                    'confidence': hit['confidence'],
+                                    'topic': topic,
+                                    'partition': msg.partition,
+                                    'offset': msg.offset,
+                                    'location': topic,
+                                    'matches': [],
+                                    'sample_text': raw_value[:200],
+                                    'source_name': source_name or 'kafka',
+                                }
+                            existing = topic_findings[key]
+                            # Accumulate up to 5 unique sample matches
+                            for m in hit['matches']:
+                                if m not in existing['matches'] and len(existing['matches']) < 5:
+                                    existing['matches'].append(m)
 
                     # Save checkpoint for this partition
                     if incremental and checkpoint_mod and max_offset is not None:
