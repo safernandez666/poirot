@@ -1,27 +1,56 @@
+# Build context is the repo root for both images (Dockerfile and
+# dashboard/Dockerfile). Keep it to source files only: local virtualenvs,
+# secrets, databases and scan output must never end up in an image.
+
+# VCS / CI / editor / agent tooling
 .git
 .gitignore
-.DS_Store
-*.log
+.github
+.claude
+.vscode
+.idea
+**/.DS_Store
 
-# Node / Next
+# Secrets and local configuration
+.env
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+
+# Python virtualenvs and caches (a macOS venv used to ship in the image)
+**/venv
+**/.venv
+**/env
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.coverage
+**/htmlcov
+
+# Node / Next.js build output and dependencies (rebuilt inside the image)
 **/node_modules
 **/.next
 **/out
 **/dist
 **/.cache
 
-# Python
-**/__pycache__
-**/*.pyc
-**/*.pyo
-**/*.pyd
-
-# Local data / artifacts
+# Local data, databases and scan results (explicit paths: a generic
+# **/alerts would also drop the Next.js route dashboard/frontend-next/src/app/alerts)
 hawk-scanner/data
 hawk-scanner/alerts
-hawk-scanner/.venv
-dashboard/frontend-next/.next
-dashboard/frontend-next/node_modules
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.log
+localstack_data
+mysql_data
+poirot_data
 
-# Local env
-.env
+# Not needed at runtime
+tests
+screenshots
+**/*.md
+**/*.zip
+**/*.heic
