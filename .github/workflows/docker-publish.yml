@@ -7,7 +7,6 @@ on:
     paths-ignore:
       - "**.md"
       - "screenshots/**"
-      - "vibehq-portable/**"
   workflow_dispatch:
 
 env:

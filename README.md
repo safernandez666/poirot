@@ -447,10 +447,9 @@ rm -rf localstack_data/*
 ## Local Development
 
 ```bash
-# Terminal 1 — Flask API
-cd dashboard/api
-pip install -r requirements.txt
-python api.py
+# Terminal 1 — Flask API (dev server on :5001, uses hawk-scanner/ config files)
+pip install -r dashboard/api/requirements.txt
+python dashboard/dev.py
 
 # Terminal 2 — Next.js Frontend
 cd dashboard/frontend-next
@@ -481,10 +480,9 @@ API: `http://localhost:5001` | Frontend: `http://localhost:3000`
 │
 ├── dashboard/
 │   ├── Dockerfile              # Multi-stage: Next.js + Nginx + Flask
-│   ├── api/api.py              # Flask REST API (~2000 lines)
+│   ├── api/api.py              # Flask REST API
 │   └── frontend-next/          # Next.js 15 + shadcn/ui
 │
-├── data/                       # Legacy standalone data generator
 ├── scripts/
 │   ├── docker-reset.sh         # Soft reset (clears alerts + TheHive cases)
 │   ├── docker-cleanup.sh       # Full Docker teardown (containers + volumes)
@@ -494,7 +492,18 @@ API: `http://localhost:5001` | Frontend: `http://localhost:3000`
 │   ├── demo-setup.py           # Demo data seeder (MySQL + S3 + Kafka)
 │   ├── mariadb-seed.py         # Seed standalone MariaDB with synthetic data
 │   └── mariadb-reseed.py       # Reset & reseed MariaDB data
+├── tests/                      # pytest: unit + in-process API tests
 └── thehive-config/
+```
+
+Deployment manifests (Docker Compose with pre-built images, Kubernetes, Helm)
+live in [poirot-public](https://github.com/safernandez666/poirot-public).
+
+Run the tests with:
+
+```bash
+pip install -r dashboard/api/requirements.txt pytest
+pytest tests -m "unit or api"
 ```
 
 ---

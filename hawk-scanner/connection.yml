@@ -64,12 +64,7 @@ scheduler:
   - mysql
   - s3
   interval_hours: 12.0
-sources:
-  mysql:
-    poidb:
-      host: 192.168.1.20
-      port: 3306
-      database: poidb
-      user: root
-      password: ***REMOVED***
+# Data sources are managed from the dashboard (/sources) or as
+# SOURCE_<TYPE>_<NAME>={json} entries in .env; the API rewrites this section.
+sources: {}
 scheduler_jobs: []

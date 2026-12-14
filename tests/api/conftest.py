@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 def api_env(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("poirot")
     shutil.copy(os.path.join(ROOT, "hawk-scanner", "fingerprint.yml"), tmp / "fingerprint.yml")
-    shutil.copy(os.path.join(ROOT, "helm", "poirot", "files", "connection.yml"), tmp / "connection.yml")
+    shutil.copy(os.path.join(ROOT, "hawk-scanner", "connection.yml"), tmp / "connection.yml")
     (tmp / ".env").write_text("")
     env = {
         "AUTH_ENABLED": "true",
