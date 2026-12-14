@@ -14,7 +14,7 @@ Endpoints:
 import os
 
 from flask import Blueprint, jsonify, request, g
-from dotenv import set_key
+from env_file import env_set
 
 from auth_middleware import require_auth, require_role
 from auth_models import create_api_key, list_api_keys, revoke_api_key
@@ -55,7 +55,7 @@ def _env_set(key, value):
     try:
         os.makedirs(os.path.dirname(ENV_PATH), exist_ok=True)
         str_value = str(value) if value is not None else ''
-        set_key(ENV_PATH, key, str_value, quote_mode='always')
+        env_set(ENV_PATH, key, str_value)
         os.environ[key] = str_value
         return True
     except Exception as e:

@@ -22,7 +22,8 @@ from datetime import datetime
 from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 from apscheduler.schedulers.background import BackgroundScheduler
-from dotenv import load_dotenv, set_key, unset_key
+from dotenv import load_dotenv
+from env_file import env_set, env_unset
 import os
 import sys
 
@@ -183,7 +184,7 @@ def _env_set(key, value):
         str_value = str(value) if value is not None else ''
         
         # Write to .env file
-        set_key(ENV_PATH, key, str_value, quote_mode='always')
+        env_set(ENV_PATH, key, str_value)
         
         # Update current process environment
         os.environ[key] = str_value
@@ -213,7 +214,7 @@ def _env_delete(key):
     """Remove a key from .env file and current environment"""
     try:
         os.makedirs(os.path.dirname(ENV_PATH), exist_ok=True)
-        unset_key(ENV_PATH, key)
+        env_unset(ENV_PATH, key)
         if key in os.environ:
             del os.environ[key]
         return True
@@ -1648,7 +1649,8 @@ def add_config_source():
                     pass
 
         # Write to .env
-        _env_set(env_key, json.dumps(source_config))
+        if not _env_set(env_key, json.dumps(source_config)):
+            return jsonify({'error': 'Could not save the source to .env'}), 500
 
         # Rebuild connection.yml sources section
         _build_connection_yml()
@@ -1680,7 +1682,8 @@ def update_config_source(source_type, name):
             stored = {}
         config = merge_secrets(config, stored)
 
-        _env_set(env_key, json.dumps(config))
+        if not _env_set(env_key, json.dumps(config)):
+            return jsonify({'error': 'Could not save the source to .env'}), 500
         _build_connection_yml()
 
         return jsonify({'message': f'Source "{name}" updated'})
@@ -1698,7 +1701,8 @@ def delete_config_source(source_type, name):
         if not _env_get(env_key):
             return jsonify({'error': f'Source "{source_type}/{name}" not found'}), 404
 
-        _env_delete(env_key)
+        if not _env_delete(env_key):
+            return jsonify({'error': 'Could not remove the source from .env'}), 500
 
         # Rebuild connection.yml sources section
         _build_connection_yml()
