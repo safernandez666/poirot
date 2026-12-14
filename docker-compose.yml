@@ -50,7 +50,16 @@ services:
       - ./hawk-scanner/notification_manager.py:/app/notification_manager.py
       - ./hawk-scanner/data:/app/data
       - scanner_sources:/app/sources
-    command: tail -f /dev/null
+    # Internal scan-control service (scanner_service.py): the dashboard starts
+    # and stops scans through it, so it needs no Docker socket. Reachable only
+    # on hawk-network (no published port); token shared via ./hawk-scanner/data.
+    command: ["python", "-u", "scanner_service.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     networks:
       - hawk-network
 
@@ -81,6 +90,8 @@ services:
       - KEYCLOAK_REALM=poirot
       - KEYCLOAK_CLIENT_ID=poirot-api
       - KEYCLOAK_PUBLIC_URL=${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
+      - SCANNER_MODE=service
+      - SCANNER_SERVICE_URL=http://hawk-scanner:8790
     volumes:
       - ./hawk-scanner/data:/app/data
       - ./hawk-scanner/fingerprint.yml:/app/config/fingerprint.yml
@@ -88,7 +99,6 @@ services:
       - ./hawk-scanner/notification_manager.py:/app/notification_manager.py
       - ./.env:/app/.env
       - scanner_sources:/app/sources
-      - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - hawk-network
     restart: unless-stopped

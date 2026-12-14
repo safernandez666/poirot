@@ -24,8 +24,8 @@ FROM nginx:alpine
 ARG BUILD_COMMIT=dev
 ENV BUILD_COMMIT=${BUILD_COMMIT}
 
-# Install Python and docker-cli
-RUN apk add --no-cache python3 py3-pip docker-cli
+# Install Python (no docker-cli: scans go through the scanner service)
+RUN apk add --no-cache python3 py3-pip
 
 # Create virtualenv
 RUN python3 -m venv /opt/venv

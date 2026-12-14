@@ -38,5 +38,6 @@ RUN python /app/install_onedrive.py
 RUN mkdir -p /app/alerts /app/data \
  && chmod -R a+rX /app
 
-# WORKDIR ya es /app (donde están los archivos yml)
-CMD ["python", "run_hawk_scanner.py"]
+# Long-running scan-control service; the dashboard triggers scans through it.
+# One-off scan: docker compose run --rm hawk-scanner python run_hawk_scanner.py
+CMD ["python", "-u", "scanner_service.py"]

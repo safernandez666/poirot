@@ -10,6 +10,7 @@ import re as regex_module
 import argparse
 import threading
 import queue
+import signal
 import tempfile
 from datetime import datetime
 from collections import Counter
@@ -681,6 +682,13 @@ if __name__ == "__main__":
     # Inicializar estado del scanner
     scan_id = args.scan_id or f"manual_{timestamp}"
     scanner_state.start_scan(scan_id, sources_to_scan)
+
+    # "Stop" from the dashboard arrives as SIGTERM (scanner service or local
+    # subprocess): finish the in-flight sources and report a "stopped" scan.
+    def _on_sigterm(signum, frame):
+        if scanner_state.request_stop():
+            print("🛑 Stop requested")
+    signal.signal(signal.SIGTERM, _on_sigterm)
 
     # Emit start event AFTER filtering so sources reflects what will actually be scanned
     emit_event({

@@ -18,7 +18,7 @@ Data Sources → Scanner (regex match) → Severity Classification → Dedup (SQ
 
 1. **Scanner engine** (`hawk-scanner/`) — Python. Entry point: `run_hawk_scanner.py`. Each source type has its own module (`mysql_scanner.py`, `s3_scanner.py`, `kafka_scanner.py`, `oracle_scanner.py`). Patterns defined in `fingerprint.yml`. Deduplication via `alert_manager.py` (SQLite). Notifications via `notification_manager.py` (SMTP, Slack, Teams, Webhook, TheHive).
 
-2. **Flask API** (`dashboard/api/api.py`) — Single large file (~3000 lines). REST API for alerts, patterns, sources, scan control, reports, TheHive integration. Reads/writes `.env` as single source of truth for configuration. Uses `docker exec hawk-scanner` to run scans (falls back to local subprocess in Kubernetes).
+2. **Flask API** (`dashboard/api/api.py`) — Single large file (~4400 lines). REST API for alerts, patterns, sources, scan control, reports, TheHive integration. Reads/writes `.env` as single source of truth for configuration. Runs scans through the scanner container's internal service (`hawk-scanner/scanner_service.py`, `SCANNER_MODE=service`, token shared via the data volume) or, in Kubernetes, as a local subprocess (`SCANNER_MODE=local`). The dashboard has no Docker socket. Served by gunicorn (1 worker, threads: scan state lives in process memory).
 
 3. **Next.js frontend** (`dashboard/frontend-next/`) — App Router, shadcn/ui, Tailwind CSS, Recharts. All data fetching through `src/hooks/use-api.ts` hook. Static export for Docker (nginx serves files), dev mode with rewrites to Flask at `:5001`.
 

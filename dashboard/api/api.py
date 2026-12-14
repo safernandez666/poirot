@@ -9,7 +9,7 @@ import io
 import csv
 import json
 import re
-import shutil
+import signal
 import socket
 import subprocess
 import threading
@@ -108,40 +108,50 @@ def ratelimit_handler(e):
 scheduler = BackgroundScheduler()
 scheduler.start()
 
-# Scanner mode detection: Docker exec vs local subprocess
-# In Kubernetes pods KUBERNETES_SERVICE_HOST is always set — docker exec
-# won't work there because the scanner runs as a separate pod, not a
-# Docker container.  Force local mode in that case.
-_DOCKER_PATH = shutil.which('docker')
+# Scanner mode: where scans run.
 _SCANNER_LOCAL_DIR = os.environ.get('POIROT_SCANNER_DIR') or '/app/scanner'
-_IN_KUBERNETES = bool(os.environ.get('KUBERNETES_SERVICE_HOST'))
+_SCANNER_SERVICE_URL = os.environ.get('SCANNER_SERVICE_URL', '').strip().rstrip('/')
 
 
 def _resolve_scanner_mode():
     """
-    SCANNER_MODE selects how scans run:
-      local  - run the scanner bundled in this image as a subprocess. No
-               Docker socket needed (recommended; GDrive/OneDrive need docker).
-      docker - `docker exec hawk-scanner ...` (needs /var/run/docker.sock).
-      auto   - previous behaviour: local in Kubernetes or without a docker
-               CLI, docker otherwise.
+    SCANNER_MODE selects how scans run; returns True for local, False for service:
+      service - POST to the scanner container's internal service
+                (scanner_service.py at SCANNER_SERVICE_URL). Supports every
+                source type, including GDrive/OneDrive. Default in Compose.
+      local   - run the scanner bundled in this image as a subprocess
+                (Kubernetes / single container; no GDrive/OneDrive).
+      auto    - service if SCANNER_SERVICE_URL is set, otherwise local.
+    The former 'docker' mode (docker exec through the host Docker socket)
+    was removed; it is treated as 'service'.
     """
     mode = os.environ.get('SCANNER_MODE', 'auto').strip().lower()
     local_available = os.path.exists(os.path.join(_SCANNER_LOCAL_DIR, 'run_hawk_scanner.py'))
+    if mode == 'docker':
+        print("[scanner] SCANNER_MODE=docker was removed (no Docker socket); using the scanner service")
+        mode = 'service'
     if mode == 'local':
         if not local_available:
             print(f"[scanner] SCANNER_MODE=local but {_SCANNER_LOCAL_DIR}/run_hawk_scanner.py is missing")
         return local_available
-    if mode == 'docker':
+    if mode == 'service':
+        if not _SCANNER_SERVICE_URL:
+            print("[scanner] SCANNER_MODE=service but SCANNER_SERVICE_URL is not set")
         return False
     if mode != 'auto':
         print(f"[scanner] Unknown SCANNER_MODE={mode!r}, using auto")
-    return (_IN_KUBERNETES or not _DOCKER_PATH) and local_available
+    return not _SCANNER_SERVICE_URL and local_available
 
 
 _USE_LOCAL_SCANNER = _resolve_scanner_mode()
-print(f"[scanner] mode={'local' if _USE_LOCAL_SCANNER else 'docker'}"
-      f" (SCANNER_MODE={os.environ.get('SCANNER_MODE', 'auto')}, k8s={_IN_KUBERNETES}, docker={bool(_DOCKER_PATH)})")
+
+
+def _scanner_available():
+    return _USE_LOCAL_SCANNER or bool(_SCANNER_SERVICE_URL)
+
+
+print(f"[scanner] mode={'local' if _USE_LOCAL_SCANNER else 'service'}"
+      f" (SCANNER_MODE={os.environ.get('SCANNER_MODE', 'auto')}, service_url={_SCANNER_SERVICE_URL or '-'})")
 
 # Path a la base de datos de hawk-scanner
 DB_PATH = os.environ.get('ALERTS_DB_PATH', '/app/data/alerts.db')
@@ -510,7 +520,7 @@ def auth_debug():
 def system_info():
     """System info: build, uptime, DB stats, containers."""
     build_commit = os.environ.get('BUILD_COMMIT', 'dev')
-    scanner_mode = 'local' if _USE_LOCAL_SCANNER else 'docker'
+    scanner_mode = 'local' if _USE_LOCAL_SCANNER else 'service'
     uptime_seconds = int((datetime.now() - _API_START_TIME).total_seconds())
 
     # DB stats
@@ -527,27 +537,16 @@ def system_info():
     except Exception:
         pass
 
-    # Container info (Docker socket may not be available)
+    # Scanner reachability (the dashboard no longer has the Docker socket,
+    # so this reports the scanner service instead of `docker ps`).
     containers = []
-    try:
-        result = subprocess.run(
-            ['docker', 'ps', '--format', '{{json .}}',
-             '--filter', 'name=hawk-scanner',
-             '--filter', 'name=hawk-dashboard'],
-            capture_output=True, text=True, timeout=5
-        )
-        if result.returncode == 0:
-            for line in result.stdout.strip().splitlines():
-                if not line:
-                    continue
-                c = json.loads(line)
-                containers.append({
-                    'name': c.get('Names', ''),
-                    'status': c.get('Status', ''),
-                    'image': c.get('Image', ''),
-                })
-    except Exception:
-        pass
+    if not _USE_LOCAL_SCANNER and _SCANNER_SERVICE_URL:
+        try:
+            health = requests.get(f'{_SCANNER_SERVICE_URL}/health', timeout=3).json()
+            status = 'up (scanning)' if health.get('running') else 'up'
+        except Exception:
+            status = 'unreachable'
+        containers.append({'name': 'hawk-scanner', 'status': status, 'image': 'scanner service'})
 
     return jsonify({
         'build_commit': build_commit,
@@ -1997,6 +1996,7 @@ _scan_state = {
     'logs': [],        # log lines in real time
     'current_scan_id': None,
     'stop_requested': False,
+    'process': None,   # _LocalScan / _ServiceScan while a scan runs (internal)
 }
 _scan_lock = threading.Lock()
 
@@ -2066,6 +2066,79 @@ def _save_scan_snapshot(scan_id):
     print(f"[scan] Snapshot saved for {scan_id}: {total} alerts ({sources_scanned})")
 
 
+class _LocalScan:
+    """Scanner as a subprocess of the API (SCANNER_MODE=local)."""
+
+    def __init__(self, scan_args, env_vars):
+        self._proc = subprocess.Popen(
+            [sys.executable, '-u', os.path.join(_SCANNER_LOCAL_DIR, 'run_hawk_scanner.py'), *scan_args],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            env={**os.environ, **env_vars}, cwd=_SCANNER_LOCAL_DIR,
+        )
+        self.stdout = self._proc.stdout
+
+    @property
+    def returncode(self):
+        return self._proc.returncode
+
+    def wait(self, timeout=None):
+        return self._proc.wait(timeout=timeout)
+
+    def stop(self):
+        if self._proc.poll() is None:
+            self._proc.send_signal(signal.SIGTERM)  # graceful: scanner reports "stopped"
+
+    def kill(self):
+        self._proc.kill()
+
+
+class _ServiceScan:
+    """Scanner in the scanner container, via its internal service
+    (scanner_service.py). Replaces `docker exec`, so the dashboard needs no
+    Docker socket. Same interface as _LocalScan."""
+
+    def __init__(self, scan_args, env_vars):
+        import scanner_link
+        self._link = scanner_link
+        self._headers = {'Authorization': f'Bearer {scanner_link.load_token() or ""}'}
+        self.returncode = None
+        self._resp = requests.post(
+            f'{_SCANNER_SERVICE_URL}/scan', json={'args': scan_args, 'env': env_vars},
+            headers=self._headers, stream=True, timeout=(10, 900),
+        )
+        if self._resp.status_code != 200:
+            detail = self._resp.text[:200]
+            self._resp.close()
+            raise RuntimeError(f'scanner service returned {self._resp.status_code}: {detail}')
+        self.stdout = self._lines()
+
+    def _lines(self):
+        try:
+            for line in self._resp.iter_lines(decode_unicode=True):
+                if line is None:
+                    continue
+                if line.startswith(self._link.EXIT_MARKER):
+                    try:
+                        self.returncode = int(line.split()[-1])
+                    except ValueError:
+                        self.returncode = 1
+                    continue
+                yield line + '\n'
+        finally:
+            self._resp.close()
+            if self.returncode is None:  # stream cut before the scanner finished
+                self.returncode = 1
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def stop(self):
+        requests.post(f'{_SCANNER_SERVICE_URL}/stop', headers=self._headers, timeout=10)
+
+    def kill(self):
+        self.stop()
+
+
 def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
     """Run the scanner in a background thread, update _scan_state and DB."""
     global _scan_state, _last_scan_finished_at
@@ -2088,43 +2161,24 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
         except Exception:
             pass
 
-        if _USE_LOCAL_SCANNER:
-            # Local mode: run scanner as subprocess
-            cmd = [
-                sys.executable, '-u',
-                os.path.join(_SCANNER_LOCAL_DIR, 'run_hawk_scanner.py'),
-                '--events',
-            ]
-            local_env = {**os.environ, **scanner_env_vars}
-            popen_kwargs = dict(
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, env=local_env, cwd=_SCANNER_LOCAL_DIR,
-            )
-        else:
-            # Docker mode: exec into hawk-scanner container
-            env_flags = []
-            for _k, _v in scanner_env_vars.items():
-                env_flags.extend(['-e', f'{_k}={_v}'])
-            cmd = [_DOCKER_PATH, 'exec'] + env_flags + [
-                'hawk-scanner', 'python3', '-u', '/app/run_hawk_scanner.py',
-                '--events',
-            ]
-            popen_kwargs = dict(
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True,
-            )
-
+        scan_args = ['--events']
         if sources:
-            cmd.extend(['--sources', ','.join(sources)])
+            scan_args.extend(['--sources', ','.join(sources)])
         if selected_sources:
-            cmd.extend(['--selected-sources', json.dumps(selected_sources)])
+            scan_args.extend(['--selected-sources', json.dumps(selected_sources)])
         if scan_id:
-            cmd.extend(['--scan-id', scan_id])
+            scan_args.extend(['--scan-id', scan_id])
 
-        mode_label = "local" if _USE_LOCAL_SCANNER else "docker"
-        print(f"[scan:{mode_label}] Running: {' '.join(cmd)}")
+        # Never log scanner_env_vars: it carries every secret from .env.
+        mode_label = "local" if _USE_LOCAL_SCANNER else "service"
+        print(f"[scan:{mode_label}] Starting scan {scan_id} args={scan_args}")
 
-        process = subprocess.Popen(cmd, **popen_kwargs)
+        if _USE_LOCAL_SCANNER:
+            process = _LocalScan(scan_args, scanner_env_vars)
+        else:
+            process = _ServiceScan(scan_args, scanner_env_vars)
+        with _scan_lock:
+            _scan_state['process'] = process
         # Read line by line for real-time logs
         for line in process.stdout:
             stripped = line.rstrip('\n')
@@ -2214,6 +2268,7 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
 
         with _scan_lock:
             _scan_state['running'] = False
+            _scan_state['process'] = None
             _scan_state['result'] = {
                 'status': final_status,
                 'returncode': process.returncode,
@@ -2239,6 +2294,7 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
                 pass
         with _scan_lock:
             _scan_state['running'] = False
+            _scan_state['process'] = None
             _scan_state['result'] = {'status': 'timeout', 'message': 'Exceeded time limit (5min)'}
             _last_scan_finished_at = time.time()
     except Exception as e:
@@ -2256,6 +2312,7 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
                 pass
         with _scan_lock:
             _scan_state['running'] = False
+            _scan_state['process'] = None
             _scan_state['result'] = {'status': 'error', 'message': str(e)}
             _last_scan_finished_at = time.time()
 
@@ -2304,8 +2361,8 @@ def _scheduled_scan():
         if _scan_state['running']:
             print("[scheduler] Scan already running, skipping")
             return
-    if not _DOCKER_PATH and not _USE_LOCAL_SCANNER:
-        print("[scheduler] No scanner available (no Docker, no local scanner)")
+    if not _scanner_available():
+        print("[scheduler] No scanner available (no scanner service, no local scanner)")
         return
 
     # Read configured sources from scheduler section
@@ -2360,8 +2417,8 @@ def scanner_run():
             'retry_after': remaining
         }), 429
 
-    if not _DOCKER_PATH and not _USE_LOCAL_SCANNER:
-        return jsonify({'status': 'error', 'message': 'No scanner available (no Docker, no local scanner)'}), 500
+    if not _scanner_available():
+        return jsonify({'status': 'error', 'message': 'No scanner available (no scanner service, no local scanner)'}), 500
 
     data = request.get_json() or {}
     sources = data.get('sources')  # Optional list: ['mysql', 's3']
@@ -2389,7 +2446,16 @@ def scanner_stop():
         # Mark stop requested
         _scan_state['stop_requested'] = True
         scan_id = _scan_state.get('current_scan_id')
-    
+        process = _scan_state.get('process')
+
+    # Signal the scanner (SIGTERM, locally or via the scanner service): it
+    # finishes in-flight sources and reports the scan as "stopped".
+    if process is not None:
+        try:
+            process.stop()
+        except Exception as e:
+            print(f"[scan] Stop signal failed: {e}")
+
     return jsonify({
         'status': 'stopping',
         'scan_id': scan_id,
@@ -3515,8 +3581,8 @@ def get_connection_config():
 
 def _run_scheduled_scan_with_sources(sources=None):
     """Wrapper to run scan with specific sources (used by APScheduler jobs)."""
-    if not _DOCKER_PATH and not _USE_LOCAL_SCANNER:
-        print("[scheduler] No scanner available (no Docker, no local scanner)")
+    if not _scanner_available():
+        print("[scheduler] No scanner available (no scanner service, no local scanner)")
         return
     with _scan_lock:
         if _scan_state['running']:

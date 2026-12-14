@@ -9,12 +9,14 @@ pytestmark = pytest.mark.api
 def test_scanner_mode_resolution(api_module, monkeypatch, tmp_path):
     (tmp_path / "run_hawk_scanner.py").write_text("")
     monkeypatch.setattr(api_module, "_SCANNER_LOCAL_DIR", str(tmp_path))
-    for mode, docker, expected in [("local", "/usr/bin/docker", True), ("docker", None, False),
-                                   ("auto", "/usr/bin/docker", False), ("auto", None, True)]:
+    svc = "http://hawk-scanner:8790"
+    # (SCANNER_MODE, SCANNER_SERVICE_URL) -> local?
+    for mode, url, expected in [("local", svc, True), ("service", svc, False),
+                                ("auto", svc, False), ("auto", "", True),
+                                ("docker", svc, False)]:  # removed mode -> service
         monkeypatch.setenv("SCANNER_MODE", mode)
-        monkeypatch.setattr(api_module, "_DOCKER_PATH", docker)
-        monkeypatch.setattr(api_module, "_IN_KUBERNETES", False)
-        assert api_module._resolve_scanner_mode() is expected, (mode, docker)
+        monkeypatch.setattr(api_module, "_SCANNER_SERVICE_URL", url)
+        assert api_module._resolve_scanner_mode() is expected, (mode, url)
     monkeypatch.setattr(api_module, "_SCANNER_LOCAL_DIR", str(tmp_path / "missing"))
     monkeypatch.setenv("SCANNER_MODE", "local")
     assert api_module._resolve_scanner_mode() is False
