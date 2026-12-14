@@ -207,11 +207,23 @@ def is_safe_regex(pattern):
 # Scanner hot path
 # ---------------------------------------------------------------------------
 
+def find_matches(compiled, text):
+    """
+    All non-empty full matches (group 0) of a compiled pattern in text.
+
+    Unlike re.findall(), the result doesn't depend on whether the pattern has
+    capture groups: findall() returns the *group* instead of the match, which
+    made IBAN undetectable and reported e.g. "RSA" for a private key.
+    """
+    return [m.group(0) for m in compiled.finditer(text) if m.group(0)]
+
+
 def safe_findall(pattern, text, timeout=None):
     """
-    In-process findall with a cached compiled pattern, for the scanner.
+    In-process full-match search with a cached compiled pattern, for the
+    scanner. Returns the full matched strings (see find_matches()).
 
     Patterns must have been admitted with validate_regex(); `timeout` is
     accepted for backward compatibility and ignored (see module docstring).
     """
-    return get_compiled(pattern).findall(text)
+    return find_matches(get_compiled(pattern), text)

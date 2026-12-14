@@ -69,6 +69,8 @@ def test_sandbox_rejects_bad_syntax_and_huge_text():
         sandboxed_finditer("a", "a" * (safe_regex.MAX_SANDBOX_TEXT + 1))
 
 
-def test_safe_findall_keeps_findall_semantics_and_caches():
+def test_safe_findall_returns_full_matches_even_with_groups_and_caches():
     assert safe_findall(r"\d+", "a 12 b 345") == ["12", "345"]
+    # re.findall would return ["password"] here
+    assert safe_findall(r"(?i)(password|pwd)\s*=\s*\S+", "x password=abc") == ["password=abc"]
     assert safe_regex.get_compiled(r"\d+") is safe_regex.get_compiled(r"\d+")

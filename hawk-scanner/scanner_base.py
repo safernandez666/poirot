@@ -14,7 +14,7 @@ import os
 import re
 import threading
 import yaml
-from safe_regex import safe_findall
+from safe_regex import safe_findall, find_matches
 from validators import get_validator
 from confidence import calculate_confidence
 
@@ -162,7 +162,7 @@ def scan_text(text, patterns, context=None, early_exit=False):
         try:
             compiled = info.get('compiled')
             if compiled is not None:
-                found = compiled.findall(text)
+                found = find_matches(compiled, text)
             else:
                 found = safe_findall(info['regex'], text)
         except (re.error, TimeoutError):
