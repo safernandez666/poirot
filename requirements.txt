@@ -10,4 +10,4 @@ pydrive2
 kafka-python>=2.0.2,<3
 aws-msk-iam-sasl-signer-python
 oracledb>=1.4.0
-pymssql>=2.2.0
+pymssql>=2.4.7
