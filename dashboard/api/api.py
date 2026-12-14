@@ -23,6 +23,7 @@ from flask_cors import CORS
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv, set_key, unset_key
 from safe_regex import safe_findall, validate_regex
+from secret_masking import mask_secrets, merge_secrets, contains_mask
 import os
 
 # Load .env file if it exists
@@ -1566,7 +1567,7 @@ def delete_config_pattern(name):
 def get_config_sources():
     """List configured sources from SOURCE_* env vars (.env is the single source of truth)"""
     try:
-        result = _get_sources_from_env()
+        result = mask_secrets(_get_sources_from_env())
         return jsonify({'sources': result, 'total': len(result)})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -1607,6 +1608,9 @@ def add_config_source():
         if _env_get(env_key):
             return jsonify({'error': f'Source "{source_type}/{name}" already exists'}), 409
 
+        if contains_mask(source_config):
+            return jsonify({'error': 'Secret fields must contain the real value, not the masked placeholder'}), 400
+
         # Coerce numeric fields to proper types before storing
         for field in ('port',):
             if field in source_config:
@@ -1640,6 +1644,13 @@ def update_config_source(source_type, name):
         env_key = _source_env_key(source_type, name)
         if not _env_get(env_key):
             return jsonify({'error': f'Source "{source_type}/{name}" not found'}), 404
+
+        # Masked secrets coming back from the UI mean "keep the stored value"
+        try:
+            stored = json.loads(_env_get(env_key))
+        except (json.JSONDecodeError, TypeError):
+            stored = {}
+        config = merge_secrets(config, stored)
 
         _env_set(env_key, json.dumps(config))
         _build_connection_yml()
@@ -3040,7 +3051,7 @@ def get_notifications_config():
         for channel in NOTIFICATION_ENV_MAP.keys():
             config = _get_channel_config_from_env(channel)
             if config:
-                channels[channel] = config
+                channels[channel] = mask_secrets(config)
         return jsonify({'channels': channels})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -3059,6 +3070,9 @@ def update_notification_channel(channel):
         if channel not in NOTIFICATION_ENV_MAP:
             valid = list(NOTIFICATION_ENV_MAP.keys())
             return jsonify({'error': f'Canal invalido. Validos: {valid}'}), 400
+
+        # Masked secrets coming back from the UI mean "keep the stored value"
+        data = merge_secrets(data, _get_channel_config_from_env(channel))
 
         if _set_channel_config_to_env(channel, data):
             return jsonify({
@@ -3083,9 +3097,9 @@ def test_notification_channel(channel):
             return jsonify({'error': f'Canal invalido. Validos: {valid}'}), 400
 
         # Use body config or read from .env
-        data = request.get_json()
+        data = request.get_json(silent=True)
         if data:
-            channel_config = data
+            channel_config = merge_secrets(data, _get_channel_config_from_env(channel))
         else:
             channel_config = _get_channel_config_from_env(channel)
 
@@ -3444,12 +3458,12 @@ def test_openrouter_connection():
 # ==========================================
 
 @app.route('/api/config/connection', methods=['GET'])
-@require_auth
+@require_role('admin')
 def get_connection_config():
-    """Read raw connection.yml (for debugging)"""
+    """Read connection.yml (for debugging). Secrets are masked."""
     try:
         config = read_yaml(CONNECTION_PATH)
-        return jsonify(config)
+        return jsonify(mask_secrets(config))
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
