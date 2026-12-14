@@ -1,13 +1,16 @@
-boto3
-pymysql>=1.1.1
-pandas
-pyyaml>=6.0.1
-requests
-tqdm
-termcolor
-hawk_scanner
-pydrive2
-kafka-python>=2.0.2,<3
-aws-msk-iam-sasl-signer-python
-oracledb>=1.4.0
-pymssql>=2.2.0
+# Scanner image (Dockerfile). Direct dependencies pinned to the versions
+# verified end-to-end; Dependabot proposes updates weekly.
+boto3==1.44.23
+pymysql==1.2.4
+pandas==3.1.2
+pyyaml==6.0.4
+requests==2.34.2
+tqdm==4.70.1
+termcolor==3.4.0
+hawk_scanner==0.3.40
+pydrive2==1.21.3
+# 3.x removed kafka.errors.NoBrokersAvailable used by the demo producers
+kafka-python==2.3.3
+aws-msk-iam-sasl-signer-python==1.0.2
+oracledb==26.2.0
+pymssql==2.4.8
