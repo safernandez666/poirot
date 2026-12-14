@@ -57,7 +57,6 @@ build/
 # Node
 node_modules/
 .next/
-package-lock.json
 
 # Temporal
 *.tmp

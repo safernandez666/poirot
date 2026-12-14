@@ -7,7 +7,7 @@ WORKDIR /app
 
 # Install dependencies (paths relative to repo root context)
 COPY dashboard/frontend-next/package*.json ./
-RUN npm install
+RUN npm ci --no-audit --no-fund
 
 # Build static export
 COPY dashboard/frontend-next/ ./
