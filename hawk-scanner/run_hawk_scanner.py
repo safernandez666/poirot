@@ -10,6 +10,7 @@ import re as regex_module
 import argparse
 import threading
 import queue
+import tempfile
 from datetime import datetime
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -155,7 +156,27 @@ def load_expanded_config(input_file="connection.yml"):
     return config
 
 
-def prepare_fingerprint_for_scanner(input_file="fingerprint.yml", output_file="/tmp/fingerprint_compat.yml"):
+def _write_private_yaml(data, prefix):
+    """Dump data to a new 0600 temp file (unpredictable name) and return its path.
+
+    These files can hold source credentials and notification secrets, so they
+    must not be world-readable or live at fixed /tmp paths. Callers delete
+    them with _remove_quietly() once the consumer has read them.
+    """
+    fd, path = tempfile.mkstemp(prefix=prefix, suffix=".yml")  # mode 0600
+    with os.fdopen(fd, 'w') as f:
+        yaml.dump(data, f, default_flow_style=False, allow_unicode=True)
+    return path
+
+
+def _remove_quietly(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def prepare_fingerprint_for_scanner(input_file="fingerprint.yml"):
     """Convierte el fingerprint con metadata a formato compatible con hawk_scanner"""
     with open(input_file, 'r') as f:
         data = yaml.safe_load(f)
@@ -167,43 +188,18 @@ def prepare_fingerprint_for_scanner(input_file="fingerprint.yml", output_file="/
         elif isinstance(config, str):
             compatible_patterns[name] = config
 
-    with open(output_file, 'w') as f:
-        yaml.dump(compatible_patterns, f, default_flow_style=False, allow_unicode=True)
-
-    return output_file
+    return _write_private_yaml(compatible_patterns, "fingerprint_compat_")
 
 
-def prepare_connection_for_scanner(config=None, output_file="/tmp/connection_compat.yml"):
+def prepare_expanded_connection(config=None):
     """
-    Extrae solo las fuentes del config expandido en formato compatible con hawk_scanner.
-    Si config es None, lo carga desde connection.yml.
-    """
-    if config is None:
-        config = load_expanded_config()
-
-    sources = config.get('sources', {})
-    if not sources:
-        sources = {k: v for k, v in config.items() if k not in ('notify', 'scheduler', 'scheduler_jobs')}
-
-    output_data = {'sources': sources}
-    with open(output_file, 'w') as f:
-        yaml.dump(output_data, f, default_flow_style=False, allow_unicode=True)
-
-    return output_file
-
-
-def prepare_expanded_connection(config=None, output_file="/tmp/connection_expanded.yml"):
-    """
-    Write the fully expanded config (with env vars resolved) to a temp file.
+    Write the fully expanded config (with env vars resolved) to a private temp
+    file and return its path; the caller must delete it after reading.
     Used by NotificationManager so it gets actual values, not ${VAR:-default} placeholders.
     """
     if config is None:
         config = load_expanded_config()
-
-    with open(output_file, 'w') as f:
-        yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
-
-    return output_file
+    return _write_private_yaml(config, "connection_expanded_")
 
 
 def get_selected_sources(expanded_config, source_type, selected_dict=None):
@@ -387,15 +383,14 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
                 pass
         coerced_sources[sname] = scfg
 
-    temp_connection = f"/tmp/connection_compat_{source_type}.yml"
-    output_data = {'sources': {source_type: coerced_sources}}
-    with open(temp_connection, 'w') as f:
-        yaml.dump(output_data, f, default_flow_style=False, allow_unicode=True)
-
     if shutil.which("hawk_scanner") is None:
+        _remove_quietly(compat_fingerprint)
         print(f"❌ {source_type}: the hawk_scanner CLI is not installed in this image. "
               f"{source_type} sources need the scanner container (SCANNER_MODE=docker).")
         return False
+
+    temp_connection = _write_private_yaml({'sources': {source_type: coerced_sources}},
+                                          f"connection_compat_{source_type}_")
 
     cmd = [
         "hawk_scanner",
@@ -428,6 +423,9 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
     except Exception as e:
         print(f"❌ Exception in {source_type}: {sanitize(str(e))}")
         return False
+    finally:
+        _remove_quietly(temp_connection)
+        _remove_quietly(compat_fingerprint)
 
 
 def _write_redacted_json(path, data):
@@ -925,7 +923,10 @@ if __name__ == "__main__":
             print(f"{'='*70}")
 
             expanded_conn_file = prepare_expanded_connection(config=expanded_config)
-            notifier = NotificationManager(config_path=expanded_conn_file)
+            try:
+                notifier = NotificationManager(config_path=expanded_conn_file)  # reads it in __init__
+            finally:
+                _remove_quietly(expanded_conn_file)
             notif_results = notifier.send_fast_channels(summary_data, stats, new_alerts)
             for ch, res in notif_results.items():
                 ch_status = res.get('status', 'unknown')

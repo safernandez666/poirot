@@ -14,6 +14,15 @@ from scanner_base import load_patterns, scan_cells, build_finding
 from log_sanitizer import sanitize
 
 
+def _q(name):
+    """SQL Server bracket identifier (']' doubled).
+
+    Table/column names come from the catalog, not from user input, but a name
+    containing the quote character must not break out of the identifier.
+    """
+    return '[' + str(name).replace(']', ']]') + ']'
+
+
 def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None) -> list:
     """
     Scan a SQL Server database for sensitive data patterns.
@@ -87,11 +96,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             where_params = ()
 
             if checkpoint and identity_col and checkpoint.get('last_max_id') is not None:
-                where_clause = f'WHERE [{identity_col}] > %s'
+                where_clause = f'WHERE {_q(identity_col)} > %s'
                 where_params = (checkpoint['last_max_id'],)
                 incremental_mode = 'identity'
             elif checkpoint and ts_col and checkpoint.get('last_scan_timestamp'):
-                where_clause = f'WHERE [{ts_col}] > %s'
+                where_clause = f'WHERE {_q(ts_col)} > %s'
                 where_params = (checkpoint['last_scan_timestamp'],)
                 incremental_mode = 'timestamp'
 
@@ -103,12 +112,12 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 'timestamp': datetime.now().isoformat(),
             })
 
-            quoted_cols = ', '.join(f'[{c}]' for c in columns)
+            quoted_cols = ', '.join(f'{_q(c)}' for c in columns)
             # Include identity column in SELECT for tracking
             select_cols = quoted_cols
             id_offset = -1
             if identity_col and identity_col not in columns:
-                select_cols = f'[{identity_col}], {quoted_cols}'
+                select_cols = f'{_q(identity_col)}, {quoted_cols}'
                 id_offset = 0  # identity is first, data starts at 1
             elif identity_col and identity_col in columns:
                 id_offset = columns.index(identity_col)
@@ -116,16 +125,16 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             try:
                 if where_clause:
                     if limit_rows > 0:
-                        query = f"SELECT TOP {int(limit_rows)} {select_cols} FROM [{schema}].[{table}] {where_clause}"
+                        query = f"SELECT TOP {int(limit_rows)} {select_cols} FROM {_q(schema)}.{_q(table)} {where_clause}"
                         tcursor.execute(query, where_params)
                     else:
-                        query = f"SELECT {select_cols} FROM [{schema}].[{table}] {where_clause}"
+                        query = f"SELECT {select_cols} FROM {_q(schema)}.{_q(table)} {where_clause}"
                         tcursor.execute(query, where_params)
                 else:
                     if limit_rows > 0:
-                        tcursor.execute(f"SELECT TOP {int(limit_rows)} {select_cols} FROM [{schema}].[{table}]")
+                        tcursor.execute(f"SELECT TOP {int(limit_rows)} {select_cols} FROM {_q(schema)}.{_q(table)}")  # identifiers escaped by _q()  # nosec B608
                     else:
-                        tcursor.execute(f"SELECT {select_cols} FROM [{schema}].[{table}]")
+                        tcursor.execute(f"SELECT {select_cols} FROM {_q(schema)}.{_q(table)}")  # identifiers escaped by _q()  # nosec B608
             except Exception as tbl_err:
                 print(f"  [mssql]   Skip {table_key}: {tbl_err}")
                 return table_findings

@@ -158,10 +158,9 @@ class AlertManager:
             # Pre-fetch all existing alerts for the batch in one query
             hashes = [self._generate_hash(f) for f in findings]
             placeholders = ','.join('?' * len(hashes))
-            c.execute(f'''
-                SELECT alert_hash, id, count, thehive_status, reopen_count, status
-                FROM alerts WHERE alert_hash IN ({placeholders})
-            ''', hashes)
+            query = ('SELECT alert_hash, id, count, thehive_status, reopen_count, status '
+                     f'FROM alerts WHERE alert_hash IN ({placeholders})')  # only ? placeholders  # nosec B608
+            c.execute(query, hashes)
             existing_map = {}
             for row in c.fetchall():
                 existing_map[row[0]] = {

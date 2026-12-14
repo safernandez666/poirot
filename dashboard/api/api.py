@@ -3743,8 +3743,8 @@ try:
 except ImportError:
     OPENPYXL_AVAILABLE = False
 
-REPORTS_DIR = '/tmp/poirot_reports'
-os.makedirs(REPORTS_DIR, exist_ok=True)
+REPORTS_DIR = '/tmp/poirot_reports'  # container-private dir, created 0700 below  # nosec B108
+os.makedirs(REPORTS_DIR, mode=0o700, exist_ok=True)
 
 REPORT_TITLES = {
     'executive':  'Executive Summary',
@@ -3777,7 +3777,7 @@ def _get_alerts_for_report(date_range, filters):
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     rows = conn.execute(
-        f"SELECT * FROM alerts WHERE {where} ORDER BY CASE severity WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 ELSE 4 END, last_seen DESC LIMIT 10000",
+        f"SELECT * FROM alerts WHERE {where} ORDER BY CASE severity WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 ELSE 4 END, last_seen DESC LIMIT 10000",  # WHERE built from fixed strings and ? placeholders  # nosec B608
         params
     ).fetchall()
     conn.close()
@@ -4416,7 +4416,7 @@ if __name__ == '__main__':
     debug_mode = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'
 
     if debug_mode:
-        app.run(host='0.0.0.0', port=5000, debug=True)
+        app.run(host='0.0.0.0', port=5000, debug=True)  # opt-in FLASK_DEBUG=true only; binds inside the container  # nosec B201 B104
     else:
         # Gunicorn se encargará en producción
-        app.run(host='0.0.0.0', port=5000, debug=False)
+        app.run(host='0.0.0.0', port=5000, debug=False)  # container listens on all interfaces behind nginx  # nosec B104

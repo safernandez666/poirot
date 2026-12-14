@@ -194,7 +194,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                             max_offset = msg.offset
 
                         # Deduplicate: skip messages with identical content
-                        msg_hash = hashlib.md5(msg.value).hexdigest()
+                        msg_hash = hashlib.md5(msg.value, usedforsecurity=False).hexdigest()  # dedup key, not security
                         if msg_hash in seen_hashes:
                             continue
                         seen_hashes.add(msg_hash)

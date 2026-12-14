@@ -14,6 +14,15 @@ from scanner_base import load_patterns, scan_cells, build_finding
 from log_sanitizer import sanitize
 
 
+def _q(name):
+    """MySQL quoted identifier (backticks doubled).
+
+    Table/column names come from the catalog, not from user input, but a name
+    containing the quote character must not break out of the identifier.
+    """
+    return '`' + str(name).replace('`', '``') + '`'
+
+
 def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None) -> list:
     """
     Scan a MySQL / MariaDB database for sensitive data patterns.
@@ -111,11 +120,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             where_clause = ''
 
             if checkpoint and pk_col and checkpoint.get('last_max_id') is not None:
-                where_clause = f'WHERE `{pk_col}` > %s'
+                where_clause = f'WHERE {_q(pk_col)} > %s'
                 where_params = (checkpoint['last_max_id'],)
                 incremental_mode = 'pk'
             elif checkpoint and ts_col and checkpoint.get('last_scan_timestamp'):
-                where_clause = f'WHERE `{ts_col}` > %s'
+                where_clause = f'WHERE {_q(ts_col)} > %s'
                 where_params = (checkpoint['last_scan_timestamp'],)
                 incremental_mode = 'timestamp'
             else:
@@ -129,11 +138,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 'timestamp': datetime.now().isoformat(),
             })
 
-            quoted_cols = ', '.join(f'`{c}`' for c in columns)
+            quoted_cols = ', '.join(f'{_q(c)}' for c in columns)
             # Include PK column in SELECT for tracking max_id
             select_cols = quoted_cols
             if pk_col and pk_col not in columns:
-                select_cols = f'`{pk_col}`, {quoted_cols}'
+                select_cols = f'{_q(pk_col)}, {quoted_cols}'
                 pk_offset = 1  # PK is first column
             elif pk_col and pk_col in columns:
                 pk_offset = 0  # PK is already in columns
@@ -143,16 +152,16 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             try:
                 if where_clause:
                     if limit_rows > 0:
-                        query = f"SELECT {select_cols} FROM `{table}` {where_clause} LIMIT %s"
+                        query = f"SELECT {select_cols} FROM {_q(table)} {where_clause} LIMIT %s"
                         tcursor.execute(query, where_params + (limit_rows,))
                     else:
-                        query = f"SELECT {select_cols} FROM `{table}` {where_clause}"
+                        query = f"SELECT {select_cols} FROM {_q(table)} {where_clause}"
                         tcursor.execute(query, where_params)
                 else:
                     if limit_rows > 0:
-                        tcursor.execute(f"SELECT {select_cols} FROM `{table}` LIMIT %s", (limit_rows,))
+                        tcursor.execute(f"SELECT {select_cols} FROM {_q(table)} LIMIT %s", (limit_rows,))  # identifiers escaped by _q(), values bound  # nosec B608
                     else:
-                        tcursor.execute(f"SELECT {select_cols} FROM `{table}`")
+                        tcursor.execute(f"SELECT {select_cols} FROM {_q(table)}")  # identifiers escaped by _q()  # nosec B608
             except Exception as tbl_err:
                 print(f"  [mysql]   Skip {table}: {tbl_err}")
                 return table_findings

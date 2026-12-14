@@ -15,6 +15,15 @@ from scanner_base import load_patterns, scan_cells, build_finding
 from log_sanitizer import sanitize
 
 
+def _q(name):
+    """Oracle quoted identifier (double quotes doubled).
+
+    Table/column names come from the catalog, not from user input, but a name
+    containing the quote character must not break out of the identifier.
+    """
+    return '"' + str(name).replace('"', '""') + '"'
+
+
 def execute(config, fingerprint_path, output_file=None, source_name=None, event_callback=None) -> list:
     """
     Scan an Oracle database for sensitive data patterns.
@@ -173,11 +182,11 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             where_bind = {}
 
             if checkpoint and pk_col and checkpoint.get('last_max_id') is not None:
-                where_clause = f'WHERE "{pk_col}" > :last_id'
+                where_clause = f'WHERE {_q(pk_col)} > :last_id'
                 where_bind = {'last_id': checkpoint['last_max_id']}
                 incremental_mode = 'pk'
             elif checkpoint and ts_col and checkpoint.get('last_scan_timestamp'):
-                where_clause = f"WHERE \"{ts_col}\" > TO_TIMESTAMP(:last_ts, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF')"
+                where_clause = f"WHERE {_q(ts_col)} > TO_TIMESTAMP(:last_ts, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF')"
                 where_bind = {'last_ts': checkpoint['last_scan_timestamp']}
                 incremental_mode = 'timestamp'
 
@@ -192,23 +201,23 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             select_cols = []
             for col in columns:
                 if col_types.get(col) in ('CLOB', 'NCLOB'):
-                    select_cols.append(f'DBMS_LOB.SUBSTR("{col}", 4000, 1)')
+                    select_cols.append(f'DBMS_LOB.SUBSTR({_q(col)}, 4000, 1)')
                 else:
-                    select_cols.append(f'"{col}"')
+                    select_cols.append(f'{_q(col)}')
 
             # Include PK column for tracking max_id
             pk_in_select = False
             if pk_col and pk_col not in columns:
-                select_cols.insert(0, f'"{pk_col}"')
+                select_cols.insert(0, f'{_q(pk_col)}')
                 pk_in_select = True
 
             tconn = oracledb.connect(**conn_kwargs)
             tcursor = tconn.cursor()
             try:
                 if limit_rows > 0:
-                    query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}" {where_clause} FETCH FIRST {limit_rows} ROWS ONLY'
+                    query = f'SELECT {", ".join(select_cols)} FROM {_q(schema)}.{_q(table)} {where_clause} FETCH FIRST {limit_rows} ROWS ONLY'
                 else:
-                    query = f'SELECT {", ".join(select_cols)} FROM "{schema}"."{table}" {where_clause}'
+                    query = f'SELECT {", ".join(select_cols)} FROM {_q(schema)}.{_q(table)} {where_clause}'
                 tcursor.execute(query, **where_bind) if where_bind else tcursor.execute(query)
                 tcursor.arraysize = batch_size
             except Exception as tbl_err:

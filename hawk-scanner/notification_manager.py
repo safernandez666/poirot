@@ -10,7 +10,8 @@ import os
 from datetime import datetime
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from urllib.request import Request, urlopen
+from urllib.request import Request
+from safe_http import safe_urlopen
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
@@ -802,7 +803,7 @@ RECOMMENDATIONS:
 
         payload = json.dumps({"blocks": blocks}).encode('utf-8')
         req = Request(cfg['webhook_url'], data=payload, headers={'Content-Type': 'application/json'})
-        urlopen(req, timeout=10)
+        safe_urlopen(req, timeout=10)
 
     def _send_teams(self, cfg, text, summary):
         by_sev = summary.get('by_severity', {})
@@ -877,7 +878,7 @@ RECOMMENDATIONS:
 
         payload = json.dumps(card).encode('utf-8')
         req = Request(cfg['webhook_url'], data=payload, headers={'Content-Type': 'application/json'})
-        urlopen(req, timeout=10)
+        safe_urlopen(req, timeout=10)
 
     def _get_ollama_analysis_for_teams(self, summary):
         """Get AI analysis formatted for Teams (similar to Slack)."""
@@ -916,7 +917,7 @@ RECOMMENDATIONS:
         req = Request(url, data=payload, method=method)
         for k, v in headers.items():
             req.add_header(k, v)
-        urlopen(req, timeout=10)
+        safe_urlopen(req, timeout=10)
 
     def _send_pagerduty(self, cfg, summary, new_alerts):
         """Create a PagerDuty incident via Events API v2."""
@@ -974,7 +975,7 @@ RECOMMENDATIONS:
             data=data,
             headers={'Content-Type': 'application/json'},
         )
-        resp = urlopen(req, timeout=10)
+        resp = safe_urlopen(req, timeout=10)
         result = json.loads(resp.read().decode('utf-8'))
         print(f"[pagerduty] Incident created: {result.get('dedup_key', 'unknown')}")
 

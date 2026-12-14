@@ -11,6 +11,7 @@ import os
 import re
 import urllib.request
 import urllib.error
+from safe_http import safe_urlopen
 
 AI_TIMEOUT = 30  # seconds per single-finding call (legacy fallback)
 AI_BATCH_TIMEOUT = 60  # seconds per batch call
@@ -130,7 +131,7 @@ def is_available(cfg=None):
         return False
     try:
         req = urllib.request.Request(f"{cfg['url']}/api/tags", method='GET')
-        resp = urllib.request.urlopen(req, timeout=5)
+        resp = safe_urlopen(req, timeout=5)
         return resp.status == 200
     except Exception:
         return False
@@ -181,7 +182,7 @@ Consider:
             headers={'Content-Type': 'application/json'},
             method='POST',
         )
-        resp = urllib.request.urlopen(req, timeout=AI_TIMEOUT)
+        resp = safe_urlopen(req, timeout=AI_TIMEOUT)
         result = json.loads(resp.read().decode('utf-8'))
         response_text = result.get('response', '').strip()
 
@@ -287,7 +288,7 @@ Consider for each:
             headers={'Content-Type': 'application/json'},
             method='POST',
         )
-        resp = urllib.request.urlopen(req, timeout=AI_BATCH_TIMEOUT)
+        resp = safe_urlopen(req, timeout=AI_BATCH_TIMEOUT)
         result = json.loads(resp.read().decode('utf-8'))
         response_text = result.get('response', '').strip()
 
