@@ -10,7 +10,7 @@ import json
 import os
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from scanner_base import load_patterns, scan_text, build_finding
+from scanner_base import load_patterns, scan_cells, build_finding
 from log_sanitizer import sanitize
 
 
@@ -139,6 +139,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 if not rows:
                     break
                 rows_scanned += len(rows)
+                batch_cells = []
                 for row in rows:
                     # Track max identity value
                     if identity_col and id_offset == 0:
@@ -154,22 +155,20 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                     else:
                         data_row = row
 
-                    for col_name, value in zip(columns, data_row):
-                        if value is None:
-                            continue
-                        text = str(value)
-                        hits = scan_text(text, patterns, context={'column_name': col_name})
-                        for hit in hits:
-                            location = f'{database}.{schema}.{table}.{col_name}'
-                            table_findings.append(build_finding(
-                                'mssql', hit,
-                                source_name=source_name,
-                                database=database,
-                                schema=schema,
-                                table=table,
-                                column=col_name,
-                                location=location,
-                            ))
+                    batch_cells.extend(zip(columns, data_row))
+                # Scan the whole batch at once (multi-core for large batches)
+                for col_name, hits in scan_cells(batch_cells, patterns, fingerprint_path):
+                    for hit in hits:
+                        location = f'{database}.{schema}.{table}.{col_name}'
+                        table_findings.append(build_finding(
+                            'mssql', hit,
+                            source_name=source_name,
+                            database=database,
+                            schema=schema,
+                            table=table,
+                            column=col_name,
+                            location=location,
+                        ))
 
             _emit({
                 'type': 'scan_progress',

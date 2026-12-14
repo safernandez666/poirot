@@ -16,7 +16,7 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import boto3
 from botocore.config import Config
-from scanner_base import load_patterns, scan_text, build_finding
+from scanner_base import load_patterns, scan_batch, build_finding
 from log_sanitizer import sanitize
 
 
@@ -141,7 +141,8 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             })
             with open(tmp_path, 'r', errors='replace') as f:
                 text = f.read()
-            hits = scan_text(text, patterns, context={'file_path': key})
+            # Regex work runs in the worker pool; this thread keeps downloading
+            hits = scan_batch([(text, {'file_path': key})], patterns, fingerprint_path)[0]
             file_findings = []
             for hit in hits:
                 file_findings.append(build_finding(

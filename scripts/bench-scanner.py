@@ -46,7 +46,11 @@ def main():
     ap.add_argument("--cols", type=int, default=10)
     ap.add_argument("--blob-mb", type=float, default=5)
     ap.add_argument("--repeat", type=int, default=3, help="best of N runs")
+    ap.add_argument("--concurrent", action="store_true",
+                    help="simulate the scanners: 4 tables / 8 files scanned from threads via the worker pool")
     args = ap.parse_args()
+    if args.concurrent:
+        return concurrent_bench(args)
 
     patterns = scanner_base.load_patterns(os.path.join(ROOT, "hawk-scanner", "fingerprint.yml"))
     rnd = random.Random(1)
@@ -80,6 +84,42 @@ def main():
             hits = fn()
             best = min(best, time.perf_counter() - t)
         print(f"{label:10} {best:7.3f}s  {amount / best:12,.1f} {unit}  ({hits} hits)")
+
+
+def concurrent_bench(args):
+    """Tables and files scanned from I/O threads, as mysql_scanner / s3_scanner do."""
+    from concurrent.futures import ThreadPoolExecutor
+    fp = os.path.join(ROOT, "hawk-scanner", "fingerprint.yml")
+    patterns = scanner_base.load_patterns(fp)
+    rnd = random.Random(2)
+    cols = [f"c{i}" for i in range(args.cols)]
+    tables = [[[make_cell(rnd) for _ in cols] for _ in range(args.rows)] for _ in range(4)]
+    files = [" ".join(make_cell(rnd) for _ in range(120_000)) for _ in range(8)]
+    scanner_base.start_scan_pool()
+    print(f"worker processes: {scanner_base.SCAN_PROCESSES if scanner_base._pool else 'none (in-process)'}")
+
+    def scan_table(rows):
+        n = 0
+        for i in range(0, len(rows), 1000):  # fetchmany(1000)
+            batch = [cell for row in rows[i:i + 1000] for cell in zip(cols, row)]
+            n += len(scanner_base.scan_cells(batch, patterns, fp))
+        return n
+
+    def scan_file(text):
+        return len(scanner_base.scan_batch([(text, {"file_path": "f"})], patterns, fp)[0])
+
+    for label, fn, work, unit, amount in (
+        ("4 tables", scan_table, tables, "cells/s", 4 * args.rows * args.cols),
+        ("8 files", scan_file, files, "MB/s", sum(map(len, files)) / 1e6),
+    ):
+        best = float("inf")
+        for _ in range(args.repeat):
+            t = time.perf_counter()
+            with ThreadPoolExecutor(max_workers=len(work)) as ex:
+                list(ex.map(fn, work))
+            best = min(best, time.perf_counter() - t)
+        print(f"{label:10} {best:7.3f}s  {amount / best:12,.1f} {unit}")
+    scanner_base.shutdown_scan_pool()
 
 
 if __name__ == "__main__":

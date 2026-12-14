@@ -12,6 +12,7 @@ once per fingerprint file, shared across all scanners in a scan run.
 import json
 import os
 import re
+import sys
 import threading
 import yaml
 from safe_regex import safe_findall, find_matches
@@ -201,7 +202,7 @@ def _required_literal(regex):
 def _combinable(regex):
     """Rewrite a pattern so it can be an alternative of a combined regex, or None."""
     try:
-        parsed = _sre_parse.parse(regex)
+        _sre_parse.parse(regex)  # must be valid on its own
     except Exception:
         return None
     if '(?P=' in regex or re.search(r'\\[1-9]', regex):
@@ -315,6 +316,124 @@ def scan_text(text, patterns, context=None, early_exit=False):
         if early_exit:
             return hits
     return hits
+
+
+# ── Multi-core scanning ──────────────────────────────────────────────────────
+# Python's re engine holds the GIL, so the scanners' I/O threads never ran
+# regex work in parallel. Large batches of text are sent to a process pool;
+# I/O stays in threads. Workers load the patterns from the fingerprint file
+# themselves (cached per process), so only text and results cross processes.
+
+def _default_scan_processes():
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    return min(cpus, 8)
+
+
+SCAN_PROCESSES = int(os.environ.get('SCAN_PROCESSES', _default_scan_processes()))
+POOL_MIN_CHARS = 32_768     # smaller batches are cheaper to scan in-process
+POOL_CHUNK_CHARS = 65_536   # target text volume per task sent to a worker
+
+_pool = None
+_pool_lock = threading.Lock()
+_pool_broken = False
+
+
+def _make_pool():
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    # fork is fast and inherits loaded modules; start_scan_pool() is called
+    # before the scanner starts threads so workers fork from a single thread.
+    ctx = multiprocessing.get_context('fork' if sys.platform.startswith('linux') else None)
+    return ProcessPoolExecutor(max_workers=SCAN_PROCESSES, mp_context=ctx)
+
+
+def _noop():
+    return os.getpid()
+
+
+def start_scan_pool():
+    """Create and warm up the worker pool. Call from the main thread, early."""
+    global _pool
+    if SCAN_PROCESSES <= 1 or _pool_broken:
+        return None
+    with _pool_lock:
+        if _pool is None:
+            _pool = _make_pool()
+            # Forces the workers to start now (before other threads exist)
+            for f in [_pool.submit(_noop) for _ in range(SCAN_PROCESSES)]:
+                f.result()
+    return _pool
+
+
+def shutdown_scan_pool():
+    global _pool
+    with _pool_lock:
+        if _pool is not None:
+            _pool.shutdown(wait=True, cancel_futures=True)
+            _pool = None
+
+
+def _scan_chunk(fingerprint_path, items):
+    patterns = load_patterns(fingerprint_path)
+    return [scan_text(text, patterns, context=ctx) for text, ctx in items]
+
+
+def _chunks(items):
+    chunk, size = [], 0
+    for item in items:
+        chunk.append(item)
+        size += len(item[0])
+        if size >= POOL_CHUNK_CHARS:
+            yield chunk
+            chunk, size = [], 0
+    if chunk:
+        yield chunk
+
+
+def scan_batch(items, patterns, fingerprint_path=None):
+    """
+    Scan many (text, context) items. Returns one hits list per item, in order.
+
+    Batches with at least POOL_MIN_CHARS of text are split across the worker
+    pool when one is available (fingerprint_path is required so workers can
+    load the same patterns); otherwise items are scanned in-process.
+    """
+    global _pool_broken
+    pool = None
+    if fingerprint_path and SCAN_PROCESSES > 1 and not _pool_broken:
+        if sum(len(t) for t, _ in items) >= POOL_MIN_CHARS:
+            try:
+                pool = _pool or start_scan_pool()
+            except Exception as e:
+                print(f"  [scan] cannot start worker pool ({type(e).__name__}); scanning in-process")
+                _pool_broken = True
+    if pool is None:
+        return [scan_text(text, patterns, context=ctx) for text, ctx in items]
+    try:
+        futures = [pool.submit(_scan_chunk, fingerprint_path, chunk) for chunk in _chunks(items)]
+        results = [hits for f in futures for hits in f.result()]
+    except Exception as e:  # BrokenProcessPool, pickling errors...: degrade, don't fail the scan
+        print(f"  [scan] worker pool unavailable ({type(e).__name__}); scanning in-process")
+        _pool_broken = True
+        return [scan_text(text, patterns, context=ctx) for text, ctx in items]
+    # Hit counts are kept by the parent process (used for pattern ranking)
+    for hits in results:
+        for hit in hits:
+            _record_hit(hit['pattern_name'])
+    return results
+
+
+def scan_cells(cells, patterns, fingerprint_path=None):
+    """
+    Scan DB cells given as (column_name, value) pairs; None values are skipped.
+    Returns [(column_name, hits), ...] for cells with at least one hit.
+    """
+    cells = [(col, str(value)) for col, value in cells if value is not None]
+    results = scan_batch([(text, {'column_name': col}) for col, text in cells], patterns, fingerprint_path)
+    return [(col, hits) for (col, _), hits in zip(cells, results) if hits]
 
 
 def build_finding(data_source, hit, source_name=None, **location_fields):

@@ -637,8 +637,14 @@ if __name__ == "__main__":
     latest_output = f"{RESULTS_DIR}/latest.json"
 
     # Pre-warm: load pattern hit counts from previous scans for ranking
-    from scanner_base import load_hit_counts, save_hit_counts
+    from scanner_base import load_hit_counts, save_hit_counts, start_scan_pool, shutdown_scan_pool
     load_hit_counts()
+    # Start regex worker processes now, while this process is single-threaded
+    # (workers are forked; forking after threads start is unsafe).
+    try:
+        start_scan_pool()
+    except Exception as e:
+        print(f"⚠️  Scan worker pool unavailable, scanning in-process: {e}")
 
     # Load and expand config (env vars + dynamic sources from SOURCE_* env vars)
     expanded_config = load_expanded_config()
@@ -950,6 +956,7 @@ if __name__ == "__main__":
             save_hit_counts()
         except Exception:
             pass
+        shutdown_scan_pool()
 
         # 8. DONE — emitted last so the UI marks completion after TheHive finishes
         final_status = "stopped" if stopped_by_user else "completed"
