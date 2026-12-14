@@ -1,0 +1,13 @@
+boto3
+pymysql>=1.1.1
+pandas
+pyyaml>=6.0.1
+requests
+tqdm
+termcolor
+hawk_scanner
+pydrive2
+kafka-python>=2.0.0
+aws-msk-iam-sasl-signer-python
+oracledb>=1.4.0
+pymssql>=2.2.0

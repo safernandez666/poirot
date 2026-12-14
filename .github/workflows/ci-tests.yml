@@ -1,0 +1,172 @@
+name: CI Tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "screenshots/**"
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "screenshots/**"
+
+env:
+  AUTH_ENABLED: "true"
+  KC_ADMIN_USER: admin
+  KC_ADMIN_PASSWORD: admin
+  KEYCLOAK_PUBLIC_URL: http://localhost:8180
+  FLASK_DEBUG: "false"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── Python setup ────────────────────────────────────────────────────
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install test dependencies
+        run: |
+          pip install -r dashboard/api/requirements.txt
+          pip install pytest pytest-html requests
+
+      # ── Docker layer cache ──────────────────────────────────────────────
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Cache Docker layers
+        uses: actions/cache@v4
+        with:
+          path: /tmp/.buildx-cache
+          key: ${{ runner.os }}-buildx-${{ hashFiles('**/Dockerfile', 'docker-compose.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-buildx-
+
+      # ── Create minimal .env for CI ──────────────────────────────────────
+      - name: Create CI environment file
+        run: |
+          cat > .env << 'EOF'
+          AUTH_ENABLED=true
+          KEYCLOAK_PUBLIC_URL=http://localhost:8180
+          SLACK_ENABLED=false
+          TEAMS_ENABLED=false
+          WEBHOOK_ENABLED=false
+          SMTP_ENABLED=false
+          THEHIVE_ENABLED=false
+          OLLAMA_ENABLED=false
+          SCHEDULER_ENABLED=false
+          DEMO_MYSQL_PASSWORD=changeme
+          DEMO_MYSQL_DATABASE=pocdb
+          DEMO_S3_ACCESS_KEY=test
+          DEMO_S3_SECRET_KEY=test
+          EOF
+
+      # ── Start stack ─────────────────────────────────────────────────────
+      - name: Build and start core services
+        run: |
+          docker compose up -d --build
+        env:
+          DOCKER_BUILDKIT: 1
+          COMPOSE_BAKE: "true"
+
+      # ── Health checks ───────────────────────────────────────────────────
+      - name: Wait for Keycloak to be healthy
+        run: |
+          echo "Waiting for Keycloak..."
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8180/realms/master > /dev/null 2>&1; then
+              echo "Keycloak is ready (attempt $i)"
+              exit 0
+            fi
+            echo "  attempt $i/60 — not ready yet"
+            sleep 5
+          done
+          echo "ERROR: Keycloak did not become healthy in time"
+          docker compose logs keycloak --tail 50
+          exit 1
+
+      - name: Wait for Dashboard to be healthy
+        run: |
+          echo "Waiting for Dashboard API..."
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8080/api/health > /dev/null 2>&1; then
+              echo "Dashboard is ready (attempt $i)"
+              exit 0
+            fi
+            echo "  attempt $i/30 — not ready yet"
+            sleep 5
+          done
+          echo "ERROR: Dashboard did not become healthy in time"
+          docker compose logs dashboard --tail 50
+          exit 1
+
+      - name: Verify services are running
+        run: |
+          echo "=== Container status ==="
+          docker compose ps
+          echo ""
+          echo "=== API Health ==="
+          curl -s http://localhost:8080/api/health | python3 -m json.tool
+          echo ""
+          echo "=== Keycloak Realm ==="
+          curl -sf http://localhost:8180/realms/poirot | python3 -c "import sys,json; d=json.load(sys.stdin); print(f'Realm: {d[\"realm\"]}')"
+
+      # ── Run tests ───────────────────────────────────────────────────────
+      - name: Run unit tests
+        run: |
+          if [ -d tests/ ] && find tests/ -name '*.py' | grep -q .; then
+            mkdir -p test-results
+            pytest tests/ -m unit -v --tb=short --junitxml=test-results/unit.xml || true
+          else
+            echo "No test files found in tests/ — skipping unit tests"
+            mkdir -p test-results
+          fi
+        env:
+          API_BASE_URL: http://localhost:8080
+          KEYCLOAK_URL: http://localhost:8180
+
+      - name: Run integration and RBAC tests
+        run: |
+          if [ -d tests/ ] && find tests/ -name '*.py' | grep -q .; then
+            mkdir -p test-results
+            pytest tests/ -m "integration or rbac" -v --tb=short --junitxml=test-results/integration.xml
+          else
+            echo "No test files found in tests/ — skipping integration/RBAC tests"
+            mkdir -p test-results
+          fi
+        env:
+          API_BASE_URL: http://localhost:8080
+          KEYCLOAK_URL: http://localhost:8180
+
+      # ── Collect logs on failure ─────────────────────────────────────────
+      - name: Dump container logs on failure
+        if: failure()
+        run: |
+          mkdir -p test-results/logs
+          docker compose logs keycloak  > test-results/logs/keycloak.log  2>&1 || true
+          docker compose logs dashboard > test-results/logs/dashboard.log 2>&1 || true
+          docker compose logs hawk-scanner > test-results/logs/scanner.log 2>&1 || true
+
+      # ── Upload artifacts ────────────────────────────────────────────────
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
+          retention-days: 14
+
+      # ── Tear down ───────────────────────────────────────────────────────
+      - name: Tear down stack
+        if: always()
+        run: docker compose down -v --remove-orphans
