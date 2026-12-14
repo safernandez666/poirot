@@ -220,7 +220,12 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     try:
         print(f"  [mysql] Connecting to {host}:{port}/{database}...")
         conn = pymysql.connect(**conn_kwargs)
-        cursor = conn.cursor()
+        # Metadata queries return a handful of rows: use a buffered cursor.
+        # With the connection's SSCursor, fetchone() in the PK/timestamp
+        # lookups left the unbuffered result unread, so the next query
+        # emitted "Previous unbuffered result was left incomplete".
+        # Table data (_scan_table) keeps streaming through SSCursor.
+        cursor = conn.cursor(pymysql.cursors.Cursor)
         _emit({
             'type': 'scan_progress',
             'source': f'mysql:{src_label}',
