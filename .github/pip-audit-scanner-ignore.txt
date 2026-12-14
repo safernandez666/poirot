@@ -1,0 +1,30 @@
+# pip-audit exceptions for the SCANNER image (requirements.txt) only.
+# One advisory ID per line; everything after '#' is the justification.
+# Each entry is blocked upstream: the fixed version cannot be installed
+# without breaking a dependency's declared constraints. Re-check when the
+# blocking package releases (Dependabot opens the PRs); delete the lines
+# as soon as the fix becomes installable.
+#
+# pymongo 4.6.3 is pinned exactly by hawk_scanner 0.3.40 (latest release).
+# Poirot does not scan MongoDB through it by default; the advisories need
+# attacker-controlled connection strings, KMS endpoints, GridFS IDs or BSON.
+PYSEC-2026-4294   # pymongo GridFS ID match (fix 4.18.1) - blocked by hawk_scanner pin
+PYSEC-2026-4295   # pymongo KMS endpoint .sock (fix 4.18.2) - blocked by hawk_scanner pin
+PYSEC-2026-4296   # pymongo BSON encode overflow (fix 4.18.2) - blocked by hawk_scanner pin
+PYSEC-2026-4297   # pymongo connection string host parsing (fix 4.18.2) - blocked by hawk_scanner pin
+CVE-2026-106435   # pymongo BSON regex over-read (fix 4.18.3) - blocked by hawk_scanner pin
+#
+# cryptography <44 and pyOpenSSL <=24.2.1 are required by PyDrive2 1.21.3
+# (latest release, used by hawk_scanner for Google Drive).
+PYSEC-2026-1284     # cryptography bundled OpenSSL (fix 44.0.1) - blocked by PyDrive2 cap
+GHSA-537c-gmf6-5ccf # cryptography bundled OpenSSL (fix 48.0.1) - blocked by PyDrive2 cap
+PYSEC-2026-2141     # cryptography EC public key validation (fix 46.0.5) - blocked by PyDrive2 cap
+PYSEC-2026-35       # cryptography X.509 name constraints (fix 46.0.6) - blocked by PyDrive2 cap
+PYSEC-2026-3553     # cryptography X.509 chain building DoS (fix 49.0.0) - blocked by PyDrive2 cap
+PYSEC-2026-3554     # cryptography X.509 wildcard constraints (fix 49.0.0) - blocked by PyDrive2 cap
+PYSEC-2026-2268     # pyOpenSSL SNI callback exception (fix 26.0.0) - callback unused; PyDrive2 cap
+PYSEC-2026-2269     # pyOpenSSL DTLS cookie callback (fix 26.0.0) - callback unused; PyDrive2 cap
+#
+# PyPDF2 is abandoned (3.0.1 is the last release; the fix lives in its
+# successor 'pypdf'). Only hawk_scanner's file parsing uses it, not Poirot code.
+PYSEC-2026-1835     # PyPDF2 infinite loop on crafted PDF (CVE-2023-36464)
