@@ -50,6 +50,7 @@ _SHARED_MODULES_DIR = _add_shared_modules_path()
 
 from safe_regex import sandboxed_finditer, validate_regex
 from secret_masking import mask_secrets, merge_secrets, contains_mask
+from db_schema import ensure_alerts_schema
 import os
 
 # Load .env file if it exists
@@ -367,30 +368,8 @@ def _init_db_tables():
         os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
         conn = sqlite3.connect(DB_PATH, timeout=30)
         conn.execute('PRAGMA journal_mode=WAL')
-        # alerts table (matches alert_manager.py schema)
-        conn.execute('''
-            CREATE TABLE IF NOT EXISTS alerts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                alert_hash TEXT UNIQUE NOT NULL,
-                pattern_name TEXT NOT NULL,
-                data_source TEXT NOT NULL,
-                location TEXT NOT NULL,
-                severity TEXT NOT NULL,
-                status TEXT DEFAULT 'NEW',
-                first_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                last_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                count INTEGER DEFAULT 1,
-                notes TEXT,
-                thehive_case_id TEXT,
-                thehive_status TEXT,
-                reopen_count INTEGER DEFAULT 0,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        conn.execute('CREATE INDEX IF NOT EXISTS idx_alert_hash ON alerts(alert_hash)')
-        conn.execute('CREATE INDEX IF NOT EXISTS idx_severity ON alerts(severity)')
-        conn.execute('CREATE INDEX IF NOT EXISTS idx_status ON alerts(status)')
-        conn.execute('CREATE INDEX IF NOT EXISTS idx_thehive_case ON alerts(thehive_case_id)')
+        # alerts table: single definition shared with the scanner
+        ensure_alerts_schema(conn)
         # scan_runs table
         conn.execute('''
             CREATE TABLE IF NOT EXISTS scan_runs (

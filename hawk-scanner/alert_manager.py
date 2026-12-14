@@ -2,6 +2,7 @@
 """Sistema de tracking y deduplicación de alertas"""
 
 import sqlite3
+from db_schema import ensure_alerts_schema
 import hashlib
 import json
 from datetime import datetime
@@ -21,44 +22,7 @@ class AlertManager:
     def _init_db(self):
         """Inicializa la base de datos SQLite con schema completo"""
         with self._connect() as conn:
-            c = conn.cursor()
-            c.execute('''
-                CREATE TABLE IF NOT EXISTS alerts (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    alert_hash TEXT UNIQUE NOT NULL,
-                    pattern_name TEXT NOT NULL,
-                    data_source TEXT NOT NULL,
-                    location TEXT NOT NULL,
-                    severity TEXT NOT NULL,
-                    status TEXT DEFAULT 'NEW',
-                    first_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    last_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    count INTEGER DEFAULT 1,
-                    notes TEXT,
-                    thehive_case_id TEXT,
-                    thehive_status TEXT,
-                    reopen_count INTEGER DEFAULT 0,
-                    confidence REAL DEFAULT 0.5,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            ''')
-
-            # Índices para búsquedas rápidas
-            c.execute('CREATE INDEX IF NOT EXISTS idx_alert_hash ON alerts(alert_hash)')
-            c.execute('CREATE INDEX IF NOT EXISTS idx_severity ON alerts(severity)')
-            c.execute('CREATE INDEX IF NOT EXISTS idx_status ON alerts(status)')
-            c.execute('CREATE INDEX IF NOT EXISTS idx_thehive_case ON alerts(thehive_case_id)')
-
-            # Add columns if upgrading from older schema
-            for col_sql in [
-                'ALTER TABLE alerts ADD COLUMN confidence REAL DEFAULT 0.5',
-                'ALTER TABLE alerts ADD COLUMN ai_review TEXT',
-            ]:
-                try:
-                    c.execute(col_sql)
-                except sqlite3.OperationalError:
-                    pass  # column already exists
-
+            ensure_alerts_schema(conn)
             conn.commit()
 
         print(f"✅ Base de datos inicializada: {self.db_path}")
