@@ -215,6 +215,9 @@ def find_matches(compiled, text):
     capture groups: findall() returns the *group* instead of the match, which
     made IBAN undetectable and reported e.g. "RSA" for a private key.
     """
+    if compiled.groups == 0:
+        # findall() already returns full matches and avoids Match objects
+        return [m for m in compiled.findall(text) if m]
     return [m.group(0) for m in compiled.finditer(text) if m.group(0)]
 
 

@@ -140,6 +140,111 @@ def _ranked_pattern_order(patterns):
     return ranked
 
 
+# ── Scan plan: per-pattern-set precomputation ────────────────────────────────
+# Built once per patterns dict instead of on every scan_text() call.
+#
+# * combined: one alternation of all combinable patterns. Most cells contain
+#   nothing sensitive; a single search() rejects them instead of N searches.
+#   search() on an alternation matches iff at least one alternative matches.
+# * literal: a substring every match of the pattern must contain (e.g. "ghp_",
+#   "AKIA", "-----BEGIN"). If it isn't in the text the pattern can't match,
+#   which skips most regex work on large texts (S3 objects).
+# Both are pure optimisations: results are identical to running every pattern.
+
+try:  # Python 3.11+
+    import re._parser as _sre_parse
+    import re._constants as _sre_const
+except ImportError:  # pragma: no cover - older Pythons
+    import sre_parse as _sre_parse
+    import sre_constants as _sre_const
+
+_GLOBAL_FLAGS_RE = re.compile(r'^\(\?([aiLmsux]+)\)')
+_plans = {}
+_plans_lock = threading.Lock()
+
+
+def _required_literal(regex):
+    """Longest literal substring that every match of `regex` must contain, or ''."""
+    try:
+        parsed = _sre_parse.parse(regex)
+    except Exception:
+        return ''
+    if parsed.state.flags & re.IGNORECASE:
+        return ''
+    best = ['']
+
+    def walk(items):
+        run = []
+        for op, av in items:
+            if op is _sre_const.LITERAL:
+                run.append(chr(av))
+                continue
+            if len(run) > len(best[0]):
+                best[0] = ''.join(run)
+            run = []
+            if op is _sre_const.SUBPATTERN:
+                _group, add_flags, _del_flags, sub = av
+                if not add_flags & re.IGNORECASE:
+                    walk(sub)
+            elif op in (_sre_const.MAX_REPEAT, _sre_const.MIN_REPEAT):
+                lo, _hi, sub = av
+                if lo >= 1:
+                    walk(sub)
+            # BRANCH, IN, ANY, AT, ASSERT*, GROUPREF...: not required as literals
+        if len(run) > len(best[0]):
+            best[0] = ''.join(run)
+
+    walk(parsed)
+    return best[0]
+
+
+def _combinable(regex):
+    """Rewrite a pattern so it can be an alternative of a combined regex, or None."""
+    try:
+        parsed = _sre_parse.parse(regex)
+    except Exception:
+        return None
+    if '(?P=' in regex or re.search(r'\\[1-9]', regex):
+        return None  # backreferences would point at the wrong group
+    m = _GLOBAL_FLAGS_RE.match(regex)
+    if m:  # global flags are only allowed at the very start: make them scoped
+        regex = f'(?{m.group(1)}:{regex[m.end():]})'
+    return f'(?:{regex})'
+
+
+def _build_scan_plan(patterns):
+    order = _ranked_pattern_order(patterns)
+    entries = []
+    alternatives = []
+    always = []  # patterns that couldn't join the combined prefilter
+    for name in order:
+        info = patterns[name]
+        compiled = info.get('compiled')
+        entries.append((name, info, compiled, _required_literal(info['regex']) if compiled else ''))
+        alt = _combinable(info['regex']) if compiled is not None else None
+        if alt is None:
+            always.append(name)
+        else:
+            alternatives.append(alt)
+    combined = None
+    if alternatives and not always:
+        try:
+            combined = re.compile('|'.join(alternatives))
+        except re.error:
+            combined = None
+    return {'patterns': patterns, 'entries': entries, 'combined': combined}
+
+
+def _get_scan_plan(patterns):
+    key = id(patterns)
+    plan = _plans.get(key)
+    if plan is None or plan['patterns'] is not patterns:
+        plan = _build_scan_plan(patterns)
+        with _plans_lock:
+            _plans[key] = plan
+    return plan
+
+
 def scan_text(text, patterns, context=None, early_exit=False):
     """
     Scan text against all patterns. Uses pre-compiled regex when available.
@@ -155,12 +260,14 @@ def scan_text(text, patterns, context=None, early_exit=False):
     Returns list of {pattern_name, severity, matches, sample_text, confidence} for all hits.
     """
     hits = []
-    # Evaluate patterns in ranked order (most frequent hits first)
-    ranked_names = _ranked_pattern_order(patterns)
-    for name in ranked_names:
-        info = patterns[name]
+    plan = _get_scan_plan(patterns)
+    combined = plan['combined']
+    if combined is not None and combined.search(text) is None:
+        return hits  # no pattern can match anywhere in text
+    for name, info, compiled, literal in plan['entries']:
+        if literal and literal not in text:
+            continue
         try:
-            compiled = info.get('compiled')
             if compiled is not None:
                 found = find_matches(compiled, text)
             else:
