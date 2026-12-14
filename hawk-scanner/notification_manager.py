@@ -299,7 +299,12 @@ class NotificationManager:
         else:
             msg['From'] = from_address
             
-        msg['To'] = cfg.get('to_addresses', '')
+        raw_to = cfg.get('to_addresses', '')
+        if isinstance(raw_to, list):
+            to_list = [str(a).strip() for a in raw_to if str(a).strip()]
+        else:
+            to_list = [a.strip() for a in str(raw_to).split(',') if a.strip()]
+        msg['To'] = ', '.join(to_list)
         subject = 'Poirot DSPM - Scan Report'
         if summary:
             duration = summary.get('duration_seconds')
@@ -323,16 +328,21 @@ class NotificationManager:
         port = int(cfg.get('port', 587))
         use_tls = cfg.get('use_tls', True)
 
-        server = smtplib.SMTP(host, port, timeout=10)
-        if use_tls:
-            server.starttls()
         username = cfg.get('username', '')
         password = cfg.get('password', '')
-        if username and password:
-            server.login(username, password)
-        to_list = [a.strip() for a in msg['To'].split(',') if a.strip()]
-        server.sendmail(msg['From'], to_list, msg.as_string())
-        server.quit()
+
+        # Port 465 is implicit TLS (SMTPS, e.g. Hostinger); others use STARTTLS.
+        # The context manager closes the connection even if login/send fails.
+        if port == 465:
+            server_cm = smtplib.SMTP_SSL(host, port, timeout=10)
+        else:
+            server_cm = smtplib.SMTP(host, port, timeout=10)
+        with server_cm as server:
+            if port != 465 and use_tls:
+                server.starttls()
+            if username and password:
+                server.login(username, password)
+            server.sendmail(msg['From'], to_list, msg.as_string())
 
     def _generate_html_with_ollama(self, plain_text, summary, email_theme='light'):
         """Generate HTML email with Ollama analysis. Theme: 'light' or 'dark_cyber'."""

@@ -48,7 +48,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN apk add --no-cache --virtual .build-deps gcc musl-dev python3-dev \
     && pip install --no-cache-dir \
     boto3 botocore "pyyaml>=6.0.1" requests kafka-python>=2.0.0 \
-    aws-msk-iam-sasl-signer-python "pymysql>=1.1.1" pandas oracledb \
+    aws-msk-iam-sasl-signer-python "pymysql>=1.1.1" oracledb \
     "pymssql>=2.2.0" \
     && apk del .build-deps
 
@@ -58,25 +58,11 @@ RUN pip uninstall -y numpy || true
 
 COPY dashboard/api/ .
 
-# Scanner files (for local fallback when Docker is not available)
-COPY hawk-scanner/run_hawk_scanner.py /app/scanner/
-COPY hawk-scanner/alert_manager.py /app/scanner/
-COPY hawk-scanner/severity_classifier.py /app/scanner/
-COPY hawk-scanner/notification_manager.py /app/scanner/
-COPY hawk-scanner/scanner_state.py /app/scanner/
-COPY hawk-scanner/s3_scanner.py /app/scanner/
-COPY hawk-scanner/kafka_scanner.py /app/scanner/
-COPY hawk-scanner/oracle_scanner.py /app/scanner/
-COPY hawk-scanner/mysql_scanner.py /app/scanner/
-COPY hawk-scanner/mssql_scanner.py /app/scanner/
-COPY hawk-scanner/checkpoint_manager.py /app/scanner/
-COPY hawk-scanner/safe_regex.py /app/scanner/
-COPY hawk-scanner/safe_regex.py /app/
-COPY hawk-scanner/log_sanitizer.py /app/scanner/
-COPY hawk-scanner/log_sanitizer.py /app/
-COPY hawk-scanner/email_template_*.py /app/scanner/
-COPY hawk-scanner/connection.yml /app/scanner/
-COPY hawk-scanner/fingerprint.yml /app/scanner/
+# Scanner package: used to run scans locally (Kubernetes / no Docker) and as
+# the single source of the modules shared with the API (safe_regex,
+# log_sanitizer, notification_manager, thehive_integration, email templates).
+# Copy every module so the API and local scans never miss an import.
+COPY hawk-scanner/*.py hawk-scanner/*.yml /app/scanner/
 RUN mkdir -p /app/scanner/alerts /app/scanner/data
 
 # Start script

@@ -23,6 +23,31 @@ from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv, set_key, unset_key
+import os
+import sys
+
+
+def _add_shared_modules_path():
+    """
+    Modules shared with the scanner (safe_regex, log_sanitizer,
+    notification_manager, thehive_integration, email templates) live only in
+    hawk-scanner/. In the image they are copied to /app/scanner; in a source
+    checkout they are at ../../hawk-scanner. Appended, so dashboard modules win.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    for candidate in (os.environ.get('POIROT_SCANNER_DIR'),
+                      os.path.join(here, 'scanner'),
+                      os.path.join(here, '..', '..', 'hawk-scanner')):
+        if candidate and os.path.isfile(os.path.join(candidate, 'safe_regex.py')):
+            path = os.path.abspath(candidate)
+            if path not in sys.path:
+                sys.path.append(path)
+            return path
+    raise ImportError('Shared scanner modules not found; set POIROT_SCANNER_DIR')
+
+
+_SHARED_MODULES_DIR = _add_shared_modules_path()
+
 from safe_regex import sandboxed_finditer, validate_regex
 from secret_masking import mask_secrets, merge_secrets, contains_mask
 import os
@@ -1956,16 +1981,9 @@ def thehive_sync():
 # SCANNER TRIGGER ENDPOINTS
 # ==========================================
 
-# Estado global del scan (en memoria, un solo scan a la vez)
-# Import scanner state (singleton compartido con el scanner)
-import sys
-sys.path.insert(0, '/app')
-try:
-    from scanner_state import scanner_state, ScanStatus
-    SCANNER_STATE_AVAILABLE = True
-except ImportError:
-    SCANNER_STATE_AVAILABLE = False
-    print("[api] scanner_state not available, using fallback")
+# Estado global del scan (en memoria, un solo scan a la vez).
+# The scanner runs in another process, so its in-memory scanner_state
+# singleton can't be shared with the API; stop/progress use _scan_state.
 
 _scan_state = {
     'running': False,
@@ -2047,13 +2065,6 @@ def _run_scan_background(sources=None, scan_id=None, selected_sources=None):
     """Run the scanner in a background thread, update _scan_state and DB."""
     global _scan_state, _last_scan_finished_at
     start_time = datetime.now()
-
-    # Update scanner_state singleton if available
-    if SCANNER_STATE_AVAILABLE:
-        try:
-            scanner_state.start_scan(scan_id, sources)
-        except Exception as e:
-            print(f"[api] Error initializing scanner_state: {e}")
 
     try:
         # Load .env vars for the scanner
@@ -2374,20 +2385,6 @@ def scanner_stop():
         _scan_state['stop_requested'] = True
         scan_id = _scan_state.get('current_scan_id')
     
-    # Try to use scanner_state singleton if available (for graceful stop)
-    if SCANNER_STATE_AVAILABLE:
-        try:
-            success = scanner_state.request_stop()
-            if success:
-                return jsonify({
-                    'status': 'stopping',
-                    'scan_id': scan_id,
-                    'message': 'Stop requested, scan will terminate gracefully'
-                })
-        except Exception as e:
-            print(f"[api] Error requesting stop via scanner_state: {e}")
-    
-    # Fallback: just mark stop requested
     return jsonify({
         'status': 'stopping',
         'scan_id': scan_id,
@@ -2413,14 +2410,7 @@ def scanner_status():
             'scan_id': _scan_state.get('current_scan_id'),
             'stop_requested': _scan_state.get('stop_requested', False),
         }
-        
-        # Add scanner_state info if available
-        if SCANNER_STATE_AVAILABLE:
-            try:
-                response['scan_status'] = scanner_state.to_dict()
-            except Exception:
-                pass
-        
+
         return jsonify(response)
 
 
