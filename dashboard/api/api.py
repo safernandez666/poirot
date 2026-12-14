@@ -162,7 +162,8 @@ def _insecure_defaults():
 
 if _insecure_defaults():
     print(f"[security] WARNING: public default secrets in use: {', '.join(_insecure_defaults())}."
-          " Rotate them (see `docker compose logs poirot-init`).")
+          " Rotate them: Compose `docker compose logs poirot-init`; Kubernetes/Helm"
+          " the poirot-credentials Secret.")
 
 
 def _scanner_available():

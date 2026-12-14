@@ -42,6 +42,9 @@ services:
     command: start-dev --import-realm --health-enabled=true
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER:-admin}
+      # Login redirects are only allowed to this URL (and the Next.js dev
+      # server on localhost:3000). Read on the first realm import.
+      POIROT_PUBLIC_URL: ${POIROT_PUBLIC_URL:-http://localhost:8080}
       KC_DB: dev-file
       KC_HOSTNAME_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
       KC_HTTP_ENABLED: "true"
