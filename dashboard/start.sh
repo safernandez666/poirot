@@ -9,9 +9,22 @@ if [ -d /app/scanner ]; then
     [ -d /app/data ] && ln -sf /app/data /app/scanner/data
 fi
 
-# Iniciar la API en background
+# Iniciar la API en background.
+# Production: gunicorn, one worker with threads. The API keeps scan state,
+# SSE events and the APScheduler in process memory, so it must stay a single
+# process; threads serve concurrent requests and SSE streams. It listens on
+# loopback only: nginx (same container) is the sole client.
+# FLASK_DEBUG=true keeps the Flask development server for local debugging.
 cd /app
-python api.py &
+if [ "$(echo "${FLASK_DEBUG:-false}" | tr 'A-Z' 'a-z')" = "true" ]; then
+    python api.py &
+else
+    gunicorn api:app \
+        --bind 127.0.0.1:5000 \
+        --worker-class gthread --workers 1 --threads "${API_THREADS:-16}" \
+        --timeout 120 --graceful-timeout 30 \
+        --access-logfile - --error-logfile - &
+fi
 API_PID=$!
 
 # Iniciar nginx en foreground

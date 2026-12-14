@@ -69,6 +69,6 @@ RUN mkdir -p /app/scanner/alerts /app/scanner/data
 COPY dashboard/start.sh /start.sh
 RUN chmod +x /start.sh
 
-EXPOSE 80 5000
+EXPOSE 80
 
 CMD ["/start.sh"]
