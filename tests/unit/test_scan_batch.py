@@ -77,3 +77,15 @@ def test_small_batches_stay_in_process(monkeypatch):
     monkeypatch.setattr(scanner_base, "_make_pool", lambda: (_ for _ in ()).throw(AssertionError("pool used")))
     patterns = load_patterns(FINGERPRINT)
     assert scan_batch([("short text", {})], patterns, FINGERPRINT) == [[]]
+
+
+@pytest.mark.parametrize("limit,cpus,expected", [
+    (None, 16, 8),   # no quota: all cores, capped at 8
+    (0.5, 16, 1),    # k8s limit 500m -> in-process
+    (2.0, 16, 2),
+    (4.0, 2, 2),     # quota above affinity
+])
+def test_default_scan_processes_honours_cgroup_quota(monkeypatch, limit, cpus, expected):
+    monkeypatch.setattr(scanner_base, "_cgroup_cpu_limit", lambda: limit)
+    monkeypatch.setattr(scanner_base.os, "sched_getaffinity", lambda pid: set(range(cpus)), raising=False)
+    assert scanner_base._default_scan_processes() == expected

@@ -324,12 +324,41 @@ def scan_text(text, patterns, context=None, early_exit=False):
 # I/O stays in threads. Workers load the patterns from the fingerprint file
 # themselves (cached per process), so only text and results cross processes.
 
+def _cgroup_cpu_limit():
+    """CPU limit from the container's cgroup (v2 cpu.max or v1 CFS quota), or None."""
+    try:
+        with open('/sys/fs/cgroup/cpu.max') as f:          # cgroup v2: "max 100000" / "50000 100000"
+            quota, period = f.read().split()[:2]
+        if quota != 'max':
+            return int(quota) / int(period)
+    except (OSError, ValueError):
+        pass
+    try:                                                   # cgroup v1
+        with open('/sys/fs/cgroup/cpu/cpu.cfs_quota_us') as f:
+            quota = int(f.read())
+        with open('/sys/fs/cgroup/cpu/cpu.cfs_period_us') as f:
+            period = int(f.read())
+        if quota > 0 and period > 0:
+            return quota / period
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def _default_scan_processes():
+    """
+    CPUs actually usable by this container, capped at 8. Honours the cgroup
+    CPU quota (e.g. a Kubernetes limit of 500m -> 1 -> scan in-process), so
+    a small pod doesn't fork one worker per node core and run out of memory.
+    """
     try:
         cpus = len(os.sched_getaffinity(0))
     except (AttributeError, OSError):
         cpus = os.cpu_count() or 1
-    return min(cpus, 8)
+    limit = _cgroup_cpu_limit()
+    if limit is not None:
+        cpus = min(cpus, max(1, int(limit)))
+    return max(1, min(cpus, 8))
 
 
 SCAN_PROCESSES = int(os.environ.get('SCAN_PROCESSES', _default_scan_processes()))
