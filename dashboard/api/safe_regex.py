@@ -1,231 +1,217 @@
 """
-Safe regex validation with ReDoS protection.
+Safe regex utilities for Poirot DSPM.
 
-This module provides functions to validate regex patterns for potentially
-dangerous constructs that could lead to Regular Expression Denial of Service (ReDoS).
+Python's `re` engine backtracks and does not release the GIL while matching,
+so a catastrophic pattern freezes the *whole* process and cannot be
+interrupted by a thread-based timeout. This module therefore splits the work:
+
+* Untrusted, interactive use (API "test regex" endpoints):
+  `sandboxed_finditer()` runs the regex in a short-lived subprocess that is
+  killed when the timeout expires. The API process never runs the pattern.
+
+* Pattern admission (create/update a pattern):
+  `validate_regex()` checks syntax and length, then runs a performance probe
+  in the same sandbox against adversarial inputs at two sizes. Patterns that
+  are slow or scale super-linearly (ReDoS) are rejected.
+
+* Scanning (hot path):
+  `safe_findall()` runs in-process with a cached compiled pattern. It relies
+  on patterns having passed `validate_regex()` when they were saved.
 """
 
+import json
 import re
-import time
+import subprocess
+import sys
+import threading
 
-# Patterns that are known to cause catastrophic backtracking (ReDoS)
-DANGEROUS_PATTERNS = [
-    r'\([^)]+\+\)\+',           # (a+)+ pattern - nested quantifiers
-    r'\([^)]+\*\)\*',           # (a*)* pattern
-    r'\([^)]+\+\)\*',           # (a+)* pattern
-    r'\([^)]+\*\)\+',           # (a*)+ pattern
-    r'\([^)]+\|[^)]+\)\+',      # (a|aa)+ pattern - alternation with quantifier
-    r'\([^)]+\|[^)]+\)\*',      # (a|aa)* pattern
-]
-
-# Maximum complexity limits
 MAX_PATTERN_LENGTH = 500
-MAX_NESTING_DEPTH = 3
-MAX_EXECUTION_TIME = 0.1  # 100ms threshold for test execution
+SANDBOX_TIMEOUT = 3.0          # seconds, hard limit for any sandboxed run
+MAX_SANDBOX_TEXT = 100_000     # characters accepted by sandboxed_finditer
+MAX_SANDBOX_MATCHES = 200
+
+# Performance probe: adversarial inputs repeated to two lengths.
+# A linear pattern takes ~4x longer on the larger input; quadratic ~16x.
+_PROBE_FILLS = ['a', 'A', '1', ' ', '_', '-', '.', '@', '/', '=', ':',
+                'a1', 'a ', '1 ', 'a.', 'a@', 'a-1.', 'a=', 'a\n']
+_PROBE_SMALL = 2_500
+_PROBE_LARGE = 10_000
+_PROBE_MAX_SECONDS = 0.2       # worst single input at the large size
+_PROBE_MIN_FOR_RATIO = 0.005   # ignore growth ratio below 5 ms (timer noise)
+_PROBE_MAX_RATIO = 10.0        # >10x for 4x input => super-linear
+
+# Cap concurrent sandbox processes so parallel requests can't exhaust the CPU
+MAX_CONCURRENT_SANDBOXES = 4
+_sandbox_slots = threading.BoundedSemaphore(MAX_CONCURRENT_SANDBOXES)
+
+_compiled_cache = {}
 
 
-def _count_nesting(pattern: str) -> int:
-    """Count maximum nesting depth of parentheses in pattern."""
-    depth = 0
-    max_depth = 0
-    in_char_class = False
-    
-    for char in pattern:
-        if char == '[' and not in_char_class:
-            in_char_class = True
-        elif char == ']' and in_char_class:
-            in_char_class = False
-        elif not in_char_class:
-            if char == '(':
-                depth += 1
-                max_depth = max(max_depth, depth)
-            elif char == ')':
-                depth -= 1
-    
-    return max_depth
+def get_compiled(pattern, flags=0):
+    """Return a cached compiled regex pattern."""
+    key = (pattern, flags)
+    compiled = _compiled_cache.get(key)
+    if compiled is None:
+        compiled = re.compile(pattern, flags)
+        _compiled_cache[key] = compiled
+    return compiled
 
 
-def _has_dangerous_patterns(pattern: str) -> tuple[bool, str | None]:
-    """Check for known dangerous ReDoS patterns."""
-    for dangerous in DANGEROUS_PATTERNS:
-        if re.search(dangerous, pattern, re.IGNORECASE):
-            return True, f"Pattern contains dangerous ReDoS construct matching: {dangerous}"
-    return False, None
+# ---------------------------------------------------------------------------
+# Sandbox (subprocess) execution
+# ---------------------------------------------------------------------------
+
+_WORKER = r'''
+import json, re, sys, time
+req = json.load(sys.stdin)
+c = re.compile(req["pattern"])
+if req["mode"] == "finditer":
+    out, total = [], 0
+    for m in c.finditer(req["text"]):
+        total += 1
+        if len(out) < req["max_matches"]:
+            out.append([m.start(), m.end(), m.group(0), list(m.groups())])
+    json.dump({"matches": out, "total": total}, sys.stdout)
+else:  # probe
+    timings = []
+    for fill in req["fills"]:
+        row = []
+        for n in req["sizes"]:
+            s = (fill * (n // len(fill) + 1))[:n] + "!"
+            t = time.perf_counter()
+            for _ in c.finditer(s):
+                pass
+            row.append(time.perf_counter() - t)
+        timings.append([fill, row])
+    json.dump({"timings": timings}, sys.stdout)
+'''
 
 
-def validate_regex(pattern: str) -> tuple[bool, str | None]:
+def _run_sandbox(request, timeout):
+    """Run the worker in an isolated subprocess. Raises TimeoutError on timeout."""
+    if not _sandbox_slots.acquire(timeout=timeout):
+        raise TimeoutError('Regex sandbox busy, try again in a moment')
+    try:
+        return _run_sandbox_unlocked(request, timeout)
+    finally:
+        _sandbox_slots.release()
+
+
+def _run_sandbox_unlocked(request, timeout):
+    try:
+        proc = subprocess.run(
+            [sys.executable, '-I', '-c', _WORKER],
+            input=json.dumps(request),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        # subprocess.run() kills the child before re-raising
+        raise TimeoutError(f'Regex execution timed out after {timeout}s')
+    if proc.returncode != 0:
+        err = (proc.stderr.strip().splitlines() or ['regex worker failed'])[-1]
+        raise re.error(err)
+    return json.loads(proc.stdout)
+
+
+class SandboxMatch:
+    """Minimal stand-in for re.Match built from sandbox output."""
+    __slots__ = ('_start', '_end', '_group', '_groups')
+
+    def __init__(self, start, end, group, groups):
+        self._start, self._end, self._group, self._groups = start, end, group, tuple(groups)
+
+    def start(self):
+        return self._start
+
+    def end(self):
+        return self._end
+
+    def group(self, index=0):
+        return self._group if index == 0 else self._groups[index - 1]
+
+    def groups(self):
+        return self._groups
+
+
+def sandboxed_finditer(pattern, text, timeout=SANDBOX_TIMEOUT, max_matches=MAX_SANDBOX_MATCHES):
     """
-    Validate a regex pattern for ReDoS safety.
-    
-    Args:
-        pattern: The regex pattern to validate
-        
-    Returns:
-        Tuple of (is_safe, error_message)
-        - is_safe: True if pattern passes all checks
-        - error_message: Description of why pattern is unsafe, or None if safe
+    Run finditer for an untrusted pattern in a killable subprocess.
+
+    Returns (matches, total_count). Raises TimeoutError or re.error.
     """
-    if not pattern or not isinstance(pattern, str):
-        return False, "Pattern must be a non-empty string"
-    
-    # Check pattern length
+    if len(text) > MAX_SANDBOX_TEXT:
+        raise ValueError(f'Text too long (max {MAX_SANDBOX_TEXT} characters)')
+    re.compile(pattern)  # fail fast on syntax errors without spawning
+    result = _run_sandbox(
+        {'mode': 'finditer', 'pattern': pattern, 'text': text, 'max_matches': max_matches},
+        timeout,
+    )
+    return [SandboxMatch(*m) for m in result['matches']], result['total']
+
+
+def safe_finditer(pattern, text, timeout=SANDBOX_TIMEOUT):
+    """Backward-compatible wrapper: sandboxed finditer returning match objects."""
+    matches, _ = sandboxed_finditer(pattern, text, timeout=timeout)
+    return matches
+
+
+# ---------------------------------------------------------------------------
+# Validation
+# ---------------------------------------------------------------------------
+
+def validate_regex(pattern):
+    """
+    Validate a regex pattern for correctness and ReDoS safety.
+
+    Returns (is_safe, error_message); error_message is '' when safe.
+    """
+    if not pattern or not pattern.strip():
+        return False, 'Regex pattern is empty'
     if len(pattern) > MAX_PATTERN_LENGTH:
-        return False, f"Pattern too long ({len(pattern)} chars, max {MAX_PATTERN_LENGTH})"
-    
-    # Check nesting depth
-    nesting_depth = _count_nesting(pattern)
-    if nesting_depth > MAX_NESTING_DEPTH:
-        return False, f"Pattern nesting too deep ({nesting_depth}, max {MAX_NESTING_DEPTH})"
-    
-    # Check for dangerous patterns
-    has_dangerous, danger_msg = _has_dangerous_patterns(pattern)
-    if has_dangerous:
-        return False, danger_msg
-    
-    # Try to compile the pattern
+        return False, f'Regex pattern too long (max {MAX_PATTERN_LENGTH} characters)'
     try:
-        compiled = re.compile(pattern)
+        re.compile(pattern)
     except re.error as e:
-        return False, f"Invalid regex syntax: {e}"
-    
-    # Test execution time with strings designed to trigger backtracking
-    test_strings = [
-        "a" * 20,
-        "a" * 50,
-        "a" * 100,
-        "ab" * 20 + "a",  # Odd length to avoid simple matches
-    ]
-    
-    for test_str in test_strings:
-        start_time = time.time()
-        try:
-            compiled.search(test_str)
-            elapsed = time.time() - start_time
-            if elapsed > MAX_EXECUTION_TIME:
-                return False, f"Pattern execution too slow ({elapsed:.3f}s on {len(test_str)} chars, max {MAX_EXECUTION_TIME}s)"
-        except Exception as e:
-            return False, f"Pattern execution error: {e}"
-    
-    return True, None
+        return False, f'Invalid regex syntax: {e}'
 
-
-def is_safe_regex(pattern: str) -> bool:
-    """
-    Quick check if a regex pattern is safe.
-    
-    Args:
-        pattern: The regex pattern to check
-        
-    Returns:
-        True if pattern is safe, False otherwise
-    """
-    safe, _ = validate_regex(pattern)
-    return safe
-
-
-def safe_finditer(pattern: str, text: str, timeout: float = 5.0):
-    """
-    Execute re.finditer with a timeout to prevent ReDoS.
-    
-    Args:
-        pattern: Compiled regex pattern or string
-        text: Text to search
-        timeout: Maximum execution time in seconds
-        
-    Yields:
-        Match objects from re.finditer
-        
-    Raises:
-        TimeoutError: If execution exceeds timeout
-    """
-    import signal
-    
-    def timeout_handler(signum, frame):
-        raise TimeoutError(f"Regex execution timed out after {timeout}s")
-    
-    # Set timeout using alarm (Unix) or threading (Windows fallback)
     try:
-        old_handler = signal.signal(signal.SIGALRM, timeout_handler)
-        signal.alarm(int(timeout))
-        
-        if isinstance(pattern, str):
-            pattern = re.compile(pattern)
-        
-        for match in pattern.finditer(text):
-            yield match
-            
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, old_handler)
-        
-    except AttributeError:
-        # Windows doesn't have SIGALRM, use threading fallback
-        import threading
-        
-        result = []
-        exception = []
-        
-        def do_search():
-            try:
-                if isinstance(pattern, str):
-                    p = re.compile(pattern)
-                else:
-                    p = pattern
-                result.extend(list(p.finditer(text)))
-            except Exception as e:
-                exception.append(e)
-        
-        thread = threading.Thread(target=do_search)
-        thread.daemon = True
-        thread.start()
-        thread.join(timeout)
-        
-        if thread.is_alive():
-            raise TimeoutError(f"Regex execution timed out after {timeout}s")
-        
-        if exception:
-            raise exception[0]
-        
-        for match in result:
-            yield match
+        result = _run_sandbox(
+            {'mode': 'probe', 'pattern': pattern, 'fills': _PROBE_FILLS,
+             'sizes': [_PROBE_SMALL, _PROBE_LARGE]},
+            SANDBOX_TIMEOUT,
+        )
+    except TimeoutError:
+        return False, ('Pattern is too slow on long inputs (catastrophic backtracking / ReDoS). '
+                       'Avoid nested or adjacent overlapping quantifiers like (a+)+ or \\w*\\s*\\w*.')
+    except re.error as e:
+        return False, f'Invalid regex: {e}'
+
+    for fill, (t_small, t_large) in result['timings']:
+        if t_large > _PROBE_MAX_SECONDS:
+            return False, (f'Pattern is too slow ({t_large * 1000:.0f} ms on {_PROBE_LARGE} '
+                           f'characters of {fill!r}). It would stall scans of large data.')
+        if t_large > _PROBE_MIN_FOR_RATIO and t_large / max(t_small, 1e-9) > _PROBE_MAX_RATIO:
+            return False, (f'Pattern scales super-linearly with input size (ReDoS risk) '
+                           f'on input made of {fill!r}. Anchor it with a lookbehind or '
+                           f'avoid overlapping quantifiers.')
+    return True, ''
 
 
-def safe_findall(pattern: str, text: str, timeout: float = 5.0) -> list:
+def is_safe_regex(pattern):
+    return validate_regex(pattern)[0]
+
+
+# ---------------------------------------------------------------------------
+# Scanner hot path
+# ---------------------------------------------------------------------------
+
+def safe_findall(pattern, text, timeout=None):
     """
-    Execute re.findall with a timeout to prevent ReDoS.
-    
-    Args:
-        pattern: Compiled regex pattern or string
-        text: Text to search
-        timeout: Maximum execution time in seconds
-        
-    Returns:
-        List of matches
-        
-    Raises:
-        TimeoutError: If execution exceeds timeout
+    In-process findall with a cached compiled pattern, for the scanner.
+
+    Patterns must have been admitted with validate_regex(); `timeout` is
+    accepted for backward compatibility and ignored (see module docstring).
     """
-    return list(safe_finditer(pattern, text, timeout))
-
-
-# Pre-compiled safe patterns for common use cases
-SAFE_PATTERNS = {
-    'credit_card': re.compile(r'\b(?:\d[ -]*?){13,16}\b'),
-    'email': re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b'),
-    'ssn': re.compile(r'\b\d{3}-\d{2}-\d{4}\b'),
-    'phone_us': re.compile(r'\b\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b'),
-    'ip_address': re.compile(r'\b(?:\d{1,3}\.){3}\d{1,3}\b'),
-    'api_key': re.compile(r'\b(?:api[_-]?key|apikey)[\s]*[:=][\s]*["\']?[a-zA-Z0-9]{16,}["\']?\b', re.IGNORECASE),
-}
-
-
-def get_safe_pattern(name: str) -> re.Pattern | None:
-    """
-    Get a pre-compiled safe pattern by name.
-    
-    Args:
-        name: Name of the pattern ('credit_card', 'email', etc.)
-        
-    Returns:
-        Compiled regex pattern or None if not found
-    """
-    return SAFE_PATTERNS.get(name)
+    return get_compiled(pattern).findall(text)

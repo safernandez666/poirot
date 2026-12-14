@@ -22,7 +22,7 @@ from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv, set_key, unset_key
-from safe_regex import safe_findall, validate_regex
+from safe_regex import sandboxed_finditer, validate_regex
 from secret_masking import mask_secrets, merge_secrets, contains_mask
 import os
 
@@ -1328,20 +1328,18 @@ def test_regex():
     if not is_safe:
         return jsonify({'valid': False, 'error': f'Unsafe regex: {error_msg}', 'matches': [], 'match_count': 0}), 400
 
+    # Runs in a killable subprocess: a runaway pattern can't freeze the API
     try:
-        matches = safe_findall(regex_str, test_text, timeout=5)
-    except TimeoutError:
-        return jsonify({'valid': False, 'error': 'Regex timed out — possible ReDoS pattern', 'matches': [], 'match_count': 0}), 400
-
-    # Flatten match objects to strings
-    flat = []
-    for m in matches[:50]:
-        flat.append(m.group(0) if hasattr(m, 'group') else (m if isinstance(m, str) else m[0] if m else ''))
+        matches, total = sandboxed_finditer(regex_str, test_text, timeout=3, max_matches=50)
+    except TimeoutError as e:
+        return jsonify({'valid': False, 'error': f'Regex timed out — possible ReDoS pattern ({e})', 'matches': [], 'match_count': 0}), 400
+    except re.error as e:
+        return jsonify({'valid': False, 'error': f'Invalid regex: {e}', 'matches': [], 'match_count': 0}), 400
 
     return jsonify({
         'valid': True,
-        'matches': flat,
-        'match_count': len(matches),
+        'matches': [m.group(0) for m in matches],
+        'match_count': total,
     })
 
 
@@ -3644,7 +3642,8 @@ def validate_regex_endpoint():
         if not regex:
             return jsonify({'error': 'Regex es requerido'}), 400
 
-        from safe_regex import validate_regex, safe_finditer
+        if len(test_text) > 100_000:
+            return jsonify({'error': 'test_text too long (max 100000 characters)'}), 400
 
         # Validate syntax + ReDoS safety
         is_safe, error_msg = validate_regex(regex)
@@ -3655,9 +3654,9 @@ def validate_regex_endpoint():
                 'matches': []
             })
 
-        # Find matches with timeout protection
+        # Runs in a killable subprocess: a runaway pattern can't freeze the API
         try:
-            match_objects = safe_finditer(regex, test_text)
+            match_objects, total = sandboxed_finditer(regex, test_text)
         except TimeoutError:
             return jsonify({
                 'valid': True,
@@ -3678,7 +3677,7 @@ def validate_regex_endpoint():
         return jsonify({
             'valid': True,
             'matches': matches,
-            'match_count': len(matches)
+            'match_count': total
         })
 
     except Exception as e:
