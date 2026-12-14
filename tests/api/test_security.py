@@ -120,3 +120,15 @@ def test_stream_ticket_is_single_use_and_bound_to_scan(as_role, client):
 
 def test_stream_without_ticket_or_header_is_rejected(client):
     assert client.get("/api/scanner/stream?scan_id=s1").status_code == 401
+
+
+# ── CORS ───────────────────────────────────────────────────────────────────
+
+def test_cors_allows_dashboard_origin_only(client):
+    ok = client.options("/api/stats", headers={"Origin": "http://localhost:8080",
+                                               "Access-Control-Request-Method": "GET"})
+    assert ok.headers.get("Access-Control-Allow-Origin") == "http://localhost:8080"
+    evil = client.options("/api/stats", headers={"Origin": "https://evil.example",
+                                                 "Access-Control-Request-Method": "GET"})
+    assert "Access-Control-Allow-Origin" not in evil.headers
+    assert evil.headers.get("Access-Control-Allow-Private-Network") != "true"

@@ -20,6 +20,23 @@ env:
   FLASK_DEBUG: "false"
 
 jobs:
+  # Fast tests: no Docker, Keycloak or data sources needed. Must pass.
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          pip install -r dashboard/api/requirements.txt
+          pip install pytest
+      - name: Unit + in-process API tests
+        run: pytest tests -m "unit or api" -v --tb=short
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
