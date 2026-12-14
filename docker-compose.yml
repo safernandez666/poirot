@@ -92,6 +92,9 @@ services:
       - KEYCLOAK_PUBLIC_URL=${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
       - SCANNER_MODE=service
       - SCANNER_SERVICE_URL=http://hawk-scanner:8790
+      # Optional uid/gid override; must match the scanner's (it reads .env)
+      - PUID=${PUID:-}
+      - PGID=${PGID:-}
     volumes:
       - ./hawk-scanner/data:/app/data
       - ./hawk-scanner/fingerprint.yml:/app/config/fingerprint.yml

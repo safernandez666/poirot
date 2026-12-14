@@ -36,7 +36,12 @@ RUN python /app/install_onedrive.py
 
 # Crear carpetas necesarias
 RUN mkdir -p /app/alerts /app/data \
- && chmod -R a+rX /app
+ && chmod -R a+rX /app \
+ && chmod 755 /app/docker-entrypoint.sh
+
+# Starts as root only to fix ownership of the writable paths, then drops to
+# an unprivileged user (see docker-entrypoint.sh / docker-privdrop.sh).
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 
 # Long-running scan-control service; the dashboard triggers scans through it.
 # One-off scan: docker compose run --rm hawk-scanner python run_hawk_scanner.py

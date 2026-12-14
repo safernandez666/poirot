@@ -25,7 +25,7 @@ ARG BUILD_COMMIT=dev
 ENV BUILD_COMMIT=${BUILD_COMMIT}
 
 # Install Python (no docker-cli: scans go through the scanner service)
-RUN apk add --no-cache python3 py3-pip
+RUN apk add --no-cache python3 py3-pip su-exec
 
 # Create virtualenv
 RUN python3 -m venv /opt/venv
@@ -62,7 +62,7 @@ COPY dashboard/api/ .
 # the single source of the modules shared with the API (safe_regex,
 # log_sanitizer, notification_manager, thehive_integration, email templates).
 # Copy every module so the API and local scans never miss an import.
-COPY hawk-scanner/*.py hawk-scanner/*.yml /app/scanner/
+COPY hawk-scanner/*.py hawk-scanner/*.yml hawk-scanner/docker-privdrop.sh /app/scanner/
 RUN mkdir -p /app/scanner/alerts /app/scanner/data
 
 # Start script
