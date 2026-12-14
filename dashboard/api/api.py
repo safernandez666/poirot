@@ -466,7 +466,11 @@ def health_check():
 @app.route('/api/auth/debug', methods=['GET'])
 @limiter.limit("5 per minute")
 def auth_debug():
-    """Diagnostic endpoint for auth/Keycloak troubleshooting. No auth required."""
+    """Diagnostic endpoint for auth/Keycloak troubleshooting. No auth required,
+    so it is disabled (404) unless POIROT_AUTH_DEBUG=true: it reveals internal
+    Keycloak URLs and reachability to anonymous callers."""
+    if os.environ.get('POIROT_AUTH_DEBUG', 'false').lower() != 'true':
+        return jsonify({'error': 'not_found'}), 404
     kc_url = os.environ.get('KEYCLOAK_URL', 'http://keycloak:8080')
     kc_public_url = os.environ.get('KEYCLOAK_PUBLIC_URL', kc_url)
     kc_realm = os.environ.get('KEYCLOAK_REALM', 'poirot')
@@ -502,6 +506,7 @@ def auth_debug():
 
 
 @app.route('/api/system/info', methods=['GET'])
+@require_auth
 def system_info():
     """System info: build, uptime, DB stats, containers."""
     build_commit = os.environ.get('BUILD_COMMIT', 'dev')

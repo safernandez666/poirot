@@ -132,3 +132,48 @@ def test_cors_allows_dashboard_origin_only(client):
                                                  "Access-Control-Request-Method": "GET"})
     assert "Access-Control-Allow-Origin" not in evil.headers
     assert evil.headers.get("Access-Control-Allow-Private-Network") != "true"
+
+
+# ── Every route requires authentication unless explicitly public ─────────
+
+# Anonymous access is intentional only for these (path, method) pairs.
+PUBLIC_ROUTES = {
+    ("/api/health", "GET"),                 # container healthcheck
+    ("/api/auth/config", "GET"),            # login page needs the Keycloak URL
+    ("/api/scanner/stream", "GET"),         # authenticates via single-use ticket
+    ("/api/auth/debug", "GET"),             # 404 unless POIROT_AUTH_DEBUG=true
+}
+
+
+def _anonymous_calls(api_module):
+    for rule in api_module.app.url_map.iter_rules():
+        if not rule.rule.startswith("/api/"):
+            continue
+        path = rule.rule
+        for arg in rule.arguments:
+            path = path.replace(f"<{arg}>", "x").replace(f"<int:{arg}>", "1")
+            path = path.replace(f"<path:{arg}>", "x")
+        for method in sorted(rule.methods - {"HEAD", "OPTIONS"}):
+            yield rule.rule, method, path
+
+
+def test_all_routes_require_auth_except_allowlist(api_module, client):
+    exposed = []
+    for rule, method, path in _anonymous_calls(api_module):
+        if (rule, method) in PUBLIC_ROUTES:
+            continue
+        status = client.open(path, method=method, json={}).status_code
+        if status != 401:
+            exposed.append(f"{method} {rule} -> {status}")
+    assert not exposed, "routes reachable without auth:\n" + "\n".join(exposed)
+
+
+def test_auth_debug_disabled_by_default(client, monkeypatch):
+    assert client.get("/api/auth/debug").status_code == 404
+    monkeypatch.setenv("POIROT_AUTH_DEBUG", "true")
+    assert client.get("/api/auth/debug").status_code == 200
+
+
+def test_system_info_requires_auth(as_role, client):
+    assert client.get("/api/system/info").status_code == 401
+    assert as_role("viewer").get("/api/system/info").status_code == 200
