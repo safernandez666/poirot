@@ -29,15 +29,24 @@ updates:
         update-types: [minor, patch]
 
   # Base images in the Dockerfiles
+  # Runtime upgrades (Python / Node majors or minors) are deliberate
+  # decisions tested end to end, not weekly bot PRs; patch-level base image
+  # refreshes still come through.
   - package-ecosystem: docker
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
 
   - package-ecosystem: docker
     directory: "/dashboard"
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: node
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: "/"
