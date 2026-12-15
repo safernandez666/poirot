@@ -1,0 +1,247 @@
+{
+ "DELETE /api/auth/api-keys/<int:key_id>": {
+  "access": "role:admin"
+ },
+ "DELETE /api/config/patterns/<name>": {
+  "access": "role:admin"
+ },
+ "DELETE /api/config/sources/<source_type>/<name>": {
+  "access": "role:admin"
+ },
+ "DELETE /api/reports/<report_id>": {
+  "access": "role:admin"
+ },
+ "DELETE /api/scanner/history/<scan_id>": {
+  "access": "role:admin"
+ },
+ "DELETE /api/scheduler/jobs/<job_id>": {
+  "access": "role:admin"
+ },
+ "GET /api/ai/status": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/alerts": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/alerts/<alert_hash>": {
+  "access": "auth",
+  "admin_get_status": 404
+ },
+ "GET /api/alerts/export": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/auth/api-keys": {
+  "access": "role:admin",
+  "admin_get_status": 200
+ },
+ "GET /api/auth/config": {
+  "access": "public",
+  "admin_get_status": 200
+ },
+ "GET /api/auth/debug": {
+  "access": "public",
+  "admin_get_status": 404
+ },
+ "GET /api/auth/keycloak/realm": {
+  "access": "role:admin",
+  "admin_get_status": 502
+ },
+ "GET /api/auth/me": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/auth/users": {
+  "access": "role:admin",
+  "admin_get_status": 502
+ },
+ "GET /api/config/connection": {
+  "access": "role:admin",
+  "admin_get_status": 200
+ },
+ "GET /api/config/features": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/config/notifications": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/config/ollama": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/config/patterns": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/config/sources": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/config/sources/health": {
+  "access": "auth"
+ },
+ "GET /api/dashboard/overview": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/health": {
+  "access": "public",
+  "admin_get_status": 200
+ },
+ "GET /api/notifications/status": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/patterns": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/reports": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/reports/<report_id>/download": {
+  "access": "auth",
+  "admin_get_status": 404
+ },
+ "GET /api/scanner/history": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/scanner/history/<scan_id>": {
+  "access": "auth",
+  "admin_get_status": 404
+ },
+ "GET /api/scanner/status": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/scanner/stream": {
+  "access": "public"
+ },
+ "GET /api/scans/compare": {
+  "access": "auth",
+  "admin_get_status": 400
+ },
+ "GET /api/scans/snapshots": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/scans/snapshots/<scan_id>": {
+  "access": "auth",
+  "admin_get_status": 404
+ },
+ "GET /api/scheduler/jobs": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/stats": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/system/info": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/thehive/cases": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/thehive/cases/<case_id>": {
+  "access": "auth",
+  "admin_get_status": 404
+ },
+ "GET /api/thehive/status": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "GET /api/timeline": {
+  "access": "auth",
+  "admin_get_status": 200
+ },
+ "PATCH /api/alerts/<alert_hash>/status": {
+  "access": "role:admin,analyst"
+ },
+ "PATCH /api/alerts/bulk-status": {
+  "access": "role:admin,analyst"
+ },
+ "PATCH /api/thehive/cases/<case_id>/status": {
+  "access": "role:admin,analyst"
+ },
+ "POST /api/ai/config": {
+  "access": "role:admin"
+ },
+ "POST /api/auth/api-keys": {
+  "access": "role:admin"
+ },
+ "POST /api/config/notifications/<channel>/test": {
+  "access": "role:admin"
+ },
+ "POST /api/config/patterns": {
+  "access": "role:admin"
+ },
+ "POST /api/config/sources": {
+  "access": "role:admin"
+ },
+ "POST /api/ollama/models": {
+  "access": "role:admin"
+ },
+ "POST /api/ollama/test": {
+  "access": "role:admin"
+ },
+ "POST /api/openrouter/test": {
+  "access": "role:admin"
+ },
+ "POST /api/patterns/generate-regex": {
+  "access": "role:admin"
+ },
+ "POST /api/patterns/test-regex": {
+  "access": "auth"
+ },
+ "POST /api/reports/analyze": {
+  "access": "role:admin,analyst"
+ },
+ "POST /api/reports/generate": {
+  "access": "role:admin,analyst"
+ },
+ "POST /api/scanner/run": {
+  "access": "role:admin,analyst"
+ },
+ "POST /api/scanner/stop": {
+  "access": "role:admin,analyst"
+ },
+ "POST /api/scanner/stream-ticket": {
+  "access": "auth"
+ },
+ "POST /api/scheduler/jobs": {
+  "access": "role:admin"
+ },
+ "POST /api/thehive/sync": {
+  "access": "role:admin,analyst"
+ },
+ "POST /api/validate-regex": {
+  "access": "auth"
+ },
+ "PUT /api/auth/keycloak/realm": {
+  "access": "role:admin"
+ },
+ "PUT /api/config/notifications/<channel>": {
+  "access": "role:admin"
+ },
+ "PUT /api/config/ollama": {
+  "access": "role:admin"
+ },
+ "PUT /api/config/patterns/<name>": {
+  "access": "role:admin"
+ },
+ "PUT /api/config/sources/<source_type>/<name>": {
+  "access": "role:admin"
+ },
+ "PUT /api/scheduler/jobs/<job_id>": {
+  "access": "role:admin"
+ }
+}
