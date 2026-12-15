@@ -26,7 +26,10 @@ class KeycloakAdmin:
             "password": os.environ.get("KC_ADMIN_PASSWORD", "admin"),
         }, timeout=10)
         if not r.ok:
-            pytest.skip("Keycloak admin login failed; set KC_ADMIN_USER/KC_ADMIN_PASSWORD")
+            msg = "Keycloak admin login failed; set KC_ADMIN_USER/KC_ADMIN_PASSWORD"
+            if os.environ.get("POIROT_REQUIRE_STACK"):  # CI: never pass by skipping
+                pytest.fail(msg)
+            pytest.skip(msg)
         self.h = {"Authorization": f"Bearer {r.json()['access_token']}"}
         self.base = f"{KC}/admin/realms/{REALM}"
 
