@@ -765,7 +765,7 @@ export default function ReportsPage() {
                         className="text-center py-5"
                       >
                         <Sparkles className="h-8 w-8 mx-auto mb-2 text-purple-400/20" />
-                        <p className="text-xs text-muted-foreground">Click "Generate" to get AI-powered security insights</p>
+                        <p className="text-xs text-muted-foreground">Click &quot;Generate&quot; to get AI-powered security insights</p>
                         <p className="text-[10px] text-muted-foreground/50 mt-1">Requires Ollama running with a compatible model</p>
                       </motion.div>
                     )}

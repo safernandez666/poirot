@@ -367,7 +367,7 @@ function ComparisonEmptyState() {
       </div>
       <h3 className="text-lg font-semibold mb-2">Select Scans to Compare</h3>
       <p className="text-muted-foreground max-w-sm">
-        Choose a "Before" and "After" scan from the dropdowns above to see detailed comparison metrics.
+        Choose a &quot;Before&quot; and &quot;After&quot; scan from the dropdowns above to see detailed comparison metrics.
       </p>
     </motion.div>
   );

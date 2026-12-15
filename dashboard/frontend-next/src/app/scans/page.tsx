@@ -970,6 +970,9 @@ export default function ScansPage() {
       console.log('[scan-sync] -> safety net setRunning(false)');
       setRunning(false);
     }
+    // Keyed on the fields that matter: scanStatus is a new object on every
+    // 1s poll, so depending on it would re-run this effect every second.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scanStatus?.running, scanStatus?.scan_id, running, handleScanComplete]);
 
   const handleStartScan = async (sourceTypes: string[], selectedInstances: SelectedSourcesMap) => {

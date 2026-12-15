@@ -74,7 +74,7 @@ jobs:
             < <(sed 's/#.*//' .github/pip-audit-scanner-ignore.txt | awk 'NF{print $1}')
           pip-audit -r requirements.txt --progress-spinner off "${ignores[@]}"
 
-  # Frontend: same Node major and build mode as dashboard/Dockerfile.
+  # Frontend: same Node major (24 LTS) and build mode as dashboard/Dockerfile.
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -85,10 +85,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: dashboard/frontend-next/package-lock.json
       - run: npm ci --no-audit --no-fund
+      - name: Lint
+        run: npm run lint
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
       - name: Typecheck
         run: npm run typecheck
       - name: Build (static export)
