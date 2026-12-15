@@ -232,9 +232,12 @@ def _build_connection_yml():
 
         # Replace 'sources:' block (up to next top-level key or EOF)
         import re as _re
+        # The replacement is a function so re.sub inserts the YAML literally:
+        # as a string, backslash escapes in values (\n inside a JSON key, a
+        # password like p\ss) were interpreted and corrupted the file.
         new_content = _re.sub(
             r'^sources:.*?(?=^\S|\Z)',
-            sources_yaml + '\n',
+            lambda _m: sources_yaml + '\n',
             content,
             flags=_re.MULTILINE | _re.DOTALL
         )

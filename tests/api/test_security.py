@@ -184,3 +184,26 @@ def test_insecure_defaults_reported(core_mod, as_role, monkeypatch):
     monkeypatch.setenv("KC_API_CLIENT_SECRET", "-change-me-in-production")
     monkeypatch.delenv("API_KEY_SECRET")
     assert core_mod._insecure_defaults() == ["API_KEY_SECRET", "KC_API_CLIENT_SECRET"]
+
+
+def test_connection_yml_survives_backslashes_in_source_values(as_role, api_env):
+    """_build_connection_yml used re.sub with the YAML as replacement string, so
+    backslash escapes in values (\\n in a JSON key, a 'p\\ss' password) were
+    interpreted: connection.yml got raw line breaks and was corrupted."""
+    import yaml
+    admin = as_role("admin")
+    tricky = {"host": "db", "port": 3306, "user": "u", "database": "d", "password": r"p\ss\n\1\g<0>"}
+    sa = '{"type": "service_account", "private_key": "-----BEGIN KEY-----\\nAAAA\\n-----END KEY-----\\n"}'
+    r1 = admin.post("/api/config/sources", json={"type": "mysql", "name": "bs", "config": tricky})
+    r2 = admin.post("/api/config/sources", json={"type": "gdrive", "name": "bs", "config": {"credentials_json": sa}})
+    try:
+        assert r1.status_code == 201 and r2.status_code == 201, (r1.get_json(), r2.get_json())
+        sources = yaml.safe_load(open(api_env / "connection.yml"))["sources"]
+        assert sources["mysql"]["bs"]["password"] == tricky["password"]
+        assert sources["gdrive"]["bs"]["credentials_json"] == sa
+    finally:
+        admin.delete("/api/config/sources/gdrive/bs")
+        admin.delete("/api/config/sources/mysql/bs")
+    # after deleting, the file is still valid and the sources are gone
+    sources = yaml.safe_load(open(api_env / "connection.yml"))["sources"] or {}
+    assert "bs" not in sources.get("mysql", {}) and "bs" not in sources.get("gdrive", {})
