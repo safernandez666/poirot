@@ -47,7 +47,8 @@ def api_module(api_env):
     api_dir = os.path.join(ROOT, "dashboard", "api")
     sys.path.remove(api_dir) if api_dir in sys.path else None
     sys.path.insert(0, api_dir)
-    for name in ("api", "auth_middleware", "auth_routes", "auth_models", "notification_manager"):
+    for name in ("api", "core", "shared_path", "env_file", "auth_middleware", "auth_routes",
+                 "auth_models", "notification_manager", *[m for m in list(sys.modules) if m.startswith("routes_")]):
         sys.modules.pop(name, None)
     api = importlib.import_module("api")
     api.app.config["TESTING"] = True
@@ -82,3 +83,15 @@ def as_role(client, keys):
             return lambda url, **kw: fn(url, headers={**self.headers, **kw.pop("headers", {})}, **kw)
 
     return _Caller
+
+
+@pytest.fixture(scope="session")
+def scanner_mod(api_module):
+    """Scan state and scanner-mode settings (dashboard/api/scanner.py)."""
+    return sys.modules["routes_scanner"]
+
+
+@pytest.fixture(scope="session")
+def core_mod(api_module):
+    """Shared config/helpers (dashboard/api/core.py)."""
+    return sys.modules["core"]

@@ -23,7 +23,7 @@ print('EVENT:{"type": "done", "status": "completed"}', flush=True)
 
 
 @pytest.fixture
-def service_mode(api_module, monkeypatch, tmp_path):
+def service_mode(scanner_mod, monkeypatch, tmp_path):
     import scanner_service
     (tmp_path / "run_hawk_scanner.py").write_text(FAKE_SCANNER)
     monkeypatch.setattr(scanner_service, "HERE", str(tmp_path))
@@ -33,10 +33,10 @@ def service_mode(api_module, monkeypatch, tmp_path):
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("SCANNER_API_TOKEN", "svc-token")
-    monkeypatch.setattr(api_module, "_USE_LOCAL_SCANNER", False)
-    monkeypatch.setattr(api_module, "_SCANNER_SERVICE_URL", f"http://127.0.0.1:{server.server_address[1]}")
-    monkeypatch.setattr(api_module, "_last_scan_finished_at", 0)
-    yield api_module
+    monkeypatch.setattr(scanner_mod, "_USE_LOCAL_SCANNER", False)
+    monkeypatch.setattr(scanner_mod, "_SCANNER_SERVICE_URL", f"http://127.0.0.1:{server.server_address[1]}")
+    monkeypatch.setattr(scanner_mod, "_last_scan_finished_at", 0)
+    yield scanner_mod
     scanner_service._stop_running()
     server.shutdown()
 
