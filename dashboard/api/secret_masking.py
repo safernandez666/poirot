@@ -14,7 +14,7 @@ SECRET_MASK = "••••••••"
 # Field names that hold credentials. Matched against the key, case-insensitive.
 _SECRET_FIELD_RE = re.compile(
     r"pass(word|wd)?$|secret|token|api[_-]?key|routing[_-]?key|webhook[_-]?url"
-    r"|private[_-]?key|sasl[_-]?password",
+    r"|private[_-]?key|sasl[_-]?password|credentials?[_-]?json",
     re.IGNORECASE,
 )
 

@@ -353,18 +353,28 @@ docker compose --profile ollama up -d
 
 ## Cloud Storage Sources
 
+Both scan text/config files, CSV, PDF, Word, Excel, PowerPoint and ZIP
+archives (Google Docs/Sheets/Slides are exported to text); unchanged files
+are skipped on later scans. Full field reference under `/docs` in the dashboard.
+
 ### Google Drive
 
-1. [Google Cloud Console](https://console.cloud.google.com/) → APIs & Services → Credentials → OAuth 2.0 Client ID (Desktop)
-2. Download credentials JSON, mount it as a volume
-3. Add source via **Sources** with `credentials_file` path
+1. [Google Cloud Console](https://console.cloud.google.com/) → enable the **Google Drive API**
+2. IAM & Admin → Service Accounts → create one → Keys → add a **JSON** key
+3. Share the folders to scan with the service account's email, or (Google
+   Workspace) grant it domain-wide delegation for
+   `https://www.googleapis.com/auth/drive.readonly` and set `impersonate_user`
+4. Add the source in **Sources** and paste the JSON key (or set `credentials_file`)
 
 ### OneDrive
 
 1. [Azure Portal](https://portal.azure.com/) → App Registrations → New registration
-2. API Permissions: `Files.Read.All` (delegated)
-3. Copy Client ID, Tenant ID, generate Client Secret
-4. Add source via **Sources** with those values
+2. API Permissions → Microsoft Graph → **Application** → `Files.Read.All`
+   (+ `Sites.Read.All` for SharePoint) → grant admin consent
+3. Copy Client ID, Tenant ID, generate a Client Secret
+4. Add the source in **Sources** with `user_id` (a user's OneDrive) or
+   `drive_id` (a SharePoint library). Delegated access with a `refresh_token`
+   is also supported.
 
 ---
 

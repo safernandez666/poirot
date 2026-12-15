@@ -32,7 +32,7 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: |
-          pip install -r dashboard/api/requirements.txt
+          pip install -r dashboard/api/requirements.txt -r requirements.txt
           pip install pytest
       - name: Unit + in-process API tests
         run: pytest tests -m "unit or api" -v --tb=short
@@ -54,7 +54,7 @@ jobs:
       - name: Bandit
         run: bandit -r hawk-scanner dashboard/api scripts -ll -ii
 
-  # Known-vulnerability audit of both images' Python dependencies.
+  # Known-vulnerability audit of both images' Python dependencies (no exceptions).
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -67,12 +67,8 @@ jobs:
         run: pip install pip-audit==2.9.0
       - name: Audit dashboard/API dependencies
         run: pip-audit -r dashboard/api/requirements.txt --progress-spinner off
-      - name: Audit scanner dependencies (documented upstream-blocked exceptions)
-        run: |
-          ignores=()
-          while read -r id; do ignores+=(--ignore-vuln "$id"); done \
-            < <(sed 's/#.*//' .github/pip-audit-scanner-ignore.txt | awk 'NF{print $1}')
-          pip-audit -r requirements.txt --progress-spinner off "${ignores[@]}"
+      - name: Audit scanner dependencies
+        run: pip-audit -r requirements.txt --progress-spinner off
 
   # Frontend: same Node major (24 LTS) and build mode as dashboard/Dockerfile.
   frontend:

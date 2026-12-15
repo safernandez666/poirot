@@ -42,15 +42,13 @@ WORKDIR /app
 COPY dashboard/api/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Install scanner dependencies (only what the scripts actually import;
-# skip hawk_scanner pip package — it drags in opencv-python which won't
-# build on Alpine)
+# Scanner dependencies for local mode (Kubernetes), same pins as the scanner
+# image: every source type, Google Drive and OneDrive included, runs here too.
+COPY requirements.txt /tmp/scanner-requirements.txt
 RUN apk add --no-cache --virtual .build-deps gcc musl-dev python3-dev \
-    && pip install --no-cache-dir \
-    boto3 botocore "pyyaml>=6.0.1" requests kafka-python>=2.0.0 \
-    aws-msk-iam-sasl-signer-python "pymysql>=1.1.1" oracledb \
-    "pymssql>=2.2.0" \
-    && apk del .build-deps
+    && pip install --no-cache-dir -r /tmp/scanner-requirements.txt \
+    && apk del .build-deps \
+    && rm /tmp/scanner-requirements.txt
 
 # numpy gets pulled as optional dep by openpyxl/reportlab but segfaults
 # on Alpine (musl libc vs glibc wheel mismatch) — remove it.

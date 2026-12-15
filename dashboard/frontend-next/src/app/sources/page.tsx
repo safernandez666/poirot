@@ -85,14 +85,18 @@ const SOURCE_FIELDS: Record<string, FieldDef[]> = {
     { name: "endpoint_url", label: "Endpoint URL (S3-compatible)", type: "text", placeholder: "https://s3.amazonaws.com", colSpan: 2 },
   ],
   gdrive: [
-    { name: "credentials_file", label: "Credentials File", type: "text", placeholder: "/app/credentials/gdrive.json", required: true },
-    { name: "folder_name",      label: "Folder Name",      type: "text", placeholder: "(empty = all)" },
+    { name: "credentials_json", label: "Service Account Key (JSON)", type: "password", placeholder: "Paste the service account JSON key", colSpan: 2 },
+    { name: "credentials_file", label: "…or Key File Path",          type: "text",     placeholder: "/app/credentials/sa.json" },
+    { name: "impersonate_user", label: "Impersonate User (Workspace)", type: "text",   placeholder: "user@company.com (domain-wide delegation)" },
+    { name: "folder_name",      label: "Folder Name",                type: "text",     placeholder: "(empty = everything shared)" },
   ],
   onedrive: [
     { name: "client_id",     label: "Client ID",     type: "text",     placeholder: "azure-app-client-id", required: true },
     { name: "client_secret", label: "Client Secret", type: "password", placeholder: "••••••••",            required: true },
-    { name: "tenant_id",     label: "Tenant ID",     type: "text",     placeholder: "common",              required: true },
-    { name: "refresh_token", label: "Refresh Token", type: "password", placeholder: "your-refresh-token" },
+    { name: "tenant_id",     label: "Tenant ID",     type: "text",     placeholder: "your-tenant-id",      required: true },
+    { name: "user_id",       label: "User (app-only)",  type: "text",  placeholder: "ana@company.com — that user's OneDrive" },
+    { name: "drive_id",      label: "Drive ID (app-only)", type: "text", placeholder: "SharePoint library drive id" },
+    { name: "refresh_token", label: "…or Refresh Token (delegated)", type: "password", placeholder: "scans the signed-in user's drive" },
     { name: "folder_path",   label: "Folder Path",   type: "text",     placeholder: "Documents/sensitive" },
   ],
   kafka: [

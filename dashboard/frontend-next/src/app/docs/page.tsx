@@ -364,30 +364,33 @@ SOURCE_KAFKA_MSK={"bootstrap_servers":"b-1.cluster.xxx.kafka.us-east-1.amazonaws
         <Section id="gdrive" icon={<HardDrive className="h-5 w-5" />} title="Google Drive" color="#22c55e">
           <Card>
             <CardContent className="pt-6 space-y-5 text-sm text-muted-foreground">
-              <p>Scans files in Google Drive for sensitive data. Requires a Google Cloud service account or OAuth credentials.</p>
+              <p>Scans files in Google Drive (My Drive and shared drives) for sensitive data: text and config files, CSV, PDF, Word, Excel, PowerPoint, ZIP archives, and Google Docs/Sheets/Slides (exported to text). Unchanged files are skipped on later scans.</p>
 
               <h3 className="font-semibold text-foreground">Setup — Google Cloud Console</h3>
               <ol className="list-decimal list-inside space-y-2">
                 <li>Go to <a href="https://console.cloud.google.com" target="_blank" rel="noreferrer" className="text-cyber-cyan inline-flex items-center gap-1 hover:underline">console.cloud.google.com <ExternalLink className="h-3 w-3" /></a></li>
-                <li>Create a project (or select existing)</li>
-                <li>Enable the <strong>Google Drive API</strong></li>
-                <li>Go to <em>APIs &amp; Services → Credentials → Create credentials → OAuth 2.0 Client ID</em></li>
-                <li>Application type: <strong>Desktop app</strong></li>
-                <li>Download the JSON file and copy it into the container at e.g. <code className="text-cyber-cyan">/app/credentials/gdrive.json</code></li>
+                <li>Create a project (or select existing) and enable the <strong>Google Drive API</strong></li>
+                <li><em>IAM &amp; Admin → Service Accounts → Create service account</em>, then <em>Keys → Add key → JSON</em></li>
+                <li>Share the folders to scan with the service account&apos;s email (read access), <strong>or</strong> in Google Workspace grant it domain-wide delegation for <code className="text-cyber-cyan">https://www.googleapis.com/auth/drive.readonly</code> and set <code className="text-cyber-cyan">impersonate_user</code></li>
+                <li>Paste the JSON key in the source form (stored in <code className="text-cyber-cyan">.env</code>, never shown again)</li>
               </ol>
 
               <table className="w-full text-sm pt-2">
                 <tbody>
-                  <FieldRow name="credentials_file" type="string" req  desc="Path to the OAuth JSON credentials file inside the container" />
-                  <FieldRow name="folder_name"       type="string"      desc="Name of the Drive folder to scan (empty = all files)" />
+                  <FieldRow name="credentials_json" type="string" req  desc="Service account JSON key (or an authorized-user OAuth JSON with a refresh_token)" />
+                  <FieldRow name="credentials_file" type="string"      desc="Alternative to credentials_json: path to the JSON key inside the container" />
+                  <FieldRow name="impersonate_user" type="string"      desc="Workspace user to act as (domain-wide delegation)" />
+                  <FieldRow name="folder_name"      type="string"      desc="Only this folder and its subfolders (empty = everything the account can see)" />
+                  <FieldRow name="folder_id"        type="string"      desc="Same as folder_name, by id (takes precedence)" />
+                  <FieldRow name="force_scan"       type="boolean"     desc="Rescan files even if unchanged" />
                 </tbody>
               </table>
               <CodeBlock code={`
-SOURCE_GDRIVE_COMPANY={"credentials_file":"/app/credentials/gdrive.json","folder_name":"Sensitive Documents"}
+SOURCE_GDRIVE_COMPANY={"credentials_file":"/app/credentials/sa.json","folder_name":"Sensitive Documents"}
               `} />
               <div className="flex items-start gap-2 p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400">
                 <CheckCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                <p className="text-xs">On first run, a browser authentication flow is required. After that, the token is cached automatically.</p>
+                <p className="text-xs">OAuth &quot;Desktop app&quot; client secrets alone are not enough: they need an interactive browser login, which a server can&apos;t do. Use a service account.</p>
               </div>
             </CardContent>
           </Card>
@@ -397,35 +400,31 @@ SOURCE_GDRIVE_COMPANY={"credentials_file":"/app/credentials/gdrive.json","folder
         <Section id="onedrive" icon={<Cloud className="h-5 w-5" />} title="Microsoft OneDrive" color="#0ea5e9">
           <Card>
             <CardContent className="pt-6 space-y-5 text-sm text-muted-foreground">
-              <p>Scans files in OneDrive / SharePoint using Microsoft Graph API.</p>
+              <p>Scans files in OneDrive and SharePoint document libraries through Microsoft Graph (same file types as Google Drive). Unchanged files are skipped on later scans.</p>
 
               <h3 className="font-semibold text-foreground">Setup — Azure Portal</h3>
               <ol className="list-decimal list-inside space-y-2">
-                <li>Go to <a href="https://portal.azure.com" target="_blank" rel="noreferrer" className="text-cyber-cyan inline-flex items-center gap-1 hover:underline">portal.azure.com <ExternalLink className="h-3 w-3" /></a></li>
-                <li><em>Azure Active Directory → App registrations → New registration</em></li>
-                <li>Name: <strong>Poirot Scanner</strong>, Supported account types: <em>Single tenant</em></li>
-                <li>Go to <em>API permissions → Add permission → Microsoft Graph → Delegated</em></li>
-                <li>Add: <code className="text-cyber-cyan">Files.Read.All</code>, <code className="text-cyber-cyan">Sites.Read.All</code></li>
-                <li>Go to <em>Certificates &amp; secrets → New client secret</em> — copy the value</li>
-                <li>Note the <strong>Application (client) ID</strong> and <strong>Directory (tenant) ID</strong></li>
+                <li>Go to <a href="https://portal.azure.com" target="_blank" rel="noreferrer" className="text-cyber-cyan inline-flex items-center gap-1 hover:underline">portal.azure.com <ExternalLink className="h-3 w-3" /></a> → <em>Microsoft Entra ID → App registrations → New registration</em> (single tenant)</li>
+                <li><em>Certificates &amp; secrets → New client secret</em> — copy the value; note the <strong>Application (client) ID</strong> and <strong>Directory (tenant) ID</strong></li>
+                <li><strong>App-only (recommended):</strong> <em>API permissions → Microsoft Graph → Application</em> → <code className="text-cyber-cyan">Files.Read.All</code> (and <code className="text-cyber-cyan">Sites.Read.All</code> for SharePoint), then <em>Grant admin consent</em>. Set <code className="text-cyber-cyan">user_id</code> (a user&apos;s OneDrive) or <code className="text-cyber-cyan">drive_id</code> (a SharePoint library).</li>
+                <li><strong>Delegated:</strong> <em>Delegated</em> permission <code className="text-cyber-cyan">Files.Read.All</code> + <code className="text-cyber-cyan">offline_access</code>; obtain a refresh token for the user and set <code className="text-cyber-cyan">refresh_token</code>.</li>
               </ol>
 
               <table className="w-full text-sm pt-2">
                 <tbody>
-                  <FieldRow name="client_id"     type="string" req  desc="Azure App Application (client) ID" />
-                  <FieldRow name="tenant_id"     type="string" req  desc="Azure Directory (tenant) ID" />
-                  <FieldRow name="client_secret" type="string" req  desc="Azure App client secret value" />
-                  <FieldRow name="refresh_token" type="string"      desc="OAuth refresh token (obtained on first run)" />
+                  <FieldRow name="client_id"     type="string" req  desc="Application (client) ID" />
+                  <FieldRow name="tenant_id"     type="string" req  desc="Directory (tenant) ID" />
+                  <FieldRow name="client_secret" type="string" req  desc="Client secret value" />
+                  <FieldRow name="user_id"       type="string"      desc="App-only: user whose OneDrive to scan (UPN or object id)" />
+                  <FieldRow name="drive_id"      type="string"      desc="App-only: a specific drive, e.g. a SharePoint document library" />
+                  <FieldRow name="refresh_token" type="string"      desc="Delegated: scans the signed-in user's OneDrive" />
                   <FieldRow name="folder_path"   type="string"      desc="Subfolder path to limit the scan (empty = root)" />
+                  <FieldRow name="force_scan"    type="boolean"     desc="Rescan files even if unchanged" />
                 </tbody>
               </table>
               <CodeBlock code={`
-SOURCE_ONEDRIVE_CORP={"client_id":"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx","tenant_id":"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx","client_secret":"your~secret","folder_path":"Finance/Reports"}
+SOURCE_ONEDRIVE_CORP={"client_id":"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx","tenant_id":"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx","client_secret":"your~secret","user_id":"ana@company.com","folder_path":"Finance/Reports"}
               `} />
-              <div className="flex items-start gap-2 p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400">
-                <CheckCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                <p className="text-xs">On first run, a browser authentication flow generates the refresh token. It is then cached automatically.</p>
-              </div>
             </CardContent>
           </Card>
         </Section>

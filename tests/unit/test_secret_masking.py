@@ -67,3 +67,12 @@ def test_contains_mask():
     assert contains_mask({"a": [{"b": SECRET_MASK}]})
     assert contains_mask({"dsn": f"mysql://u:{SECRET_MASK}@h"})
     assert not contains_mask({"a": "plain"})
+
+
+def test_gdrive_service_account_json_is_masked():
+    from secret_masking import SECRET_MASK, mask_secrets
+    cfg = {"credentials_json": '{"type": "service_account", "private_key": "-----BEGIN PRIVATE KEY-----..."}',
+           "credentials_file": "/app/credentials/gdrive.json", "folder_name": "Finance"}
+    masked = mask_secrets(cfg)
+    assert masked["credentials_json"] == SECRET_MASK
+    assert masked["credentials_file"] == "/app/credentials/gdrive.json"  # a path, not a secret

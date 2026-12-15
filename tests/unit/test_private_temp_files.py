@@ -41,3 +41,14 @@ def test_expanded_connection_written_privately(runner):
         assert not path.startswith("/tmp/connection_expanded.yml")
     finally:
         runner._remove_quietly(path)
+
+
+def test_sources_from_env_include_every_supported_type(runner, monkeypatch):
+    for key in [k for k in list(__import__("os").environ) if k.startswith("SOURCE_")]:
+        monkeypatch.delenv(key)
+    monkeypatch.setattr(runner, "_load_source_env_files", lambda: {})
+    for t in ("MYSQL", "MSSQL", "S3", "GDRIVE", "ONEDRIVE", "KAFKA", "ORACLE"):
+        monkeypatch.setenv(f"SOURCE_{t}_PROD", '{"x": 1}')
+    sources = runner.load_sources_from_env()
+    assert set(sources) == {"mysql", "mssql", "s3", "gdrive", "onedrive", "kafka", "oracle"}
+    assert sources["mssql"] == {"prod": {"x": 1}}

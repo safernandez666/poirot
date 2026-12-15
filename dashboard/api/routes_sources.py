@@ -41,8 +41,7 @@ def add_config_source():
         required = {
             'mysql': ['host', 'port', 'user', 'password', 'database'],
             's3': ['access_key', 'secret_key', 'bucket_name', 'endpoint_url'],
-            'gdrive': ['credentials_file'],
-            'onedrive': ['client_id', 'client_secret', 'tenant_id', 'refresh_token'],
+            'onedrive': ['client_id', 'client_secret', 'tenant_id'],
             'kafka': ['bootstrap_servers', 'topics'],
             'oracle': ['host', 'user', 'password'],
             'mssql': ['host', 'user', 'password', 'database'],
@@ -51,6 +50,15 @@ def add_config_source():
             missing = [f for f in required[source_type] if not source_config.get(f)]
             if missing:
                 return jsonify({'error': f'Missing required fields: {", ".join(missing)}'}), 400
+        # One of several alternatives is required
+        alternatives = {
+            # service-account / authorized-user JSON, pasted or as a file path
+            'gdrive': ('credentials_json', 'credentials_file'),
+            # delegated (refresh_token) or app-only for a user / a drive
+            'onedrive': ('refresh_token', 'user_id', 'drive_id'),
+        }
+        if source_type in alternatives and not any(source_config.get(f) for f in alternatives[source_type]):
+            return jsonify({'error': f'One of these fields is required: {", ".join(alternatives[source_type])}'}), 400
 
         env_key = _source_env_key(source_type, name)
 

@@ -186,6 +186,24 @@ def test_insecure_defaults_reported(core_mod, as_role, monkeypatch):
     assert core_mod._insecure_defaults() == ["API_KEY_SECRET", "KC_API_CLIENT_SECRET"]
 
 
+@pytest.mark.parametrize("stype,config,status", [
+    ("gdrive", {"folder_name": "Finance"}, 400),
+    ("gdrive", {"credentials_json": '{"type": "service_account"}'}, 201),
+    ("gdrive", {"credentials_file": "/app/credentials/sa.json"}, 201),
+    ("onedrive", {"client_id": "c", "client_secret": "s", "tenant_id": "t"}, 400),
+    ("onedrive", {"client_id": "c", "client_secret": "s", "tenant_id": "t", "user_id": "ana@corp.com"}, 201),
+    ("onedrive", {"client_id": "c", "client_secret": "s", "tenant_id": "t", "refresh_token": "r"}, 201),
+])
+def test_cloud_source_validation(as_role, stype, config, status):
+    admin = as_role("admin")
+    r = admin.post("/api/config/sources", json={"type": stype, "name": "v", "config": config})
+    assert r.status_code == status, r.get_json()
+    if status == 201:
+        listed = next(s for s in admin.get("/api/config/sources").get_json()["sources"] if s["name"] == "v")
+        assert "BEGIN" not in str(listed) and "service_account" not in str(listed)
+        admin.delete(f"/api/config/sources/{stype}/v")
+
+
 def test_connection_yml_survives_backslashes_in_source_values(as_role, api_env):
     """_build_connection_yml used re.sub with the YAML as replacement string, so
     backslash escapes in values (\\n in a JSON key, a 'p\\ss' password) were

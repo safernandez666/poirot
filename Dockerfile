@@ -10,15 +10,12 @@ ENV DEBIAN_FRONTEND=noninteractive \
 WORKDIR /app
 
 # Dependencias del sistema
+# (No compilers or OpenCV/GL libraries: every dependency ships wheels and
+# hawk_scanner, which needed them, was replaced by native connectors.)
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
     curl \
-    git \
     netcat-openbsd \
-    build-essential \
-    libgl1 \
-    libglx-mesa0 \
-    libglib2.0-0 \
  && rm -rf /var/lib/apt/lists/*
 
 # Instalar dependencias Python
@@ -30,9 +27,6 @@ COPY hawk-scanner /app/
 
 # Demo data seeder (used by demo-setup service)
 COPY scripts/demo-setup.py /app/demo_setup.py
-
-# Install OneDrive connector into hawk_scanner package
-RUN python /app/install_onedrive.py
 
 # Crear carpetas necesarias
 RUN mkdir -p /app/alerts /app/data \

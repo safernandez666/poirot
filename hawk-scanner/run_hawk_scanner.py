@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-import subprocess
-import shutil
 import json
 import os
 import sys
@@ -102,7 +100,7 @@ def load_sources_from_env():
     """
     sources = {}
     prefix = 'SOURCE_'
-    known_types = ['MYSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE']
+    known_types = ['MYSQL', 'MSSQL', 'S3', 'GDRIVE', 'ONEDRIVE', 'KAFKA', 'ORACLE']
 
     # Merge env vars from OS environment + source config files
     all_vars = {k: v for k, v in os.environ.items() if k.startswith(prefix)}
@@ -177,21 +175,6 @@ def _remove_quietly(path):
         pass
 
 
-def prepare_fingerprint_for_scanner(input_file="fingerprint.yml"):
-    """Convierte el fingerprint con metadata a formato compatible con hawk_scanner"""
-    with open(input_file, 'r') as f:
-        data = yaml.safe_load(f)
-
-    compatible_patterns = {}
-    for name, config in data.items():
-        if isinstance(config, dict) and 'regex' in config:
-            compatible_patterns[name] = config['regex']
-        elif isinstance(config, str):
-            compatible_patterns[name] = config
-
-    return _write_private_yaml(compatible_patterns, "fingerprint_compat_")
-
-
 def prepare_expanded_connection(config=None):
     """
     Write the fully expanded config (with env vars resolved) to a private temp
@@ -249,9 +232,8 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
     scanner_state.set_current_source(source_type)
     print(f"🔍 Scanning {source_type}...")
     
-    # Native scanners (S3, Kafka) receive the ORIGINAL fingerprint.yml so they can
-    # read per-pattern severity. The compat file strips severity (hawk_scanner CLI
-    # doesn't support it), causing all native-scanner findings to default to MEDIUM.
+    # Every scanner is native and reads fingerprint.yml directly (per-pattern
+    # severity and metadata included).
     ORIGINAL_FINGERPRINT = os.environ.get('FINGERPRINT_PATH', 'fingerprint.yml')
     
     # Obtener los sources seleccionados para este tipo
@@ -366,67 +348,31 @@ def run_scan(source_type, output_file, expanded_config=None, selected_sources=No
         print(f"✅ mssql completed: {len(all_findings)} findings")
         return True
 
-    # Para otros tipos usar hawk_scanner CLI
-    emit_event({"type": "scan_source", "source": source_type, "timestamp": datetime.now().isoformat()})
-
-    # Prepare compatible files for hawk_scanner - pero solo con los sources seleccionados
-    compat_fingerprint = prepare_fingerprint_for_scanner()
-    
-    # Crear connection file temporal solo con los sources seleccionados
-    # Coerce port to int — the UI may have stored it as a string
-    coerced_sources = {}
-    for sname, scfg in sources_to_scan.items():
-        scfg = dict(scfg)
-        if 'port' in scfg:
-            try:
-                scfg['port'] = int(scfg['port'])
-            except (ValueError, TypeError):
-                pass
-        coerced_sources[sname] = scfg
-
-    if shutil.which("hawk_scanner") is None:
-        _remove_quietly(compat_fingerprint)
-        print(f"❌ {source_type}: the hawk_scanner CLI is not installed in this image. "
-              f"{source_type} sources need the scanner container (SCANNER_MODE=docker).")
-        return False
-
-    temp_connection = _write_private_yaml({'sources': {source_type: coerced_sources}},
-                                          f"connection_compat_{source_type}_")
-
-    cmd = [
-        "hawk_scanner",
-        source_type,
-        "--connection", temp_connection,
-        "--fingerprint", compat_fingerprint,
-        "--json", output_file
-    ]
-
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        if scanner_state.check_stop():
-            print(f"🛑 {source_type} scan was stopped")
-            return False
-        if result.returncode == 0:
-            # Contar findings
-            try:
-                with open(output_file, 'r') as f:
-                    findings = json.load(f)
-                    count = len(findings) if isinstance(findings, list) else sum(len(v) for v in findings.values())
-                    scanner_state.complete_source(source_type, count)
-            except:
-                scanner_state.complete_source(source_type, 0)
-            print(f"✅ {source_type} completed: {output_file}")
-            return True
+    # Google Drive / OneDrive: native connectors (cloud_files + file_text)
+    if source_type in ('gdrive', 'onedrive'):
+        if source_type == 'gdrive':
+            from gdrive_scanner import execute as cloud_execute
         else:
-            print(f"❌ Error in {source_type}:")
-            print(result.stderr)
-            return False
-    except Exception as e:
-        print(f"❌ Exception in {source_type}: {sanitize(str(e))}")
-        return False
-    finally:
-        _remove_quietly(temp_connection)
-        _remove_quietly(compat_fingerprint)
+            from onedrive_scanner import execute as cloud_execute
+        all_findings = []
+        for src_name, cfg in check_stop_on_each_iteration(sources_to_scan.items(), source_type):
+            if scanner_state.check_stop():
+                print(f"🛑 {source_type} scan stopped after {src_name}")
+                break
+            emit_event({'type': 'scan_source', 'source': f'{source_type}:{src_name}', 'timestamp': datetime.now().isoformat()})
+            try:
+                findings = cloud_execute(cfg, ORIGINAL_FINGERPRINT, None, source_name=src_name, event_callback=emit_event)
+                all_findings.extend(findings)
+                scanner_state.complete_source(f"{source_type}:{src_name}", len(findings))
+            except Exception as e:
+                print(f"  [{source_type}] Error scanning {src_name}: {sanitize(str(e))}")
+        with open(output_file, 'w') as f:
+            json.dump(all_findings, f, indent=2)
+        print(f"✅ {source_type} completed: {len(all_findings)} findings")
+        return True
+
+    print(f"❌ Unsupported source type: {source_type}")
+    return False
 
 
 def _write_redacted_json(path, data):
@@ -698,7 +644,7 @@ if __name__ == "__main__":
         "timestamp": datetime.now().isoformat()
     })
 
-    # 1. SCAN - run hawk_scanner per source (in parallel)
+    # 1. SCAN - run the native scanner of each source type (in parallel)
     #    AI classification starts streaming as soon as first source completes
     scan_results = {}
     any_success = False
