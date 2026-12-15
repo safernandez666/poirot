@@ -122,19 +122,24 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             elif identity_col and identity_col in columns:
                 id_offset = columns.index(identity_col)
 
+            # The checkpoint is the highest identity value seen, so rows must come in identity
+            # order: with a row limit and no ORDER BY the database may return
+            # any subset, and rows below the new checkpoint that weren't in it
+            # would never be scanned.
+            order_clause = f'ORDER BY {_q(identity_col)}' if identity_col else ''
             try:
                 if where_clause:
                     if limit_rows > 0:
-                        query = f"SELECT TOP {int(limit_rows)} {select_cols} FROM {_q(schema)}.{_q(table)} {where_clause}"
+                        query = f"SELECT TOP {int(limit_rows)} {select_cols} FROM {_q(schema)}.{_q(table)} {where_clause} {order_clause}"
                         tcursor.execute(query, where_params)
                     else:
-                        query = f"SELECT {select_cols} FROM {_q(schema)}.{_q(table)} {where_clause}"
+                        query = f"SELECT {select_cols} FROM {_q(schema)}.{_q(table)} {where_clause} {order_clause}"
                         tcursor.execute(query, where_params)
                 else:
                     if limit_rows > 0:
-                        tcursor.execute(f"SELECT TOP {int(limit_rows)} {select_cols} FROM {_q(schema)}.{_q(table)}")  # identifiers escaped by _q()  # nosec B608
+                        tcursor.execute(f"SELECT TOP {int(limit_rows)} {select_cols} FROM {_q(schema)}.{_q(table)} {order_clause}")  # identifiers escaped by _q()  # nosec B608
                     else:
-                        tcursor.execute(f"SELECT {select_cols} FROM {_q(schema)}.{_q(table)}")  # identifiers escaped by _q()  # nosec B608
+                        tcursor.execute(f"SELECT {select_cols} FROM {_q(schema)}.{_q(table)} {order_clause}")  # identifiers escaped by _q()  # nosec B608
             except Exception as tbl_err:
                 print(f"  [mssql]   Skip {table_key}: {tbl_err}")
                 return table_findings

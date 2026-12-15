@@ -121,6 +121,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     scanned = 0
     skipped = 0
     cached = 0
+    failed = 0
 
     # Load ETag cache for this bucket
     etag_cache = _load_etag_cache()
@@ -128,7 +129,8 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
     new_etags = {}  # keys scanned this run
 
     def _download_and_scan(key, ext):
-        """Download and scan a single S3 object. Thread-safe."""
+        """Download and scan a single S3 object. Thread-safe.
+        Returns its findings, or None if it could not be scanned."""
         with tempfile.NamedTemporaryFile(delete=False, suffix=ext or '.tmp') as tmp:
             tmp_path = tmp.name
         try:
@@ -155,7 +157,7 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             return file_findings
         except Exception as e:
             print(f"  [s3] Error scanning {key}: {sanitize(str(e))}")
-            return []
+            return None  # not scanned: must not be cached as up to date
         finally:
             try:
                 os.unlink(tmp_path)
@@ -197,6 +199,9 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             for future in as_completed(futures):
                 try:
                     file_findings = future.result()
+                    if file_findings is None:
+                        failed += 1
+                        continue
                     findings.extend(file_findings)
                     scanned += 1
                     # Update ETag cache for scanned file
@@ -219,7 +224,8 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
         return findings
 
     cache_msg = f", {cached} cached (unchanged)" if cached else ""
-    print(f"  [s3] {bucket_name}: scanned {scanned} files, skipped {skipped}{cache_msg}, found {len(findings)} matches")
+    failed_msg = f", {failed} failed (retried next scan)" if failed else ""
+    print(f"  [s3] {bucket_name}: scanned {scanned} files, skipped {skipped}{cache_msg}{failed_msg}, found {len(findings)} matches")
 
     if output_file:
         with open(output_file, 'w') as f:

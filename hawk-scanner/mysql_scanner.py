@@ -149,19 +149,24 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
             else:
                 pk_offset = -1  # No PK tracking
 
+            # The checkpoint is the highest PK seen, so rows must come in PK
+            # order: with a row limit and no ORDER BY the database may return
+            # any subset, and rows below the new checkpoint that weren't in it
+            # would never be scanned.
+            order_clause = f'ORDER BY {_q(pk_col)}' if pk_col else ''
             try:
                 if where_clause:
                     if limit_rows > 0:
-                        query = f"SELECT {select_cols} FROM {_q(table)} {where_clause} LIMIT %s"
+                        query = f"SELECT {select_cols} FROM {_q(table)} {where_clause} {order_clause} LIMIT %s"
                         tcursor.execute(query, where_params + (limit_rows,))
                     else:
-                        query = f"SELECT {select_cols} FROM {_q(table)} {where_clause}"
+                        query = f"SELECT {select_cols} FROM {_q(table)} {where_clause} {order_clause}"
                         tcursor.execute(query, where_params)
                 else:
                     if limit_rows > 0:
-                        tcursor.execute(f"SELECT {select_cols} FROM {_q(table)} LIMIT %s", (limit_rows,))  # identifiers escaped by _q(), values bound  # nosec B608
+                        tcursor.execute(f"SELECT {select_cols} FROM {_q(table)} {order_clause} LIMIT %s", (limit_rows,))  # identifiers escaped by _q(), values bound  # nosec B608
                     else:
-                        tcursor.execute(f"SELECT {select_cols} FROM {_q(table)}")  # identifiers escaped by _q()  # nosec B608
+                        tcursor.execute(f"SELECT {select_cols} FROM {_q(table)} {order_clause}")  # identifiers escaped by _q()  # nosec B608
             except Exception as tbl_err:
                 print(f"  [mysql]   Skip {table}: {tbl_err}")
                 return table_findings

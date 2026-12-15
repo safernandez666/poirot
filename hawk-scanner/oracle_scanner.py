@@ -211,13 +211,18 @@ def execute(config, fingerprint_path, output_file=None, source_name=None, event_
                 select_cols.insert(0, f'{_q(pk_col)}')
                 pk_in_select = True
 
+            # The checkpoint is the highest PK seen, so rows must come in PK
+            # order: with a row limit and no ORDER BY the database may return
+            # any subset, and rows below the new checkpoint that weren't in it
+            # would never be scanned.
+            order_clause = f'ORDER BY {_q(pk_col)}' if pk_col else ''
             tconn = oracledb.connect(**conn_kwargs)
             tcursor = tconn.cursor()
             try:
                 if limit_rows > 0:
-                    query = f'SELECT {", ".join(select_cols)} FROM {_q(schema)}.{_q(table)} {where_clause} FETCH FIRST {limit_rows} ROWS ONLY'
+                    query = f'SELECT {", ".join(select_cols)} FROM {_q(schema)}.{_q(table)} {where_clause} {order_clause} FETCH FIRST {int(limit_rows)} ROWS ONLY'
                 else:
-                    query = f'SELECT {", ".join(select_cols)} FROM {_q(schema)}.{_q(table)} {where_clause}'
+                    query = f'SELECT {", ".join(select_cols)} FROM {_q(schema)}.{_q(table)} {where_clause} {order_clause}'
                 tcursor.execute(query, **where_bind) if where_bind else tcursor.execute(query)
                 tcursor.arraysize = batch_size
             except Exception as tbl_err:
