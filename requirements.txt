@@ -1,8 +1,8 @@
 # Scanner image (Dockerfile). Direct dependencies pinned to the versions
 # verified end-to-end; Dependabot proposes updates weekly.
-boto3==1.44.23
+boto3==1.45.3
 pymysql==1.2.4
-pyyaml==6.0.4
+pyyaml==6.0.5
 requests==2.34.2
 # 3.x removed kafka.errors.NoBrokersAvailable used by the demo producers
 kafka-python==2.3.3
@@ -10,5 +10,5 @@ aws-msk-iam-sasl-signer-python==1.0.2
 oracledb==26.2.0
 pymssql==2.4.8
 # Google Drive (service-account / OAuth credentials) and PDF text extraction
-google-auth==2.63.6
-pypdf==7.4.0
+google-auth==2.63.7
+pypdf==7.4.1
